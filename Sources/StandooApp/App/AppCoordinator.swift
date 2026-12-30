@@ -10,7 +10,7 @@ public final class AppCoordinator: ObservableObject {
 
     @Published public var settings: AppSettings {
         didSet {
-            settingsStore.save(settings)
+            scheduleSettingsSave()
             engine.settings = settings
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
@@ -43,10 +43,19 @@ public final class AppCoordinator: ObservableObject {
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
     private var tickTimer: Timer?
+    private var settingsSaveWorkItem: DispatchWorkItem?
     private var isFocusFilterPaused: Bool = false
     private var statsDirtyTicks: Int = 0
     private var cachedRecentStats: [DailyStats] = []
     private var hasStarted = false
+    private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
+        typealias LockScreenFn = @convention(c) () -> Void
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
+              let sym = dlsym(handle, "SACLockScreenImmediate") else {
+            return nil
+        }
+        return unsafeBitCast(sym, to: LockScreenFn.self)
+    }()
 
     private init() {
         let loadedSettings = settingsStore.load()
@@ -217,7 +226,20 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func flushStatsBeforeTerminate() {
+        settingsSaveWorkItem?.cancel()
+        settingsSaveWorkItem = nil
+        settingsStore.save(settings)
         statsStore.save(engine.dailyStats)
+    }
+
+    private func scheduleSettingsSave() {
+        settingsSaveWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.settingsStore.save(self.settings)
+        }
+        settingsSaveWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     public func handleURL(_ url: URL) {
@@ -308,40 +330,53 @@ public final class AppCoordinator: ObservableObject {
 
     private func performTick() {
         let now = Date()
-        let idle = IdleAndInputMonitor.shared
-        let meeting = MeetingMonitor.shared.detectStatus()
-        let wm = WindowAndMediaMonitor.shared.detectStatus()
-        let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
-        let domain = ActiveUsageTracker.shared.currentDomain(
-            frontmostBundleID: wm.frontmostBundleID,
-            browserPreferences: settings.browserTracking,
-            now: now
-        )
+        let shouldSkipHardwarePolling: Bool
+        switch engine.state {
+        case .stopped, .manualPaused:
+            shouldSkipHardwarePolling = true
+        default:
+            shouldSkipHardwarePolling = false
+        }
 
-        let snapshot = ActivitySnapshot(
-            idleSeconds: idle.currentIdleSeconds(),
-            isTyping: idle.isCurrentlyTyping(),
-            isDragging: idle.isCurrentlyDragging(),
-            isScreenLocked: idle.isScreenLocked,
-            isSystemAsleep: idle.isSystemAsleep,
-            isMicActive: meeting.isMicActive,
-            activeMicUIDs: meeting.activeMicUIDs,
-            isCameraActive: meeting.isCameraActive,
-            activeMeetingAppName: meeting.activeMeetingAppName,
-            activeMeetingBundleID: meeting.activeMeetingBundleID,
-            frontmostAppBundleID: wm.frontmostBundleID,
-            frontmostAppName: wm.frontmostAppName,
-            isFrontmostFullscreen: wm.isFrontmostFullscreen,
-            runningAppBundleIDs: wm.runningBundleIDs,
-            isVideoPlayingForeground: wm.isVideoPlayingForeground,
-            isVideoPlayingBackground: wm.isVideoPlayingBackground,
-            isFullscreenGame: wm.isFullscreenGame,
-            screenRecordingAppName: wm.screenRecordingAppName,
-            screenRecordingBundleID: wm.screenRecordingBundleID,
-            isInCalendarMeeting: calendarBusy,
-            isFocusFilterPaused: isFocusFilterPaused,
-            activeBrowserDomain: domain
-        )
+        let snapshot: ActivitySnapshot
+        if shouldSkipHardwarePolling {
+            snapshot = ActivitySnapshot(isFocusFilterPaused: isFocusFilterPaused)
+        } else {
+            let idle = IdleAndInputMonitor.shared
+            let meeting = MeetingMonitor.shared.detectStatus()
+            let wm = WindowAndMediaMonitor.shared.detectStatus()
+            let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
+            let domain = ActiveUsageTracker.shared.currentDomain(
+                frontmostBundleID: wm.frontmostBundleID,
+                browserPreferences: settings.browserTracking,
+                now: now
+            )
+
+            snapshot = ActivitySnapshot(
+                idleSeconds: idle.currentIdleSeconds(),
+                isTyping: idle.isCurrentlyTyping(),
+                isDragging: idle.isCurrentlyDragging(),
+                isScreenLocked: idle.isScreenLocked,
+                isSystemAsleep: idle.isSystemAsleep,
+                isMicActive: meeting.isMicActive,
+                activeMicUIDs: meeting.activeMicUIDs,
+                isCameraActive: meeting.isCameraActive,
+                activeMeetingAppName: meeting.activeMeetingAppName,
+                activeMeetingBundleID: meeting.activeMeetingBundleID,
+                frontmostAppBundleID: wm.frontmostBundleID,
+                frontmostAppName: wm.frontmostAppName,
+                isFrontmostFullscreen: wm.isFrontmostFullscreen,
+                runningAppBundleIDs: wm.runningBundleIDs,
+                isVideoPlayingForeground: wm.isVideoPlayingForeground,
+                isVideoPlayingBackground: wm.isVideoPlayingBackground,
+                isFullscreenGame: wm.isFullscreenGame,
+                screenRecordingAppName: wm.screenRecordingAppName,
+                screenRecordingBundleID: wm.screenRecordingBundleID,
+                isInCalendarMeeting: calendarBusy,
+                isFocusFilterPaused: isFocusFilterPaused,
+                activeBrowserDomain: domain
+            )
+        }
 
         let effects = engine.tick(now: now, snapshot: snapshot)
         applyEffects(effects)
@@ -363,9 +398,9 @@ public final class AppCoordinator: ObservableObject {
             case .updateCursorCountdown(let secondsRemaining):
                 preBreakHUDController.updateCursorCountdown(secondsRemaining: secondsRemaining)
             case .startBreakOverlay(let session):
-                overlayController.show(session: session, settings: settings)
+                overlayController.show(session: session, settings: settings, canPostpone: engine.canPostponeToday)
             case .updateBreakOverlay(let session):
-                overlayController.update(session: session, settings: settings)
+                overlayController.update(session: session, settings: settings, canPostpone: engine.canPostponeToday)
             case .endBreakOverlay:
                 overlayController.hide(settings: settings)
             case .playSound(let sound):
@@ -413,12 +448,6 @@ public final class AppCoordinator: ObservableObject {
     }
 
     private func lockMacScreen() {
-        typealias LockScreenFn = @convention(c) () -> Void
-        guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
-              let sym = dlsym(handle, "SACLockScreenImmediate") else {
-            return
-        }
-        let fn = unsafeBitCast(sym, to: LockScreenFn.self)
-        fn()
+        Self.cachedLockScreenFn?()
     }
 }

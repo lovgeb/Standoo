@@ -23,8 +23,8 @@ final class ScreenScoreCalculatorTests: XCTestCase {
     func testAdvanceSkipDeductsExactlyFourPoints() {
         let stats = DailyStats(
             dateKey: "2026-12-30",
-            completedSessionLengths: [1200],
-            advanceSkipsUsed: 2
+            advanceSkipsUsed: 2,
+            completedSessionLengths: [1200]
         )
         let breakdown = ScreenScoreCalculator.calculate(stats: stats, targetIntervalMinutes: 20)
         XCTAssertEqual(breakdown.breakAdherenceScore, 32)

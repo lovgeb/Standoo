@@ -7,7 +7,9 @@ struct BreakOverlayView: View {
     let settings: AppSettings
     let isPrimaryScreen: Bool
     let capturedDesktopImage: NSImage?
+    let wallpaperImage: NSImage?
     let isSplitOpen: Bool
+    let canPostpone: Bool
     let onSkip: () -> Void
     let onEndEarly: () -> Void
     let onPostponeFive: () -> Void
@@ -48,7 +50,7 @@ struct BreakOverlayView: View {
                     .opacity(max(0.2, min(0.85, 1.0 - settings.blurIntensity * 0.45)))
             }
         case .wallpaper:
-            if let wp = capturedDesktopImage ?? loadDesktopWallpaper() {
+            if let wp = capturedDesktopImage ?? wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -109,7 +111,7 @@ struct BreakOverlayView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size.width, height: size.height)
-            } else if let wp = loadDesktopWallpaper() {
+            } else if let wp = wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -240,7 +242,7 @@ struct BreakOverlayView: View {
                             .background(Capsule().fill(.white.opacity(0.10)))
                     } else if session.canSkip {
                         actionButton(title: "Skip Break", icon: "forward.fill", primary: false, action: onSkip)
-                        if settings.dailyPostponeLimit > 0 {
+                        if canPostpone {
                             actionButton(title: "+5m", icon: "clock.arrow.circlepath", primary: false, action: onPostponeFive)
                         }
                     } else {
@@ -290,13 +292,5 @@ struct BreakOverlayView: View {
             )
         }
         .buttonStyle(.plain)
-    }
-
-    private func loadDesktopWallpaper() -> NSImage? {
-        guard let screen = NSScreen.main,
-              let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
-            return nil
-        }
-        return NSImage(contentsOf: url)
     }
 }

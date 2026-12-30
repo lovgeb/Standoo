@@ -12,6 +12,7 @@ public final class WellnessOverlayController {
     private var dismissWorkItem: DispatchWorkItem?
     private var activeReminders: [DueWellnessReminder] = []
     private var foldedCheckOffReminders: [DueWellnessReminder] = []
+    private var lastConfig: WellnessConfig = .default
 
     public var onCheckOff: ((String) -> Void)?
 
@@ -19,6 +20,7 @@ public final class WellnessOverlayController {
 
     public func show(reminders: [DueWellnessReminder], config: WellnessConfig) {
         guard !reminders.isEmpty else { return }
+        lastConfig = config
 
         // If an earlier persistent reminder was still waiting, fold it into the top orb.
         let existingPersistent = activeReminders.filter { $0.staysUntilCheckedOff }
@@ -36,29 +38,7 @@ public final class WellnessOverlayController {
             playScreenRipple()
         }
 
-        let primary = reminders[0]
-        let dims = panelSize(for: primary.size, count: reminders.count)
-        let targetPanel = ensurePanel(size: dims)
-        let view = WellnessBannerView(
-            reminders: reminders,
-            onCheckOff: { [weak self] sourceId in
-                self?.checkOff(sourceId: sourceId)
-            },
-            onDismiss: { [weak self] in
-                self?.dismissCurrent(foldPersistent: true)
-            }
-        )
-        targetPanel.contentView = NSHostingView(rootView: view)
-        if let screen = NSScreen.main {
-            let frame = computeFrame(size: dims, position: primary.position, in: screen.visibleFrame)
-            targetPanel.setFrame(frame, display: true)
-        }
-        targetPanel.alphaValue = 0
-        targetPanel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.28
-            targetPanel.animator().alphaValue = 1
-        }
+        renderActivePanel()
 
         let hasPersistent = reminders.contains { $0.staysUntilCheckedOff }
         if !hasPersistent {
@@ -77,12 +57,45 @@ public final class WellnessOverlayController {
         activeReminders.removeAll()
     }
 
+    private func renderActivePanel() {
+        guard !activeReminders.isEmpty else {
+            panel?.orderOut(nil)
+            return
+        }
+        let primary = activeReminders[0]
+        let dims = panelSize(for: primary.size, count: activeReminders.count)
+        let targetPanel = ensurePanel(size: dims)
+        let view = WellnessBannerView(
+            reminders: activeReminders,
+            onCheckOff: { [weak self] sourceId in
+                self?.checkOff(sourceId: sourceId)
+            },
+            onDismiss: { [weak self] in
+                self?.dismissCurrent(foldPersistent: true)
+            }
+        )
+        targetPanel.contentView = NSHostingView(rootView: view)
+        if let screen = NSScreen.main {
+            let frame = computeFrame(size: dims, position: primary.position, in: screen.visibleFrame)
+            targetPanel.setFrame(frame, display: true)
+        }
+        targetPanel.alphaValue = 0
+        targetPanel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.28
+            targetPanel.animator().alphaValue = 1
+        }
+    }
+
     private func checkOff(sourceId: String) {
         onCheckOff?(sourceId)
         activeReminders.removeAll { $0.sourceId == sourceId }
         foldedCheckOffReminders.removeAll { $0.sourceId == sourceId }
         if activeReminders.isEmpty {
+            dismissWorkItem?.cancel()
             panel?.orderOut(nil)
+        } else {
+            renderActivePanel()
         }
         if foldedCheckOffReminders.isEmpty {
             orbPanel?.orderOut(nil)
@@ -117,7 +130,7 @@ public final class WellnessOverlayController {
             let pending = self.foldedCheckOffReminders
             self.foldedCheckOffReminders.removeAll()
             self.orbPanel?.orderOut(nil)
-            self.show(reminders: pending, config: .default)
+            self.show(reminders: pending, config: self.lastConfig)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: first.symbolName)

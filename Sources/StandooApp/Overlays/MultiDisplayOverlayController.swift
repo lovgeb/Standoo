@@ -6,10 +6,18 @@ import SwiftUI
 
 @MainActor
 public final class MultiDisplayOverlayController {
-    private var windows: [NSWindow] = []
-    private var hostingViews: [NSHostingView<BreakOverlayView>] = []
+    private struct OverlayPanelEntry {
+        let window: NSWindow
+        let host: NSHostingView<BreakOverlayView>
+        let displayID: CGDirectDisplayID
+    }
+
+    private var entries: [OverlayPanelEntry] = []
     private var capturedImages: [CGDirectDisplayID: NSImage] = [:]
+    private var cachedWallpapers: [CGDirectDisplayID: NSImage] = [:]
+    private var primaryDisplayID: CGDirectDisplayID = 0
     private var currentSession: ActiveBreakSession?
+    private var currentCanPostpone: Bool = true
     private var isSplitOpen: Bool = false
 
     public var onSkip: (() -> Void)?
@@ -19,11 +27,13 @@ public final class MultiDisplayOverlayController {
 
     public init() {}
 
-    public func show(session: ActiveBreakSession, settings: AppSettings) {
+    public func show(session: ActiveBreakSession, settings: AppSettings, canPostpone: Bool) {
         currentSession = session
+        currentCanPostpone = canPostpone
         isSplitOpen = false
 
-        if windows.isEmpty {
+        if entries.isEmpty {
+            cacheWallpapers()
             if settings.breakScreenStyle == .splitScreen && CGPreflightScreenCaptureAccess() {
                 Task { @MainActor in
                     await self.captureDisplaysViaScreenCaptureKit()
@@ -33,68 +43,69 @@ public final class MultiDisplayOverlayController {
                 presentWindows(session: session, settings: settings)
             }
         } else {
-            update(session: session, settings: settings)
+            update(session: session, settings: settings, canPostpone: canPostpone)
         }
     }
 
-    public func update(session: ActiveBreakSession, settings: AppSettings) {
+    public func update(session: ActiveBreakSession, settings: AppSettings, canPostpone: Bool) {
         currentSession = session
-        guard !windows.isEmpty else {
-            show(session: session, settings: settings)
+        currentCanPostpone = canPostpone
+        guard !entries.isEmpty else {
+            show(session: session, settings: settings, canPostpone: canPostpone)
             return
         }
-        let screens = NSScreen.screens
-        for (idx, host) in hostingViews.enumerated() {
-            let displayID = idx < screens.count ? screenID(for: screens[idx]) : 0
-            host.rootView = makeOverlayView(
+        for entry in entries {
+            entry.host.rootView = makeOverlayView(
                 session: session,
                 settings: settings,
-                isPrimary: idx == 0,
-                desktopImage: capturedImages[displayID],
-                splitOpen: isSplitOpen
+                isPrimary: entry.displayID == primaryDisplayID,
+                desktopImage: capturedImages[entry.displayID],
+                wallpaperImage: cachedWallpapers[entry.displayID],
+                splitOpen: isSplitOpen,
+                canPostpone: canPostpone
             )
         }
     }
 
     public func hide(settings: AppSettings) {
-        guard !windows.isEmpty else { return }
+        guard !entries.isEmpty else { return }
 
         if settings.breakScreenStyle == .splitScreen, let session = currentSession {
             isSplitOpen = false
-            let screens = NSScreen.screens
-            for (idx, host) in hostingViews.enumerated() {
-                let displayID = idx < screens.count ? screenID(for: screens[idx]) : 0
-                host.rootView = makeOverlayView(
+            for entry in entries {
+                entry.host.rootView = makeOverlayView(
                     session: session,
                     settings: settings,
-                    isPrimary: idx == 0,
-                    desktopImage: capturedImages[displayID],
-                    splitOpen: false
+                    isPrimary: entry.displayID == primaryDisplayID,
+                    desktopImage: capturedImages[entry.displayID],
+                    wallpaperImage: cachedWallpapers[entry.displayID],
+                    splitOpen: false,
+                    canPostpone: currentCanPostpone
                 )
             }
-            let closingWindows = windows
+            let closingEntries = entries
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                closingWindows.forEach { $0.orderOut(nil) }
-                self?.windows.removeAll()
-                self?.hostingViews.removeAll()
+                closingEntries.forEach { $0.window.orderOut(nil) }
+                self?.entries.removeAll()
                 self?.capturedImages.removeAll()
+                self?.cachedWallpapers.removeAll()
                 self?.currentSession = nil
             }
             return
         }
 
-        let closingWindows = windows
+        let closingEntries = entries
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.28
-            for win in closingWindows {
-                win.animator().alphaValue = 0.0
+            for entry in closingEntries {
+                entry.window.animator().alphaValue = 0.0
             }
         }, completionHandler: { [weak self] in
             Task { @MainActor in
-                closingWindows.forEach { $0.orderOut(nil) }
-                self?.windows.removeAll()
-                self?.hostingViews.removeAll()
+                closingEntries.forEach { $0.window.orderOut(nil) }
+                self?.entries.removeAll()
                 self?.capturedImages.removeAll()
+                self?.cachedWallpapers.removeAll()
                 self?.currentSession = nil
             }
         })
@@ -102,16 +113,16 @@ public final class MultiDisplayOverlayController {
 
     private func presentWindows(session: ActiveBreakSession, settings: AppSettings) {
         guard currentSession?.id == session.id else { return }
-        windows.forEach { $0.orderOut(nil) }
-        windows.removeAll()
-        hostingViews.removeAll()
+        entries.forEach { $0.window.orderOut(nil) }
+        entries.removeAll()
 
         let screens = NSScreen.screens
         let primaryScreen = NSScreen.main ?? screens.first
+        primaryDisplayID = primaryScreen.map { screenID(for: $0) } ?? 0
 
         for screen in screens {
-            let isPrimary = (screen == primaryScreen)
             let displayID = screenID(for: screen)
+            let isPrimary = (displayID == primaryDisplayID)
             let panel = NSPanel(
                 contentRect: screen.frame,
                 styleMask: [.borderless, .nonactivatingPanel],
@@ -133,7 +144,9 @@ public final class MultiDisplayOverlayController {
                 settings: settings,
                 isPrimary: isPrimary,
                 desktopImage: capturedImages[displayID],
-                splitOpen: false
+                wallpaperImage: cachedWallpapers[displayID],
+                splitOpen: false,
+                canPostpone: currentCanPostpone
             )
             let host = NSHostingView(rootView: view)
             host.frame = NSRect(origin: .zero, size: screen.frame.size)
@@ -141,21 +154,20 @@ public final class MultiDisplayOverlayController {
             panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
 
-            windows.append(panel)
-            hostingViews.append(host)
+            entries.append(OverlayPanelEntry(window: panel, host: host, displayID: displayID))
         }
 
         if settings.breakScreenStyle == .splitScreen {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
                 guard let self = self, let active = self.currentSession else { return }
                 self.isSplitOpen = true
-                self.update(session: active, settings: settings)
+                self.update(session: active, settings: settings, canPostpone: self.currentCanPostpone)
             }
         } else {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.35
-                for win in windows {
-                    win.animator().alphaValue = 1.0
+                for entry in entries {
+                    entry.window.animator().alphaValue = 1.0
                 }
             }
         }
@@ -166,19 +178,34 @@ public final class MultiDisplayOverlayController {
         settings: AppSettings,
         isPrimary: Bool,
         desktopImage: NSImage?,
-        splitOpen: Bool
+        wallpaperImage: NSImage?,
+        splitOpen: Bool,
+        canPostpone: Bool
     ) -> BreakOverlayView {
         BreakOverlayView(
             session: session,
             settings: settings,
             isPrimaryScreen: isPrimary,
             capturedDesktopImage: desktopImage,
+            wallpaperImage: wallpaperImage,
             isSplitOpen: splitOpen,
+            canPostpone: canPostpone,
             onSkip: { [weak self] in self?.onSkip?() },
             onEndEarly: { [weak self] in self?.onEndEarly?() },
             onPostponeFive: { [weak self] in self?.onPostponeFive?() },
             onLockScreen: { [weak self] in self?.onLockScreen?() }
         )
+    }
+
+    private func cacheWallpapers() {
+        cachedWallpapers.removeAll()
+        for screen in NSScreen.screens {
+            let id = screenID(for: screen)
+            if let url = NSWorkspace.shared.desktopImageURL(for: screen),
+               let img = NSImage(contentsOf: url) {
+                cachedWallpapers[id] = img
+            }
+        }
     }
 
     private func screenID(for screen: NSScreen) -> CGDirectDisplayID {
@@ -204,7 +231,7 @@ public final class MultiDisplayOverlayController {
                 capturedImages[display.displayID] = NSImage(cgImage: cgImage, size: size)
             }
         } catch {
-            // Gracefully fall back to blurred desktop wallpaper / dark glass curtains.
+            // Gracefully fall back to cached desktop wallpaper / dark glass curtains.
         }
     }
 }

@@ -7,6 +7,7 @@ public final class StatusBarController: NSObject {
     private var statusItem: NSStatusItem
     private let popover = NSPopover()
     private unowned let coordinator: AppCoordinator
+    private var lastSymbolName: String?
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -74,11 +75,15 @@ public final class StatusBarController: NSObject {
 
         if mode == .timeOnly {
             button.image = nil
+            lastSymbolName = nil
             button.title = TimeFormatting.formatCompactMenuBar(seconds)
         } else {
-            let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
-            img?.isTemplate = true
-            button.image = img
+            if lastSymbolName != symbolName {
+                let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
+                img?.isTemplate = true
+                button.image = img
+                lastSymbolName = symbolName
+            }
             if mode == .iconAndTime {
                 switch state {
                 case .running, .preBreakWarning, .holdingForInput, .onBreak:
@@ -162,9 +167,9 @@ public final class StatusBarController: NSObject {
         menu.addItem(.separator())
         menu.addItem(makeItem("Quit Standoo", action: #selector(menuQuit), key: "q"))
 
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
+        if let button = statusItem.button {
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+        }
     }
 
     private func makeItem(_ title: String, action: Selector, key: String = "") -> NSMenuItem {

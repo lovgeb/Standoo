@@ -13,6 +13,7 @@ public final class SoundEngine {
     private let format: AVAudioFormat
     private var stopWorkItem: DispatchWorkItem?
     private var isNodeAttached = false
+    private var playbackToken: Int = 0
 
     private init() {
         self.format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)
@@ -25,6 +26,8 @@ public final class SoundEngine {
         guard clampedVol > 0.001 else { return }
 
         stopWorkItem?.cancel()
+        playbackToken &+= 1
+        let token = playbackToken
         ensureEngineRunning()
 
         guard let buffer = synthesizeBuffer(for: choice) else { return }
@@ -32,7 +35,7 @@ public final class SoundEngine {
         playerNode.stop()
         playerNode.scheduleBuffer(buffer, at: nil, options: [], completionHandler: { [weak self] in
             DispatchQueue.main.async {
-                self?.scheduleIdleStop()
+                self?.scheduleIdleStop(for: token)
             }
         })
         if !playerNode.isPlaying {
@@ -51,10 +54,11 @@ public final class SoundEngine {
         }
     }
 
-    private func scheduleIdleStop() {
+    private func scheduleIdleStop(for token: Int) {
+        guard token == playbackToken else { return }
         stopWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, token == self.playbackToken else { return }
             if !self.playerNode.isPlaying && self.engine.isRunning {
                 self.engine.stop()
             }
