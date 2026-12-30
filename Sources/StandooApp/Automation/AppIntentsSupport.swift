@@ -129,7 +129,7 @@ struct GetScreenScoreIntent: AppIntent {
     }
 }
 
-struct StandooFocusFilter: SetFocusFilterAction {
+struct StandooFocusFilter: SetFocusFilterIntent {
     static var title: LocalizedStringResource = "Pause Standoo During Focus"
     static var description: IntentDescription? = IntentDescription("Automatically pauses Standoo reminders while this Focus mode is active.")
 
