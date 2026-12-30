@@ -13,15 +13,23 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
 
 targets:
+  StandooCore:
+    type: library.static
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/StandooCore
+
   Standoo:
     type: application
     platform: macOS
     deploymentTarget: "14.0"
     sources:
-      - path: Sources/StandooCore
       - path: Sources/StandooApp
       - path: Resources/Assets.xcassets
       - path: Resources/Standoo.sdef
+    dependencies:
+      - target: StandooCore
     settings:
       base:
         PRODUCT_NAME: Standoo
@@ -46,7 +54,7 @@ targets:
     sources:
       - path: Tests/StandooCoreTests
     dependencies:
-      - target: Standoo
+      - target: StandooCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lovgeb.StandooCoreTests

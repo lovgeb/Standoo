@@ -1,6 +1,7 @@
 import AppKit
 import StandooCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator

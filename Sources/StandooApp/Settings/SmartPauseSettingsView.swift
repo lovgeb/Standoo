@@ -1,6 +1,7 @@
 import AppKit
 import StandooCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
