@@ -1,0 +1,60 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift & Xcode versions
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Run StandooCore unit tests
+        run: swift test --enable-code-coverage
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build Standoo.app (Release)
+        run: |
+          xcodebuild \
+            -project Standoo.xcodeproj \
+            -scheme Standoo \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          mkdir -p dist
+          cp -R build/Build/Products/Release/Standoo.app dist/Standoo.app
+          codesign --force --deep --sign - dist/Standoo.app
+
+      - name: Package Standoo.dmg and ZIP
+        run: |
+          chmod +x scripts/package_dmg.sh
+          ./scripts/package_dmg.sh dist/Standoo.app
+          ditto -c -k --sequesterRsrc --keepParent dist/Standoo.app dist/Standoo-macOS.zip
+
+      - name: Upload Standoo.app ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Standoo-macOS-app
+          path: dist/Standoo-macOS.zip
+
+      - name: Upload Standoo.dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: Standoo-macOS-dmg
+          path: dist/Standoo.dmg

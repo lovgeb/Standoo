@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIST_DIR="${ROOT_DIR}/dist"
+APP_DIR="${DIST_DIR}/Standoo.app"
+BUNDLE_ID="com.lovgeb.Standoo"
+
+mkdir -p "${DIST_DIR}"
+rm -rf "${APP_DIR}"
+
+if [[ -d "${ROOT_DIR}/Standoo.xcodeproj" ]] && command -v xcodebuild >/dev/null 2>&1; then
+    echo "Building Standoo with xcodebuild (Release)..."
+    xcodebuild \
+        -project "${ROOT_DIR}/Standoo.xcodeproj" \
+        -scheme Standoo \
+        -configuration Release \
+        -derivedDataPath "${ROOT_DIR}/build" \
+        CODE_SIGNING_ALLOWED=NO \
+        build
+    BUILT_APP="${ROOT_DIR}/build/Build/Products/Release/Standoo.app"
+    cp -R "${BUILT_APP}" "${APP_DIR}"
+else
+    echo "Building Standoo with SwiftPM (release)..."
+    swift build --package-path "${ROOT_DIR}" -c release --product StandooApp
+    BIN_PATH="$(swift build --package-path "${ROOT_DIR}" -c release --show-bin-path)/StandooApp"
+    mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+    cp "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/Standoo"
+    chmod +x "${APP_DIR}/Contents/MacOS/Standoo"
+
+    # Substitute Xcode build settings inside Info.plist for SwiftPM bundle packaging
+    sed \
+        -e "s/\$(EXECUTABLE_NAME)/Standoo/g" \
+        -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}/g" \
+        "${ROOT_DIR}/Resources/Info.plist" > "${APP_DIR}/Contents/Info.plist"
+
+    cp "${ROOT_DIR}/Resources/Standoo.sdef" "${APP_DIR}/Contents/Resources/Standoo.sdef"
+
+    if command -v iconutil >/dev/null 2>&1; then
+        ICONSET_TMP="${DIST_DIR}/AppIcon.iconset"
+        rm -rf "${ICONSET_TMP}"
+        mkdir -p "${ICONSET_TMP}"
+        SRC_ICONSET="${ROOT_DIR}/Resources/Assets.xcassets/AppIcon.appiconset"
+        cp "${SRC_ICONSET}/icon_16x16.png" "${ICONSET_TMP}/icon_16x16.png"
+        cp "${SRC_ICONSET}/icon_32x32.png" "${ICONSET_TMP}/icon_16x16@2x.png"
+        cp "${SRC_ICONSET}/icon_32x32.png" "${ICONSET_TMP}/icon_32x32.png"
+        cp "${SRC_ICONSET}/icon_64x64.png" "${ICONSET_TMP}/icon_32x32@2x.png"
+        cp "${SRC_ICONSET}/icon_128x128.png" "${ICONSET_TMP}/icon_128x128.png"
+        cp "${SRC_ICONSET}/icon_256x256.png" "${ICONSET_TMP}/icon_128x128@2x.png"
+        cp "${SRC_ICONSET}/icon_256x256.png" "${ICONSET_TMP}/icon_256x256.png"
+        cp "${SRC_ICONSET}/icon_512x512.png" "${ICONSET_TMP}/icon_256x256@2x.png"
+        cp "${SRC_ICONSET}/icon_512x512.png" "${ICONSET_TMP}/icon_512x512.png"
+        cp "${SRC_ICONSET}/icon_1024x1024.png" "${ICONSET_TMP}/icon_512x512@2x.png"
+        iconutil -c icns "${ICONSET_TMP}" -o "${APP_DIR}/Contents/Resources/AppIcon.icns"
+        rm -rf "${ICONSET_TMP}"
+    fi
+fi
+
+if command -v codesign >/dev/null 2>&1; then
+    echo "Ad-hoc signing ${APP_DIR}..."
+    codesign --force --deep --sign - "${APP_DIR}"
+fi
+
+echo "Built ${APP_DIR}"

@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Static integrity verifier for the Standoo macOS Swift project."""
+
+import re
+import struct
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ERRORS = []
+WARNINGS = []
+
+
+def error(msg: str) -> None:
+    ERRORS.append(msg)
+    print(f"[ERROR] {msg}")
+
+
+def check_swift_balance(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    n = len(text)
+    i = 0
+    stack = []
+    line = 1
+    opening = {"{": "}", "(": ")", "[": "]"}
+    closing = {v: k for k, v in opening.items()}
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if ch == "\n":
+            line += 1
+            i += 1
+            continue
+
+        # Line comment
+        if ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+
+        # Block comment (supports nesting in Swift)
+        if ch == "/" and nxt == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if text[i] == "\n":
+                    line += 1
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            if depth != 0:
+                error(f"{path.relative_to(ROOT)}: unclosed block comment")
+            continue
+
+        # Triple-quoted string literal
+        if text[i:i + 3] == '"""':
+            start_line = line
+            i += 3
+            found_end = False
+            while i < n:
+                if text[i] == "\n":
+                    line += 1
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if text[i:i + 3] == '"""':
+                    i += 3
+                    found_end = True
+                    break
+                i += 1
+            if not found_end:
+                error(f"{path.relative_to(ROOT)}:{start_line}: unclosed triple-quoted string")
+            continue
+
+        # Single-line string literal (with interpolation tracking ignored safely via balanced parens)
+        if ch == '"':
+            start_line = line
+            i += 1
+            found_end = False
+            while i < n:
+                c = text[i]
+                if c == "\\" and i + 1 < n:
+                    if text[i + 1] == "(":
+                        # Skip nested interpolation expression until matching ')'
+                        i += 2
+                        pdepth = 1
+                        while i < n and pdepth > 0:
+                            ic = text[i]
+                            if ic == "\n":
+                                line += 1
+                            elif ic == '"':
+                                # Inner string inside interpolation
+                                i += 1
+                                while i < n:
+                                    if text[i] == "\\" and i + 1 < n:
+                                        i += 2
+                                    elif text[i] == '"':
+                                        i += 1
+                                        break
+                                    else:
+                                        i += 1
+                                continue
+                            elif ic == "(":
+                                pdepth += 1
+                            elif ic == ")":
+                                pdepth -= 1
+                            i += 1
+                        continue
+                    i += 2
+                    continue
+                if c == "\n":
+                    break
+                if c == '"':
+                    i += 1
+                    found_end = True
+                    break
+                i += 1
+            if not found_end:
+                error(f"{path.relative_to(ROOT)}:{start_line}: unclosed string literal")
+            continue
+
+        if ch in opening:
+            stack.append((ch, line))
+        elif ch in closing:
+            if not stack or stack[-1][0] != closing[ch]:
+                error(f"{path.relative_to(ROOT)}:{line}: unmatched '{ch}'")
+            else:
+                stack.pop()
+        i += 1
+
+    for sym, sline in stack:
+        error(f"{path.relative_to(ROOT)}:{sline}: unclosed '{sym}'")
+
+
+def check_forbidden_and_hygiene(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    rel = path.relative_to(ROOT)
+
+    forbidden = [
+        ("CGDisplayCreateImage", "Unavailable in macOS 15 SDK; use ScreenCaptureKit SCScreenshotManager."),
+        ("kAudioObjectPropertyElementMaster", "Deprecated; use kAudioObjectPropertyElementMain."),
+        ("TODO:", "Unfinished TODO placeholder found."),
+        ('fatalError("unimplemented")', "Unimplemented fatalError stub found."),
+    ]
+    for pattern, reason in forbidden:
+        if pattern in text:
+            error(f"{rel}: contains forbidden '{pattern}' — {reason}")
+
+    # Pure Foundation guard for StandooCore
+    if "Sources/StandooCore/" in str(rel).replace("\\", "/"):
+        for ui_import in ("import AppKit", "import SwiftUI", "import Carbon", "import AVFoundation", "import ScreenCaptureKit"):
+            if ui_import in text:
+                error(f"{rel}: StandooCore must stay pure Foundation, found '{ui_import}'")
+
+    # Ensure AppShortcutsProvider phrases always include \(.applicationName)
+    if path.name == "AppIntentsSupport.swift":
+        for match in re.finditer(r"phrases:\s*\[(.*?)\]", text, re.DOTALL):
+            block = match.group(1)
+            for phrase in re.findall(r'"([^"]+)"', block):
+                if r"\(.applicationName)" not in phrase:
+                    error(f"{rel}: AppShortcut phrase missing \\(.applicationName): '{phrase}'")
+
+
+def check_xml_and_sdef() -> None:
+    xml_files = [
+        ROOT / "Resources" / "Info.plist",
+        ROOT / "Resources" / "Standoo.entitlements",
+        ROOT / "Resources" / "Standoo.sdef",
+    ]
+    for xf in xml_files:
+        if not xf.exists():
+            error(f"Missing required XML file: {xf.relative_to(ROOT)}")
+            continue
+        try:
+            ET.parse(xf)
+        except ET.ParseError as exc:
+            error(f"{xf.relative_to(ROOT)}: invalid XML ({exc})")
+
+    sdef_path = ROOT / "Resources" / "Standoo.sdef"
+    cmd_swift = ROOT / "Sources" / "StandooApp" / "Automation" / "AppleScriptCommands.swift"
+    if sdef_path.exists() and cmd_swift.exists():
+        tree = ET.parse(sdef_path)
+        sdef_classes = [el.attrib["class"] for el in tree.findall(".//command/cocoa") if "class" in el.attrib]
+        swift_text = cmd_swift.read_text(encoding="utf-8")
+        objc_classes = set(re.findall(r"@objc\(([^)]+)\)", swift_text))
+        for cls in sdef_classes:
+            if cls not in objc_classes:
+                error(f"Standoo.sdef references class '{cls}' missing @objc({cls}) in AppleScriptCommands.swift")
+        if not sdef_classes:
+            error("Standoo.sdef defines zero cocoa command classes")
+        else:
+            print(f"[OK] Verified {len(sdef_classes)} AppleScript command bindings match @objc classes")
+
+
+def check_yaml_files() -> None:
+    yaml_files = [
+        ROOT / "project.yml",
+        ROOT / ".github" / "workflows" / "build-macos.yml",
+    ]
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        yaml = None
+
+    for yf in yaml_files:
+        if not yf.exists():
+            error(f"Missing YAML file: {yf.relative_to(ROOT)}")
+            continue
+        raw = yf.read_text(encoding="utf-8")
+        if yaml is not None:
+            try:
+                yaml.safe_load(raw)
+                print(f"[OK] Valid YAML: {yf.relative_to(ROOT)}")
+            except Exception as exc:
+                error(f"{yf.relative_to(ROOT)}: invalid YAML ({exc})")
+        else:
+            if "\t" in raw:
+                error(f"{yf.relative_to(ROOT)}: contains tab indentation")
+            else:
+                print(f"[OK] Basic YAML check passed (PyYAML not installed): {yf.relative_to(ROOT)}")
+
+
+def check_icon_pngs() -> None:
+    icon_dir = ROOT / "Resources" / "Assets.xcassets" / "AppIcon.appiconset"
+    expected_sizes = [16, 32, 64, 128, 256, 512, 1024]
+    for sz in expected_sizes:
+        p = icon_dir / f"icon_{sz}x{sz}.png"
+        if not p.exists():
+            error(f"Missing app icon: {p.relative_to(ROOT)}")
+            continue
+        data = p.read_bytes()
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 24:
+            error(f"{p.relative_to(ROOT)}: invalid PNG header")
+            continue
+        w, h = struct.unpack(">II", data[16:24])
+        if (w, h) != (sz, sz):
+            error(f"{p.relative_to(ROOT)}: expected {sz}x{sz}, got {w}x{h}")
+    print(f"[OK] Verified {len(expected_sizes)} PNG app icon assets")
+
+
+def main() -> None:
+    swift_files = sorted(ROOT.glob("Sources/**/*.swift")) + sorted(ROOT.glob("Tests/**/*.swift"))
+    swift_files.append(ROOT / "Package.swift")
+    swift_files = [p for p in swift_files if p.exists()]
+
+    for sf in swift_files:
+        check_swift_balance(sf)
+        check_forbidden_and_hygiene(sf)
+
+    print(f"[OK] Scanned {len(swift_files)} Swift files")
+    check_xml_and_sdef()
+    check_yaml_files()
+    check_icon_pngs()
+
+    if ERRORS:
+        print(f"\nFAILED with {len(ERRORS)} error(s).")
+        sys.exit(1)
+
+    print("\nALL CHECKS PASSED (0 errors).")
+
+
+if __name__ == "__main__":
+    main()

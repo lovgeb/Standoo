@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Standoo Terminology">
+    <suite name="Standoo Suite" code="Stnd" description="Commands to control Standoo eye-care and stand-up break reminders.">
+        <command name="start next break" code="StndStNb" description="Immediately starts the next scheduled break.">
+            <cocoa class="StandooStartNextBreakCommand"/>
+        </command>
+
+        <command name="start long break" code="StndStLb" description="Immediately starts a long break regardless of cycle position.">
+            <cocoa class="StandooStartLongBreakCommand"/>
+        </command>
+
+        <command name="start stand break" code="StndStSb" description="Immediately starts a stand-up and stretch break.">
+            <cocoa class="StandooStartStandBreakCommand"/>
+        </command>
+
+        <command name="start break" code="StndStCb" description="Starts a custom break for a specified duration in seconds.">
+            <cocoa class="StandooStartCustomBreakCommand"/>
+            <parameter name="for" code="secs" type="integer" description="Duration of the break in seconds.">
+                <cocoa key="seconds"/>
+            </parameter>
+            <parameter name="with message" code="mesg" type="text" optional="yes" description="Optional custom message displayed during this break.">
+                <cocoa key="message"/>
+            </parameter>
+        </command>
+
+        <command name="pause" code="StndPaus" description="Pauses Standoo reminders and scheduled breaks indefinitely.">
+            <cocoa class="StandooPauseCommand"/>
+        </command>
+
+        <command name="pause temporarily" code="StndPaTp" description="Pauses Standoo for a specified number of seconds.">
+            <cocoa class="StandooPauseTemporarilyCommand"/>
+            <parameter name="for" code="secs" type="integer" description="Duration to pause in seconds.">
+                <cocoa key="seconds"/>
+            </parameter>
+        </command>
+
+        <command name="postpone break" code="StndPost" description="Postpones the upcoming break by a specified number of seconds.">
+            <cocoa class="StandooPostponeBreakCommand"/>
+            <parameter name="by" code="secs" type="integer" description="Number of seconds to delay the break.">
+                <cocoa key="seconds"/>
+            </parameter>
+        </command>
+
+        <command name="resume" code="StndResm" description="Resumes Standoo work mode after being paused.">
+            <cocoa class="StandooResumeCommand"/>
+        </command>
+
+        <command name="restart standoo" code="StndRstr" description="Resets timers and break cycles back to a fresh session.">
+            <cocoa class="StandooRestartCommand"/>
+        </command>
+
+        <command name="open settings" code="StndOpSt" description="Opens the Standoo Settings window.">
+            <cocoa class="StandooOpenSettingsCommand"/>
+        </command>
+
+        <command name="get status" code="StndStat" description="Returns the current Standoo engine status and Screen Score as JSON text.">
+            <cocoa class="StandooGetStatusCommand"/>
+            <result type="text" description="JSON status summary."/>
+        </command>
+    </suite>
+</dictionary>
