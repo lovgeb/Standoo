@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             AppCoordinator.shared.flushStatsBeforeTerminate()
         }
     }

@@ -1,6 +1,14 @@
 import Foundation
 
 public final class WellnessReminderEngine {
+    public struct BuiltInDescriptor {
+        public let sourceId: String
+        public let kind: WellnessReminderKind
+        public let title: String
+        public let symbolName: String
+        public let keyPath: KeyPath<WellnessConfig, BuiltInWellnessConfig>
+    }
+
     private var elapsedBySourceID: [String: Int] = [:]
     private var pendingCheckOffIDs: Set<String> = []
     private var coalescingBuffer: [DueWellnessReminder] = []
@@ -10,6 +18,30 @@ public final class WellnessReminderEngine {
     public static let postureSourceID = "builtin.posture"
     public static let standUpSourceID = "builtin.standup"
     public static let coalescingWindowSeconds = 10
+
+    public static let builtInDescriptors: [BuiltInDescriptor] = [
+        BuiltInDescriptor(
+            sourceId: blinkSourceID,
+            kind: .blink,
+            title: WellnessReminderKind.blink.defaultTitle,
+            symbolName: WellnessReminderKind.blink.defaultSymbolName,
+            keyPath: \.blink
+        ),
+        BuiltInDescriptor(
+            sourceId: postureSourceID,
+            kind: .posture,
+            title: WellnessReminderKind.posture.defaultTitle,
+            symbolName: WellnessReminderKind.posture.defaultSymbolName,
+            keyPath: \.posture
+        ),
+        BuiltInDescriptor(
+            sourceId: standUpSourceID,
+            kind: .standUp,
+            title: WellnessReminderKind.standUp.defaultTitle,
+            symbolName: WellnessReminderKind.standUp.defaultSymbolName,
+            keyPath: \.standUp
+        )
+    ]
 
     public init() {}
 
@@ -21,9 +53,7 @@ public final class WellnessReminderEngine {
 
     public func handleBreakCompleted(resetTimersAfterBreak: Bool) {
         if resetTimersAfterBreak {
-            elapsedBySourceID.removeAll()
-            coalescingBuffer.removeAll()
-            coalescingWindowRemaining = 0
+            resetAll()
         }
     }
 
@@ -46,56 +76,20 @@ public final class WellnessReminderEngine {
 
         var newlyDue: [DueWellnessReminder] = []
 
-        if config.blink.isEnabled {
-            if advance(id: Self.blinkSourceID, by: elapsedSeconds, intervalMinutes: config.blink.intervalMinutes) {
+        for descriptor in Self.builtInDescriptors {
+            let builtInConfig = config[keyPath: descriptor.keyPath]
+            guard builtInConfig.isEnabled else { continue }
+            if advance(id: descriptor.sourceId, by: elapsedSeconds, intervalMinutes: builtInConfig.intervalMinutes) {
                 newlyDue.append(
                     DueWellnessReminder(
-                        sourceId: Self.blinkSourceID,
-                        kind: .blink,
-                        title: "Blink Reminder",
-                        message: config.blink.message,
-                        symbolName: "eye",
-                        sound: config.blink.sound,
-                        size: config.blink.size,
-                        position: config.blink.position,
-                        staysUntilCheckedOff: false,
-                        triggeredAt: now
-                    )
-                )
-            }
-        }
-
-        if config.posture.isEnabled {
-            if advance(id: Self.postureSourceID, by: elapsedSeconds, intervalMinutes: config.posture.intervalMinutes) {
-                newlyDue.append(
-                    DueWellnessReminder(
-                        sourceId: Self.postureSourceID,
-                        kind: .posture,
-                        title: "Posture Check",
-                        message: config.posture.message,
-                        symbolName: "figure.seated.side",
-                        sound: config.posture.sound,
-                        size: config.posture.size,
-                        position: config.posture.position,
-                        staysUntilCheckedOff: false,
-                        triggeredAt: now
-                    )
-                )
-            }
-        }
-
-        if config.standUp.isEnabled {
-            if advance(id: Self.standUpSourceID, by: elapsedSeconds, intervalMinutes: config.standUp.intervalMinutes) {
-                newlyDue.append(
-                    DueWellnessReminder(
-                        sourceId: Self.standUpSourceID,
-                        kind: .standUp,
-                        title: "Stand Up Nudge",
-                        message: config.standUp.message,
-                        symbolName: "figure.stand",
-                        sound: config.standUp.sound,
-                        size: config.standUp.size,
-                        position: config.standUp.position,
+                        sourceId: descriptor.sourceId,
+                        kind: descriptor.kind,
+                        title: descriptor.title,
+                        message: builtInConfig.message,
+                        symbolName: descriptor.symbolName,
+                        sound: builtInConfig.sound,
+                        size: builtInConfig.size,
+                        position: builtInConfig.position,
                         staysUntilCheckedOff: false,
                         triggeredAt: now
                     )
@@ -109,20 +103,7 @@ public final class WellnessReminderEngine {
                 if custom.staysUntilCheckedOff {
                     pendingCheckOffIDs.insert(sid)
                 }
-                newlyDue.append(
-                    DueWellnessReminder(
-                        sourceId: sid,
-                        kind: .custom,
-                        title: custom.title.isEmpty ? "Wellness Reminder" : custom.title,
-                        message: custom.message,
-                        symbolName: custom.symbolName,
-                        sound: custom.sound,
-                        size: custom.size,
-                        position: custom.position,
-                        staysUntilCheckedOff: custom.staysUntilCheckedOff,
-                        triggeredAt: now
-                    )
-                )
+                newlyDue.append(custom.toDueReminder(sourceId: sid, triggeredAt: now))
             }
         }
 
@@ -179,9 +160,12 @@ public final class WellnessReminderEngine {
             return remaining > 0 && remaining <= window
         }
 
-        if isSoon(id: Self.blinkSourceID, intervalMinutes: config.blink.intervalMinutes, enabled: config.blink.isEnabled) { return true }
-        if isSoon(id: Self.postureSourceID, intervalMinutes: config.posture.intervalMinutes, enabled: config.posture.isEnabled) { return true }
-        if isSoon(id: Self.standUpSourceID, intervalMinutes: config.standUp.intervalMinutes, enabled: config.standUp.isEnabled) { return true }
+        for descriptor in Self.builtInDescriptors {
+            let builtInConfig = config[keyPath: descriptor.keyPath]
+            if isSoon(id: descriptor.sourceId, intervalMinutes: builtInConfig.intervalMinutes, enabled: builtInConfig.isEnabled) {
+                return true
+            }
+        }
         for custom in config.customReminders.prefix(WellnessConfig.maxCustomReminders) where custom.isEnabled {
             let sid = "custom.\(custom.id.uuidString)"
             if isSoon(id: sid, intervalMinutes: custom.intervalMinutes, enabled: true) { return true }
