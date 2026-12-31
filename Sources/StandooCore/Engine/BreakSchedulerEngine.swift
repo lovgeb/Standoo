@@ -432,6 +432,7 @@ public final class BreakSchedulerEngine {
                 manualPauseUntil = nil
                 applyResumeWarningBuffer()
                 state = .running
+                return []
             } else {
                 state = .manualPaused(until: manualPauseUntil)
                 return []
