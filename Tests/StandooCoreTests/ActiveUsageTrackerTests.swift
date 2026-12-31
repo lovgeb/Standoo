@@ -158,6 +158,7 @@ final class ActiveUsageTrackerTests: XCTestCase {
         var settings = AppSettings.default
         settings.browserTracking = maliciousPrefs
         store.save(settings)
+        store.flush()
 
         let reloaded = store.load()
         let reloadedSafari = try XCTUnwrap(reloaded.browserTracking.first(where: { $0.bundleIdentifier == "com.apple.Safari" }))
