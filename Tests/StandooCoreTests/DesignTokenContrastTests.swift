@@ -10,7 +10,7 @@ final class DesignTokenContrastTests: XCTestCase {
     func testProminentCTAButtonsMeetWCAGAANormalTextContrast() {
         let ctaTokens: [(String, AdaptiveSRGBColor)] = [
             ("ctaTeal", SemanticColorCatalog.ctaTeal),
-            ("ctaAmber", SemanticColorCatalog.ctaAmber),
+            ("ctaAmber", SemanticColorCatalog.ctaAmber)
         ]
 
         for (name, token) in ctaTokens {
@@ -43,7 +43,7 @@ final class DesignTokenContrastTests: XCTestCase {
             ("textMint", SemanticColorCatalog.textMint),
             ("textIndigo", SemanticColorCatalog.textIndigo),
             ("textAmber", SemanticColorCatalog.textAmber),
-            ("textCoral", SemanticColorCatalog.textCoral),
+            ("textCoral", SemanticColorCatalog.textCoral)
         ]
 
         for (name, token) in tokens {

@@ -7,7 +7,7 @@ import SwiftUI
 /// Respects macOS Reduce Motion and in-app Pause Animations, rendering a static frame at t = 0 when reduced/paused.
 struct AnimatedBackgroundView: View {
     let preset: AnimatedBackgroundPreset
-    var isPaused: Binding<Bool>? = nil
+    var isPaused: Binding<Bool>?
     var isPausedValue: Bool = false
     var showsPauseControl: Bool = false
 

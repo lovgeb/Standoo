@@ -23,7 +23,7 @@ final class PersistenceResilienceTests: XCTestCase {
         let legacyJSON = """
         {"hasCompletedOnboarding":true,"workIntervalMinutes":35,"wellness":{"displayDurationSeconds":9}}
         """
-        try legacyJSON.data(using: .utf8)!.write(to: store.fileURL)
+        try Data(legacyJSON.utf8).write(to: store.fileURL)
 
         let loaded = store.load()
         XCTAssertEqual(loaded.schemaVersion, AppSettings.currentSchemaVersion)

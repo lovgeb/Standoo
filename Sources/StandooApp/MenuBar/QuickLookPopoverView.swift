@@ -117,7 +117,11 @@ struct QuickLookPopoverView: View {
             .frame(maxWidth: .infinity)
             .glassCard(cornerRadius: 12, padding: 10)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Next break: \(coordinator.nextBreakKind.displayTitle) in \(TimeFormatting.formatDurationSummary(coordinator.secondsUntilNextBreak)), focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))")
+            .accessibilityLabel(
+                "Next break: \(coordinator.nextBreakKind.displayTitle) in "
+                    + "\(TimeFormatting.formatDurationSummary(coordinator.secondsUntilNextBreak)), "
+                    + "focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))"
+            )
 
             // Screen Score Card
             VStack(spacing: 8) {
@@ -160,7 +164,14 @@ struct QuickLookPopoverView: View {
             .frame(maxWidth: .infinity)
             .glassCard(cornerRadius: 12, padding: 10)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Screen Score: \(coordinator.currentScore.hasActivity ? "\(coordinator.currentScore.totalScore) out of 100, \(coordinator.currentScore.gradeLabel)" : coordinator.currentScore.gradeLabel), \(coordinator.todayStats.completedBreaks) breaks completed, \(coordinator.todayStats.standBreaksCompleted) stand breaks")
+            .accessibilityLabel(
+                "Screen Score: "
+                    + (coordinator.currentScore.hasActivity
+                        ? "\(coordinator.currentScore.totalScore) out of 100, \(coordinator.currentScore.gradeLabel)"
+                        : coordinator.currentScore.gradeLabel)
+                    + ", \(coordinator.todayStats.completedBreaks) breaks completed, "
+                    + "\(coordinator.todayStats.standBreaksCompleted) stand breaks"
+            )
         }
     }
 

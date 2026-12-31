@@ -189,16 +189,6 @@ public enum SplitTexturePreset: String, Codable, CaseIterable, Identifiable {
         case .brushedMetal: return "Brushed Metal"
         }
     }
-
-    public var categoryName: String {
-        switch self {
-        case .linen: return "Linen"
-        case .leatherDark, .leatherSaddle, .leatherOlive: return "Leather"
-        case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
-            return "Cutting Mat"
-        case .brushedMetal: return "Brushed Metal"
-        }
-    }
 }
 
 public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
@@ -474,10 +464,6 @@ public struct DaySchedule: Codable, Equatable, Identifiable {
         case 7: return "Saturday"
         default: return "Day \(weekday)"
         }
-    }
-
-    public var shortName: String {
-        String(weekdayName.prefix(3))
     }
 
     public var isOvernight: Bool {
@@ -1066,7 +1052,6 @@ public struct AppSettings: Codable, Equatable {
         enableURLSchemeControl: false,
         confirmPrivilegedURLActions: true
     )
-
 }
 
 extension AppSettings {
@@ -1100,7 +1085,9 @@ extension AppSettings {
         self.showOvertimeNudge = try container.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
         self.overtimeNudgeMinutes = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
         self.autoDismissNotifications = try container.decodeIfPresent(Bool.self, forKey: .autoDismissNotifications) ?? d.autoDismissNotifications
-        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakToastDurationSeconds) ?? d.naturalBreakToastDurationSeconds
+        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(
+            Int.self, forKey: .naturalBreakToastDurationSeconds
+        ) ?? d.naturalBreakToastDurationSeconds
         self.overtimeNudgeDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeDurationSeconds) ?? d.overtimeNudgeDurationSeconds
 
         // Discipline & Enforcement
@@ -1128,8 +1115,14 @@ extension AppSettings {
         self.deepFocusRules = try container.decodeIfPresent([DeepFocusAppRule].self, forKey: .deepFocusRules) ?? d.deepFocusRules
         self.smartPauseCooldownSeconds = try container.decodeIfPresent(Int.self, forKey: .smartPauseCooldownSeconds) ?? d.smartPauseCooldownSeconds
         self.idlePauseThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .idlePauseThresholdSeconds) ?? d.idlePauseThresholdSeconds
-        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakIdleThresholdSeconds) ?? d.naturalBreakIdleThresholdSeconds
-        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakRestartThresholdSeconds) ?? d.naturalBreakRestartThresholdSeconds
+        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(
+            Int.self,
+            forKey: .naturalBreakIdleThresholdSeconds
+        ) ?? d.naturalBreakIdleThresholdSeconds
+        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(
+            Int.self,
+            forKey: .naturalBreakRestartThresholdSeconds
+        ) ?? d.naturalBreakRestartThresholdSeconds
         self.showNaturalBreakToast = try container.decodeIfPresent(Bool.self, forKey: .showNaturalBreakToast) ?? d.showNaturalBreakToast
 
         // Schedules
