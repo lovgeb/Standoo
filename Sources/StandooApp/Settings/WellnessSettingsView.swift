@@ -8,9 +8,21 @@ struct WellnessSettingsView: View {
     var body: some View {
         Form {
             Section("Built-In Reminders") {
-                builtInRow(title: "Blink Reminder", symbol: "eye", config: $coordinator.settings.wellness.blink)
-                builtInRow(title: "Posture Check", symbol: "figure.seated.side", config: $coordinator.settings.wellness.posture)
-                builtInRow(title: "Stand-Up Nudge", symbol: "figure.stand", config: $coordinator.settings.wellness.standUp)
+                builtInRow(
+                    title: WellnessReminderKind.blink.defaultTitle,
+                    symbol: WellnessReminderKind.blink.defaultSymbolName,
+                    config: $coordinator.settings.wellness.blink
+                )
+                builtInRow(
+                    title: WellnessReminderKind.posture.defaultTitle,
+                    symbol: WellnessReminderKind.posture.defaultSymbolName,
+                    config: $coordinator.settings.wellness.posture
+                )
+                builtInRow(
+                    title: WellnessReminderKind.standUp.defaultTitle,
+                    symbol: WellnessReminderKind.standUp.defaultSymbolName,
+                    config: $coordinator.settings.wellness.standUp
+                )
             }
 
             Section("Behavior") {
@@ -28,7 +40,7 @@ struct WellnessSettingsView: View {
                             .foregroundStyle(DesignTokens.accentTeal)
                             .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title.isEmpty ? "Wellness Reminder" : item.title)
+                            Text(item.displayTitle)
                                 .font(.body.weight(.medium))
                             Text("Every \(item.intervalMinutes)m · \(item.staysUntilCheckedOff ? "Stays until checked off" : "Auto-dismiss")")
                                 .font(.caption)

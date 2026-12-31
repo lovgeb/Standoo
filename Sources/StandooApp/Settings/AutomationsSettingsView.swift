@@ -44,6 +44,16 @@ struct AutomationsSettingsView: View {
             }
 
             Section("Scripting & URL Scheme") {
+                Toggle("Enable standoo:// URL Scheme Control", isOn: $coordinator.settings.enableURLSchemeControl)
+                Toggle("Confirm Privileged URL Commands", isOn: $coordinator.settings.confirmPrivilegedURLActions)
+                    .disabled(!coordinator.settings.enableURLSchemeControl)
+                Text(
+                    "When enabled, external apps and links can trigger Standoo via standoo:// URLs. "
+                        + "Keep confirmation enabled to prevent unintended breaks, pauses, or automations."
+                )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text("AppleScript").font(.caption.weight(.semibold))
                     Text("tell application \"Standoo\" to start break for 120 with message \"Stretch!\"")

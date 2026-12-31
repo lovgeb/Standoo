@@ -1,3 +1,5 @@
+import AppIntents
+import AppKit
 import Combine
 import Darwin
 import Foundation
@@ -9,7 +11,7 @@ public final class AppCoordinator: ObservableObject {
 
     @Published public var settings: AppSettings {
         didSet {
-            scheduleSettingsSave()
+            settingsStore.save(settings)
             engine.settings = settings
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
@@ -17,7 +19,13 @@ public final class AppCoordinator: ObservableObject {
             if oldValue.menuBarDisplayMode != settings.menuBarDisplayMode {
                 statusBarController?.updateDisplay()
             }
-            objectWillChange.send()
+            if oldValue.pauseDuringMeetings != settings.pauseDuringMeetings ||
+                oldValue.pauseOnCameraOnly != settings.pauseOnCameraOnly {
+                MeetingMonitor.shared.configureMonitoring(
+                    pauseDuringMeetings: settings.pauseDuringMeetings,
+                    pauseOnCameraOnly: settings.pauseOnCameraOnly
+                )
+            }
         }
     }
 
@@ -42,11 +50,12 @@ public final class AppCoordinator: ObservableObject {
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
     private var tickTimer: Timer?
-    private var settingsSaveWorkItem: DispatchWorkItem?
     private var isFocusFilterPaused: Bool = false
     private var statsDirtyTicks: Int = 0
     private var cachedRecentStats: [DailyStats] = []
     private var hasStarted = false
+    private var lastURLCommandDate: Date?
+    private let urlCommandCooldownSeconds: TimeInterval = 2.0
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
@@ -78,6 +87,17 @@ public final class AppCoordinator: ObservableObject {
         settingsWindowController = SettingsWindowController(coordinator: self)
         registerHotKeys()
 
+        MeetingMonitor.shared.configureMonitoring(
+            pauseDuringMeetings: settings.pauseDuringMeetings,
+            pauseOnCameraOnly: settings.pauseOnCameraOnly
+        )
+
+        Task { @MainActor [weak self] in
+            if let currentFilter = try? await StandooFocusFilter.current {
+                self?.setFocusFilterPaused(currentFilter.shouldPause)
+            }
+        }
+
         if !settings.hasCompletedOnboarding {
             settingsWindowController?.showOnboarding()
         }
@@ -89,23 +109,33 @@ public final class AppCoordinator: ObservableObject {
     public var canPostponeToday: Bool { engine.canPostponeToday }
     public var canAdvanceSkipToday: Bool { engine.canAdvanceSkipToday }
 
-    public func startNextBreakNow() {
-        applyEffects(engine.startNextBreakNow())
+    public func startNextBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startNextBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startLongBreakNow() {
-        applyEffects(engine.startLongBreakNow())
+    public func startLongBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startLongBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startStandBreakNow() {
-        applyEffects(engine.startStandBreakNow())
+    public func startStandBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startStandBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startCustomBreak(seconds: Int, message: String?) {
-        applyEffects(engine.startCustomBreak(seconds: seconds, message: message))
+    public func startCustomBreak(
+        seconds: Int,
+        message: String?,
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) {
+        applyEffects(engine.startCustomBreak(
+            seconds: seconds,
+            message: message,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
+        ))
         syncPublishedState()
     }
 
@@ -120,18 +150,7 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func previewWellnessReminder(_ custom: CustomWellnessReminder) {
-        let due = DueWellnessReminder(
-            sourceId: "preview.\(custom.id.uuidString)",
-            kind: .custom,
-            title: custom.title.isEmpty ? "Wellness Reminder" : custom.title,
-            message: custom.message,
-            symbolName: custom.symbolName,
-            sound: custom.sound,
-            size: custom.size,
-            position: custom.position,
-            staysUntilCheckedOff: custom.staysUntilCheckedOff,
-            triggeredAt: Date()
-        )
+        let due = custom.toDueReminder(sourceId: "preview.\(custom.id.uuidString)", triggeredAt: Date())
         wellnessOverlayController.show(reminders: [due], config: settings.wellness)
         if custom.sound != .none {
             SoundEngine.shared.play(custom.sound, volume: settings.soundVolume)
@@ -159,6 +178,11 @@ public final class AppCoordinator: ObservableObject {
 
     public func postponeBreak(by seconds: Int) {
         applyEffects(engine.postponeBreak(by: seconds))
+        syncPublishedState()
+    }
+
+    public func postponeActiveBreak(by seconds: Int) {
+        applyEffects(engine.postponeActiveBreak(by: seconds))
         syncPublishedState()
     }
 
@@ -225,45 +249,125 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func flushStatsBeforeTerminate() {
-        settingsSaveWorkItem?.cancel()
-        settingsSaveWorkItem = nil
         settingsStore.save(settings)
+        settingsStore.flush()
         statsStore.save(engine.dailyStats)
-    }
-
-    private func scheduleSettingsSave() {
-        settingsSaveWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.settingsStore.save(self.settings)
-        }
-        settingsSaveWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        statsStore.flush()
     }
 
     public func handleURL(_ url: URL) {
+        guard settings.enableURLSchemeControl else { return }
         guard let cmd = URLCommandParser.parse(url) else { return }
+
+        let now = Date()
+        if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
+            return
+        }
+        lastURLCommandDate = now
+
+        let confirmed: Bool
+        if isPrivilegedURLCommand(cmd) {
+            if settings.confirmPrivilegedURLActions {
+                guard confirmURLCommand(cmd) else { return }
+                confirmed = true
+            } else {
+                confirmed = false
+            }
+        } else {
+            confirmed = false
+        }
+
         switch cmd {
-        case .startNextBreak: startNextBreakNow()
-        case .startLongBreak: startLongBreakNow()
-        case .startStandBreak: startStandBreakNow()
-        case .startCustomBreak(let seconds, let message): startCustomBreak(seconds: seconds, message: message)
-        case .pause(let seconds): pauseManual(for: seconds)
-        case .postpone(let seconds): postponeBreak(by: seconds)
-        case .resume: resumeManual()
-        case .skip: skipOrAdvanceSkip()
-        case .restart: restartCycle()
-        case .openSettings(let tab): openSettings(tab: SettingsTab.from(query: tab))
-        case .toggleQuickLook: toggleQuickLook()
+        case .startNextBreak:
+            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startLongBreak:
+            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startStandBreak:
+            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startCustomBreak(let seconds, let message):
+            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .pause(let seconds):
+            pauseManual(for: seconds)
+        case .postpone(let seconds):
+            postponeBreak(by: seconds)
+        case .resume:
+            resumeManual()
+        case .skip:
+            skipOrAdvanceSkip()
+        case .restart:
+            restartCycle()
+        case .openSettings(let tab):
+            openSettings(tab: SettingsTab.from(query: tab))
+        case .toggleQuickLook:
+            toggleQuickLook()
         }
     }
 
+    private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {
+        switch command {
+        case .startNextBreak, .startLongBreak, .startStandBreak, .startCustomBreak,
+             .pause, .postpone, .resume, .skip, .restart:
+            return true
+        case .openSettings, .toggleQuickLook:
+            return false
+        }
+    }
+
+    private func describeURLCommand(_ command: StandooCommand) -> String {
+        switch command {
+        case .startNextBreak:
+            return "Start the next scheduled break now."
+        case .startLongBreak:
+            return "Start a long break now."
+        case .startStandBreak:
+            return "Start a stand-up break now."
+        case .startCustomBreak(let seconds, let message):
+            if let message, !message.isEmpty {
+                return "Start a custom break for \(seconds)s with message: \"\(message)\""
+            }
+            return "Start a custom break for \(seconds)s."
+        case .pause(let seconds):
+            if let seconds {
+                return "Pause Standoo for \(seconds)s."
+            }
+            return "Pause Standoo indefinitely."
+        case .postpone(let seconds):
+            return "Postpone the upcoming break by \(seconds)s."
+        case .resume:
+            return "Resume Standoo."
+        case .skip:
+            return "Skip the current or upcoming break."
+        case .restart:
+            return "Restart the current break cycle."
+        case .openSettings(let tab):
+            if let tab, !tab.isEmpty {
+                return "Open Settings (\(tab))."
+            }
+            return "Open Settings."
+        case .toggleQuickLook:
+            return "Toggle Quick Look."
+        }
+    }
+
+    private func confirmURLCommand(_ command: StandooCommand) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Allow External standoo:// Command?"
+        alert.informativeText = describeURLCommand(command)
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     public func statusJSONString() -> String {
+        let score = engine.screenScore
         let payload: [String: Any] = [
             "state": engine.state.statusLabel,
             "secondsUntilNextBreak": engine.secondsUntilNextBreak,
             "nextBreakKind": engine.nextBreakKind.kindKey,
-            "screenScore": engine.screenScore.totalScore,
+            "screenScore": score.hasActivity ? score.totalScore : NSNull(),
+            "screenScoreGrade": score.gradeLabel,
             "completedBreaksToday": engine.dailyStats.completedBreaks,
             "standBreaksToday": engine.dailyStats.standBreaksCompleted,
             "totalActiveSecondsToday": engine.dailyStats.totalActiveSeconds
@@ -279,7 +383,7 @@ public final class AppCoordinator: ObservableObject {
         overlayController.onSkip = { [weak self] in self?.skipOrAdvanceSkip() }
         overlayController.onEndEarly = { [weak self] in self?.endBreakEarly() }
         overlayController.onPostponeFive = { [weak self] in
-            self?.endOrSkipForPostpone()
+            self?.postponeActiveBreak(by: 300)
         }
         overlayController.onLockScreen = { [weak self] in self?.lockMacScreen() }
 
@@ -294,14 +398,6 @@ public final class AppCoordinator: ObservableObject {
         naturalBreakToastController.onUndo = { [weak self] in
             self?.undoNaturalBreakDecision()
         }
-    }
-
-    private func endOrSkipForPostpone() {
-        if engine.isOnBreak {
-            applyEffects(engine.skipCurrentBreak())
-        }
-        applyEffects(engine.postponeBreak(by: 300))
-        syncPublishedState()
     }
 
     private func registerHotKeys() {
@@ -329,21 +425,47 @@ public final class AppCoordinator: ObservableObject {
 
     private func performTick() {
         let now = Date()
-        let shouldSkipHardwarePolling: Bool
+        let isEngineInactiveForSmartPause: Bool
         switch engine.state {
-        case .stopped, .manualPaused:
-            shouldSkipHardwarePolling = true
+        case .stopped, .manualPaused, .onBreak, .outsideOfficeHours:
+            isEngineInactiveForSmartPause = true
         default:
-            shouldSkipHardwarePolling = false
+            isEngineInactiveForSmartPause = false
         }
 
+        let idle = IdleAndInputMonitor.shared
+        let isScreenAway = idle.isScreenLocked || idle.isSystemAsleep
+        let shouldSkipMonitors = isEngineInactiveForSmartPause || isScreenAway
+
         let snapshot: ActivitySnapshot
-        if shouldSkipHardwarePolling {
-            snapshot = ActivitySnapshot(isFocusFilterPaused: isFocusFilterPaused)
+        if shouldSkipMonitors {
+            snapshot = ActivitySnapshot(
+                idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
+                isScreenLocked: idle.isScreenLocked,
+                isSystemAsleep: idle.isSystemAsleep,
+                isFocusFilterPaused: isFocusFilterPaused
+            )
         } else {
-            let idle = IdleAndInputMonitor.shared
-            let meeting = MeetingMonitor.shared.detectStatus()
-            let wm = WindowAndMediaMonitor.shared.detectStatus()
+            let meeting: MeetingDetectionStatus
+            if settings.pauseDuringMeetings {
+                meeting = MeetingMonitor.shared.detectStatus(
+                    excludedBundleIDs: Set(settings.excludedMeetingBundleIDs)
+                )
+            } else {
+                meeting = MeetingDetectionStatus(
+                    isMicActive: false,
+                    activeMicUIDs: [],
+                    isCameraActive: false,
+                    activeMeetingAppName: nil,
+                    activeMeetingBundleID: nil
+                )
+            }
+
+            let wm = WindowAndMediaMonitor.shared.detectStatus(
+                settings: settings,
+                isMonitoringActive: true,
+                now: now
+            )
             let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
             let domain = ActiveUsageTracker.shared.currentDomain(
                 frontmostBundleID: wm.frontmostBundleID,
@@ -371,6 +493,7 @@ public final class AppCoordinator: ObservableObject {
                 isFullscreenGame: wm.isFullscreenGame,
                 screenRecordingAppName: wm.screenRecordingAppName,
                 screenRecordingBundleID: wm.screenRecordingBundleID,
+                activeScreenRecorderBundleIDs: wm.activeScreenRecorderBundleIDs,
                 isInCalendarMeeting: calendarBusy,
                 isFocusFilterPaused: isFocusFilterPaused,
                 activeBrowserDomain: domain
@@ -397,9 +520,9 @@ public final class AppCoordinator: ObservableObject {
             case .updateCursorCountdown(let secondsRemaining):
                 preBreakHUDController.updateCursorCountdown(secondsRemaining: secondsRemaining)
             case .startBreakOverlay(let session):
-                overlayController.show(session: session, settings: settings, canPostpone: engine.canPostponeToday)
+                overlayController.show(session: session, settings: settings, canPostpone: session.canPostpone)
             case .updateBreakOverlay(let session):
-                overlayController.update(session: session, settings: settings, canPostpone: engine.canPostponeToday)
+                overlayController.update(session: session, settings: settings, canPostpone: session.canPostpone)
             case .endBreakOverlay:
                 overlayController.hide(settings: settings)
             case .playSound(let sound):
@@ -417,8 +540,6 @@ public final class AppCoordinator: ObservableObject {
                 naturalBreakToastController.show(decision: decision)
             case .showOvertimeNudge(let overtimeSeconds):
                 preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds)
-            case .showPlannedBreakPrompt(let item, let remaining):
-                startPlannedBreakNow(item, remainingSeconds: remaining)
             case .lockScreen:
                 lockMacScreen()
             case .statsUpdated:
