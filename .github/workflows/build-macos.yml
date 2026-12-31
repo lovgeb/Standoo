@@ -18,6 +18,8 @@ jobs:
   verify-core:
     name: Verify Project & Core Tests (Linux)
     runs-on: ubuntu-latest
+    container:
+      image: swift:5.10-jammy
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -27,15 +29,10 @@ jobs:
 
       - name: Verify project integrity and shell syntax
         run: |
-          python3 -m venv /tmp/verify-venv
-          /tmp/verify-venv/bin/pip install --quiet PyYAML
-          /tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-yaml
+          python3 scripts/verify_project.py --require-yaml
           bash -n scripts/*.sh
-
-      - name: Setup Swift 5.10
-        uses: swift-actions/setup-swift@7ca6abe6b3b0e8b5421b88be48feee39cbf52c6a # v2
-        with:
-          swift-version: "5.10"
 
       - name: Show Swift version
         run: swift --version
@@ -44,9 +41,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .build
-          key: ${{ runner.os }}-swift510-spm-${{ hashFiles('Package.swift', 'Sources/StandooCore/**', 'Tests/StandooCoreTests/**') }}
+          key: ${{ runner.os }}-swift510-jammy-spm-${{ hashFiles('Package.swift', 'Sources/StandooCore/**', 'Tests/StandooCoreTests/**') }}
           restore-keys: |
-            ${{ runner.os }}-swift510-spm-
+            ${{ runner.os }}-swift510-jammy-spm-
 
       - name: Run StandooCore unit tests with coverage
         run: swift test --enable-code-coverage

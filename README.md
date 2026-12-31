@@ -80,7 +80,7 @@ swift build -c release
 
 仓库包含拆分后的 CI 与发布工作流：
 - [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml)：
-  1. **`verify-core`（`ubuntu-latest`）**：在每次 `push` / `pull_request` / 手动触发时运行 `scripts/verify_project.py --require-yaml`、`bash -n scripts/*.sh` 与 Swift 5.10 `swift test --enable-code-coverage`，输出覆盖率摘要并上传 `dist/coverage.lcov`。
+  1. **`verify-core`（`ubuntu-latest` / `swift:5.10-jammy` 容器）**：在每次 `push` / `pull_request` / 手动触发时运行 `scripts/verify_project.py --require-yaml`、`bash -n scripts/*.sh` 与 Swift 5.10 `swift test --enable-code-coverage`，输出覆盖率摘要并上传 `dist/coverage.lcov`。
   2. **`build-and-test`（`macos-15-intel`）**：校验下载固定版本 `XcodeGen`、`xcodegen generate`、`xcodebuild test`（`StandooCoreTests`）、通过 `./scripts/build_app.sh`（含 Hardened Runtime 签名与严格校验）与 `./scripts/package_dmg.sh` 构建打包，并在非 PR 构建时上传 `Standoo-macOS.zip`、`Standoo.dmg` 与 `SHA256SUMS.txt`。
 - [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*.*.*` 语义化版本标签（与 `project.yml` 中 `MARKETING_VERSION` 一致）时自动构建、生成 `SHA256SUMS.txt` 与 SLSA 构建溯源证明（`actions/attest-build-provenance`）并发布 GitHub Release；支持 `workflow_dispatch` 演练（不发布正式 Release）。
 
