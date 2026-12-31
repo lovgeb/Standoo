@@ -4,7 +4,8 @@ import StandooCore
 import SwiftUI
 
 struct GeneralSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
+    @State private var screenCaptureGranted: Bool = CGPreflightScreenCaptureAccess()
 
     var body: some View {
         Form {
@@ -30,8 +31,18 @@ struct GeneralSettingsView: View {
                 permissionRow(
                     title: "Screen Recording (Optional)",
                     subtitle: "Used only by Split the Screen to slide your live desktop apart.",
-                    granted: CGPreflightScreenCaptureAccess(),
-                    settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                    granted: screenCaptureGranted,
+                    actionTitle: screenCaptureGranted ? "Open Settings" : "Request Access",
+                    action: {
+                        if !screenCaptureGranted {
+                            let granted = CGRequestScreenCaptureAccess()
+                            screenCaptureGranted = granted || CGPreflightScreenCaptureAccess()
+                            if screenCaptureGranted { return }
+                        }
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
                 )
                 permissionRow(
                     title: "Calendar Access (Optional)",
@@ -70,9 +81,18 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            screenCaptureGranted = CGPreflightScreenCaptureAccess()
+        }
     }
 
-    private func permissionRow(title: String, subtitle: String, granted: Bool, settingsURL: String) -> some View {
+    private func permissionRow(
+        title: String,
+        subtitle: String,
+        granted: Bool,
+        actionTitle: String = "Open Settings",
+        action: @escaping () -> Void
+    ) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -83,12 +103,16 @@ struct GeneralSettingsView: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Open Settings") {
-                if let url = URL(string: settingsURL) {
-                    NSWorkspace.shared.open(url)
-                }
+            Button(actionTitle, action: action)
+                .controlSize(.small)
+        }
+    }
+
+    private func permissionRow(title: String, subtitle: String, granted: Bool, settingsURL: String) -> some View {
+        permissionRow(title: title, subtitle: subtitle, granted: granted) {
+            if let url = URL(string: settingsURL) {
+                NSWorkspace.shared.open(url)
             }
-            .controlSize(.small)
         }
     }
 }

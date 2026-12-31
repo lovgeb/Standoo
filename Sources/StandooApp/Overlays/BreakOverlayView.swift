@@ -3,19 +3,17 @@ import StandooCore
 import SwiftUI
 
 struct BreakOverlayView: View {
-    let session: ActiveBreakSession
-    let settings: AppSettings
-    let isPrimaryScreen: Bool
-    let capturedDesktopImage: NSImage?
-    let wallpaperImage: NSImage?
-    let isSplitOpen: Bool
-    let canPostpone: Bool
+    @ObservedObject var model: BreakOverlayModel
     let onSkip: () -> Void
     let onEndEarly: () -> Void
     let onPostponeFive: () -> Void
     let onLockScreen: () -> Void
 
     @State private var breatheScale: CGFloat = 0.92
+    @State private var lockBadgePulsing: Bool = false
+
+    private var session: ActiveBreakSession { model.session }
+    private var settings: AppSettings { model.settings }
 
     var body: some View {
         GeometryReader { geo in
@@ -38,6 +36,16 @@ struct BreakOverlayView: View {
                 breatheScale = 1.08
             }
         }
+        .onChange(of: model.lockFeedbackPulseCount) { _, _ in
+            withAnimation(.easeOut(duration: 0.14)) {
+                lockBadgePulsing = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                withAnimation(.easeIn(duration: 0.18)) {
+                    lockBadgePulsing = false
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -50,7 +58,7 @@ struct BreakOverlayView: View {
                     .opacity(max(0.2, min(0.85, 1.0 - settings.blurIntensity * 0.45)))
             }
         case .wallpaper:
-            if let wp = capturedDesktopImage ?? wallpaperImage {
+            if let wp = model.capturedDesktopImage ?? model.wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
                     .scaledToFill()
@@ -61,8 +69,8 @@ struct BreakOverlayView: View {
             }
         case .animated(let preset):
             AnimatedBackgroundView(preset: preset)
-        case .customImage(let path):
-            if let img = NSImage(contentsOfFile: path) {
+        case .customImage:
+            if let img = model.customBackdropImage {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()
@@ -76,42 +84,46 @@ struct BreakOverlayView: View {
 
     @ViewBuilder
     private func splitScreenLayout(size: CGSize) -> some View {
-        let bandHeight = min(max(size.height * 0.46, 320), 460)
-        let halfShift = isSplitOpen ? bandHeight * 0.5 : 0
+        let bandHeight = CGFloat(SplitTextureSizing.bandHeight(for: Double(size.height)))
+        let halfShift = model.isSplitOpen ? bandHeight * 0.5 : 0
 
         ZStack {
-            // Middle textured band revealed when the desktop slides apart
-            SplitTextureSurfaceView(texture: settings.splitTexture)
+            // Solid opaque backing fill prevents transparent edge flashes during spring overshoot.
+            SplitTextureSurfaceView.baseColor(for: settings.splitTexture)
                 .frame(width: size.width, height: size.height)
+
+            // Constrained center textured band revealed when the desktop slides apart.
+            SplitTextureSurfaceView(texture: settings.splitTexture)
+                .frame(width: size.width, height: bandHeight)
 
             overlayContent(isCompact: true)
                 .frame(maxWidth: 760, maxHeight: bandHeight - 24)
-                .opacity(isSplitOpen ? 1.0 : 0.0)
-                .animation(.easeOut(duration: 0.35).delay(isSplitOpen ? 0.18 : 0), value: isSplitOpen)
+                .opacity(model.isSplitOpen ? 1.0 : 0.0)
+                .animation(.easeOut(duration: 0.35).delay(model.isSplitOpen ? 0.18 : 0), value: model.isSplitOpen)
 
             // Top curtain half
             splitCurtainHalf(size: size, isTop: true)
                 .offset(y: -halfShift)
-                .shadow(color: .black.opacity(isSplitOpen ? 0.45 : 0), radius: 22, y: 10)
+                .shadow(color: .black.opacity(model.isSplitOpen ? 0.45 : 0), radius: 22, y: 10)
 
             // Bottom curtain half
             splitCurtainHalf(size: size, isTop: false)
                 .offset(y: halfShift)
-                .shadow(color: .black.opacity(isSplitOpen ? 0.45 : 0), radius: 22, y: -10)
+                .shadow(color: .black.opacity(model.isSplitOpen ? 0.45 : 0), radius: 22, y: -10)
         }
-        .animation(.spring(response: 0.65, dampingFraction: 0.86), value: isSplitOpen)
+        .animation(.spring(response: 0.65, dampingFraction: 0.86), value: model.isSplitOpen)
     }
 
     @ViewBuilder
     private func splitCurtainHalf(size: CGSize, isTop: Bool) -> some View {
         let halfH = size.height * 0.5
         let baseView = Group {
-            if let img = capturedDesktopImage {
+            if let img = model.capturedDesktopImage {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()
                     .frame(width: size.width, height: size.height)
-            } else if let wp = wallpaperImage {
+            } else if let wp = model.wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
                     .scaledToFill()
@@ -144,7 +156,7 @@ struct BreakOverlayView: View {
 
     @ViewBuilder
     private func overlayContent(isCompact: Bool) -> some View {
-        if !isPrimaryScreen {
+        if !model.isPrimaryScreen {
             if settings.showSecondaryScreenTimer {
                 VStack(spacing: 14) {
                     Image(systemName: session.kind.symbolName)
@@ -162,7 +174,7 @@ struct BreakOverlayView: View {
                 EmptyView()
             }
         } else {
-            VStack(spacing: isCompact ? 16 : 26) {
+            VStack(spacing: isCompact ? 14 : 24) {
                 // Header clock pill
                 if settings.showClockDuringBreak {
                     TimelineView(.periodic(from: .now, by: 30)) { ctx in
@@ -235,46 +247,48 @@ struct BreakOverlayView: View {
                 }
 
                 // Action controls respecting SkipDifficulty
-                HStack(spacing: 12) {
-                    if session.isPreview || session.isCustom {
-                        actionButton(title: "End Break", icon: "checkmark.circle.fill", primary: true, action: onEndEarly)
-                    } else if session.canEndEarly {
-                        actionButton(title: "End Break", icon: "checkmark.circle", primary: true, action: onEndEarly)
-                    } else if settings.skipDifficulty == .hardcore {
-                        Label("Break Locked", systemImage: "lock.fill")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.70))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(Capsule().fill(.white.opacity(0.10)))
-                    } else if session.canSkip {
-                        actionButton(title: "Skip Break", icon: "forward.fill", primary: false, action: onSkip)
-                        if !session.kind.isPlanned && settings.dailyPostponeLimit > 0 {
-                            actionButton(title: "+5m", icon: "clock.arrow.circlepath", primary: false, action: onPostponeFive)
-                                .disabled(!session.canPostpone)
-                                .opacity(session.canPostpone ? 1.0 : 0.45)
-                                .help(session.canPostpone ? "Postpone break by 5 minutes" : "Daily postpone limit reached")
+                VStack(spacing: 8) {
+                    HStack(spacing: 12) {
+                        if session.isPreview || session.isCustom {
+                            actionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", primary: true, action: onEndEarly)
+                        } else if session.canEndEarly {
+                            actionButton(title: "End Break", icon: "checkmark.circle", keyHint: "Esc", primary: true, action: onEndEarly)
+                        } else if settings.skipDifficulty == .hardcore {
+                            lockBadge(title: "Break Locked", icon: "lock.fill")
+                        } else if session.canSkip {
+                            actionButton(
+                                title: model.escapeConfirmArmed ? "Press Esc Again" : "Skip Break",
+                                icon: "forward.fill",
+                                keyHint: model.escapeConfirmArmed ? "Esc" : "Esc ×2",
+                                primary: model.escapeConfirmArmed,
+                                action: onSkip
+                            )
+                            if model.canPostpone {
+                                actionButton(title: "+5m", icon: "clock.arrow.circlepath", keyHint: nil, primary: false, action: onPostponeFive)
+                            }
+                        } else {
+                            lockBadge(title: "Skip in \(session.skipUnlockRemaining)s", icon: "hourglass")
                         }
-                    } else {
-                        Label("Skip in \(session.skipUnlockRemaining)s", systemImage: "hourglass")
-                            .font(.system(size: 13, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.75))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(Capsule().fill(.white.opacity(0.10)))
+
+                        if !session.isPreview {
+                            Button(action: onLockScreen) {
+                                Image(systemName: "lock.display")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .padding(10)
+                                    .background(Circle().fill(.white.opacity(0.14)))
+                            }
+                            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+                            .help("Lock Mac Screen")
+                            .accessibilityLabel("Lock Mac Screen")
+                        }
                     }
 
-                    if !session.isPreview {
-                        Button(action: onLockScreen) {
-                            Image(systemName: "lock.display")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .padding(10)
-                                .background(Circle().fill(.white.opacity(0.14)))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Lock Mac Screen")
+                    if model.escapeConfirmArmed {
+                        Text("Press Esc again within 1.5s to skip this break")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(DesignTokens.accentAmber)
+                            .transition(.opacity)
                     }
                 }
                 .padding(.top, 4)
@@ -283,13 +297,48 @@ struct BreakOverlayView: View {
         }
     }
 
-    private func actionButton(title: String, icon: String, primary: Bool, action: @escaping () -> Void) -> some View {
+    private func lockBadge(title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 13, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(lockBadgePulsing ? DesignTokens.accentAmber : .white.opacity(0.75))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(
+                Capsule().fill(lockBadgePulsing ? DesignTokens.accentAmber.opacity(0.22) : Color.white.opacity(0.10))
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    lockBadgePulsing ? DesignTokens.accentAmber.opacity(0.85) : Color.clear,
+                    lineWidth: 1.5
+                )
+            )
+            .scaleEffect(lockBadgePulsing ? 1.06 : 1.0)
+    }
+
+    private func actionButton(
+        title: String,
+        icon: String,
+        keyHint: String?,
+        primary: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .semibold))
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
+                if let keyHint = keyHint {
+                    Text(keyHint)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(primary ? Color.black.opacity(0.16) : Color.white.opacity(0.16))
+                        )
+                }
             }
             .foregroundStyle(primary ? Color.black.opacity(0.88) : .white.opacity(0.92))
             .padding(.horizontal, 18)
@@ -301,6 +350,6 @@ struct BreakOverlayView: View {
                 Capsule().strokeBorder(Color.white.opacity(primary ? 0.0 : 0.22), lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
     }
 }

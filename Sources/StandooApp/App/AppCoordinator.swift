@@ -1,15 +1,16 @@
 import AppIntents
 import AppKit
-import Combine
 import Darwin
 import Foundation
+import Observation
 import StandooCore
 
 @MainActor
-public final class AppCoordinator: ObservableObject {
+@Observable
+public final class AppCoordinator {
     public static let shared = AppCoordinator()
 
-    @Published public var settings: AppSettings {
+    public var settings: AppSettings {
         didSet {
             settingsStore.save(settings)
             engine.settings = settings
@@ -29,15 +30,16 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
-    @Published public var selectedSettingsTab: SettingsTab = .screenBreaks
-    @Published public private(set) var engineState: EngineState = .running
-    @Published public private(set) var secondsUntilNextBreak: Int = 1200
-    @Published public private(set) var nextBreakKind: BreakKind = .short
-    @Published public private(set) var todayStats: DailyStats
-    @Published public private(set) var currentScore: ScreenScoreBreakdown
-    @Published public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
-    @Published public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
-    @Published public private(set) var nextUpcomingPlannedBreak: PlannedBreak?
+    public var selectedSettingsTab: SettingsTab = .screenBreaks
+    public private(set) var engineState: EngineState = .running
+    public private(set) var secondsUntilNextBreak: Int = 1200
+    public private(set) var nextBreakKind: BreakKind = .short
+    public private(set) var todayStats: DailyStats
+    public private(set) var currentScore: ScreenScoreBreakdown
+    public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
+    public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
+    public private(set) var nextUpcomingPlannedBreak: PlannedBreak?
+    public private(set) var cachedRecentStats: [DailyStats] = []
 
     private let settingsStore = SettingsStore()
     private let statsStore = StatsStore()
@@ -47,15 +49,14 @@ public final class AppCoordinator: ObservableObject {
     private let wellnessOverlayController = WellnessOverlayController()
     private let naturalBreakToastController = NaturalBreakToastController()
 
-    private var statusBarController: StatusBarController?
-    private var settingsWindowController: SettingsWindowController?
-    private var tickTimer: Timer?
-    private var isFocusFilterPaused: Bool = false
-    private var statsDirtyTicks: Int = 0
-    private var cachedRecentStats: [DailyStats] = []
-    private var hasStarted = false
-    private var lastURLCommandDate: Date?
-    private let urlCommandCooldownSeconds: TimeInterval = 2.0
+    @ObservationIgnored private var statusBarController: StatusBarController?
+    @ObservationIgnored private var settingsWindowController: SettingsWindowController?
+    @ObservationIgnored private var tickTimer: Timer?
+    @ObservationIgnored private var isFocusFilterPaused: Bool = false
+    @ObservationIgnored private var statsDirtyTicks: Int = 0
+    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var lastURLCommandDate: Date?
+    @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
@@ -244,7 +245,10 @@ public final class AppCoordinator: ObservableObject {
 
     public func refreshRecentStats() {
         statsStore.save(engine.dailyStats)
-        cachedRecentStats = statsStore.loadRecentDays(count: 7)
+        let loaded = statsStore.loadRecentDays(count: 7)
+        if cachedRecentStats != loaded {
+            cachedRecentStats = loaded
+        }
         syncPublishedState()
     }
 
@@ -400,6 +404,29 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    private func endOrSkipForPostpone() {
+        if engine.isOnBreak {
+            applyEffects(engine.skipCurrentBreak())
+        }
+        applyEffects(engine.postponeBreak(by: 300))
+        syncPublishedState()
+    }
+
+    public func focusActiveHUD() {
+        if preBreakHUDController.focusIfVisible() { return }
+        if naturalBreakToastController.focusIfVisible() { return }
+        _ = wellnessOverlayController.focusIfVisible()
+    }
+
+    private func skipOrEndBreakFromShortcut() {
+        if case .onBreak(let session) = engine.state {
+            if session.isPreview || session.isCustom || session.canEndEarly {
+                endBreakEarly()
+                return
+            }
+        }
+        skipOrAdvanceSkip()
+    }
     private func registerHotKeys() {
         GlobalHotKeyManager.shared.configure(config: settings.hotKeys) { [weak self] action in
             guard let self = self else { return }
@@ -409,6 +436,14 @@ public final class AppCoordinator: ObservableObject {
             case .startCustomBreak: self.startCustomBreak(seconds: 120, message: nil)
             case .togglePause: self.togglePauseOrResume()
             case .restartCycle: self.restartCycle()
+            case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
+            case .postponeBreak:
+                if self.engine.isOnBreak {
+                    self.endOrSkipForPostpone()
+                } else {
+                    self.postponeBreak(by: 300)
+                }
+            case .focusActiveHUD: self.focusActiveHUD()
             }
         }
     }
@@ -537,9 +572,9 @@ public final class AppCoordinator: ObservableObject {
             case .showWellnessReminders(let reminders):
                 wellnessOverlayController.show(reminders: reminders, config: settings.wellness)
             case .showNaturalBreakToast(let decision):
-                naturalBreakToastController.show(decision: decision)
+                naturalBreakToastController.show(decision: decision, settings: settings)
             case .showOvertimeNudge(let overtimeSeconds):
-                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds)
+                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds, settings: settings)
             case .lockScreen:
                 lockMacScreen()
             case .statsUpdated:
@@ -553,17 +588,49 @@ public final class AppCoordinator: ObservableObject {
     }
 
     private func syncPublishedState() {
-        engineState = engine.state
-        secondsUntilNextBreak = engine.secondsUntilNextBreak
-        nextBreakKind = engine.nextBreakKind
-        todayStats = engine.dailyStats
-        currentScore = engine.screenScore
-        lastNaturalBreakDecision = engine.lastNaturalBreakDecision
-        deferredPlannedBreak = engine.plannedBreakScheduler.currentDeferredBreak
-        nextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
+        let newEngineState = engine.state
+        if engineState != newEngineState {
+            engineState = newEngineState
+        }
+
+        let newSecondsUntilNextBreak = engine.secondsUntilNextBreak
+        if secondsUntilNextBreak != newSecondsUntilNextBreak {
+            secondsUntilNextBreak = newSecondsUntilNextBreak
+        }
+
+        let newNextBreakKind = engine.nextBreakKind
+        if nextBreakKind != newNextBreakKind {
+            nextBreakKind = newNextBreakKind
+        }
+
+        let newTodayStats = engine.dailyStats
+        if todayStats != newTodayStats {
+            todayStats = newTodayStats
+        }
+
+        let newCurrentScore = engine.screenScore
+        if currentScore != newCurrentScore {
+            currentScore = newCurrentScore
+        }
+
+        let newLastNaturalBreakDecision = engine.lastNaturalBreakDecision
+        if lastNaturalBreakDecision != newLastNaturalBreakDecision {
+            lastNaturalBreakDecision = newLastNaturalBreakDecision
+        }
+
+        let newDeferredPlannedBreak = engine.plannedBreakScheduler.currentDeferredBreak
+        if deferredPlannedBreak != newDeferredPlannedBreak {
+            deferredPlannedBreak = newDeferredPlannedBreak
+        }
+
+        let newNextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
             after: Date(),
             plannedBreaks: settings.plannedBreaks
         )?.item
+        if nextUpcomingPlannedBreak != newNextUpcomingPlannedBreak {
+            nextUpcomingPlannedBreak = newNextUpcomingPlannedBreak
+        }
+
         statusBarController?.updateDisplay()
     }
 
