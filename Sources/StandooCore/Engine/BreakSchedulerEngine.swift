@@ -184,21 +184,61 @@ public final class BreakSchedulerEngine {
         return []
     }
 
-    public func startNextBreakNow(now: Date = Date()) -> [EngineEffect] {
-        return beginBreak(kind: nextBreakKind, duration: duration(for: nextBreakKind), now: now, savedWorkSeconds: nil)
+    public func startNextBreakNow(
+        now: Date = Date(),
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) -> [EngineEffect] {
+        return beginBreak(
+            kind: nextBreakKind,
+            duration: duration(for: nextBreakKind),
+            now: now,
+            savedWorkSeconds: nil,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
+        )
     }
 
-    public func startLongBreakNow(now: Date = Date()) -> [EngineEffect] {
+    public func startLongBreakNow(
+        now: Date = Date(),
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) -> [EngineEffect] {
         let dur = max(30, settings.longBreakSeconds)
-        return beginBreak(kind: .long, duration: dur, now: now, savedWorkSeconds: nil)
+        return beginBreak(
+            kind: .long,
+            duration: dur,
+            now: now,
+            savedWorkSeconds: nil,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
+        )
     }
 
-    public func startStandBreakNow(now: Date = Date()) -> [EngineEffect] {
+    public func startStandBreakNow(
+        now: Date = Date(),
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) -> [EngineEffect] {
         let dur = max(30, settings.standBreakSeconds)
-        return beginBreak(kind: .standUp, duration: dur, now: now, savedWorkSeconds: nil)
+        return beginBreak(
+            kind: .standUp,
+            duration: dur,
+            now: now,
+            savedWorkSeconds: nil,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
+        )
     }
 
-    public func startCustomBreak(seconds: Int, message: String? = nil, now: Date = Date(), isPreview: Bool = false) -> [EngineEffect] {
+    public func startCustomBreak(
+        seconds: Int,
+        message: String? = nil,
+        now: Date = Date(),
+        isPreview: Bool = false,
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) -> [EngineEffect] {
         let dur = max(5, seconds)
         let saved = isOnBreak ? currentActiveBreak?.savedWorkSecondsBeforeCustom : elapsedWorkSeconds
         return beginBreak(
@@ -206,7 +246,9 @@ public final class BreakSchedulerEngine {
             duration: dur,
             now: now,
             savedWorkSeconds: saved,
-            isPreview: isPreview
+            isPreview: isPreview,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
         )
     }
 
@@ -699,7 +741,9 @@ public final class BreakSchedulerEngine {
         duration: Int,
         now: Date,
         savedWorkSeconds: Int?,
-        isPreview: Bool = false
+        isPreview: Bool = false,
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
     ) -> [EngineEffect] {
         if isStopped && !isPreview {
             return []
@@ -720,7 +764,8 @@ public final class BreakSchedulerEngine {
             canEndEarly: kind.isCustom || isPreview,
             canPostpone: !isPreview && !kind.isCustom && !kind.isPlanned && canPostponeToday,
             savedWorkSecondsBeforeCustom: savedWorkSeconds,
-            isPreview: isPreview
+            isPreview: isPreview,
+            isTriggeredByURL: isExternalURL
         )
 
         currentActiveBreak = session
@@ -737,14 +782,17 @@ public final class BreakSchedulerEngine {
             if settings.breakStartSound != .none {
                 effects.append(.playSound(settings.breakStartSound))
             }
-            effects.append(.triggerAutomation(.breakStart, kind: kind, durationSeconds: session.totalDuration))
-            if case .long = kind {
-                effects.append(.triggerAutomation(.longBreakStart, kind: kind, durationSeconds: session.totalDuration))
-            } else if case .standUp = kind {
-                effects.append(.triggerAutomation(.standBreakStart, kind: kind, durationSeconds: session.totalDuration))
-            }
-            if settings.lockMacOnBreakStart && !kind.isCustom {
-                effects.append(.lockScreen)
+            let suppressSideEffects = isExternalURL && !allowExternalSideEffects
+            if !suppressSideEffects {
+                effects.append(.triggerAutomation(.breakStart, kind: kind, durationSeconds: session.totalDuration))
+                if case .long = kind {
+                    effects.append(.triggerAutomation(.longBreakStart, kind: kind, durationSeconds: session.totalDuration))
+                } else if case .standUp = kind {
+                    effects.append(.triggerAutomation(.standBreakStart, kind: kind, durationSeconds: session.totalDuration))
+                }
+                if settings.lockMacOnBreakStart && !kind.isCustom {
+                    effects.append(.lockScreen)
+                }
             }
         }
 
