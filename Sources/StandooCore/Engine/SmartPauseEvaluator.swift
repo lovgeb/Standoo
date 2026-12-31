@@ -11,6 +11,50 @@ public final class SmartPauseEvaluator {
         wasPausedLastTick = false
     }
 
+    public static let defaultBrowserBundleIDs: Set<String> = [
+        "com.apple.Safari",
+        "com.apple.SafariTechnologyPreview",
+        "com.kagi.kagimacOS",
+        "com.google.Chrome",
+        "company.thebrowser.Browser",
+        "com.brave.Browser",
+        "com.microsoft.edgemac",
+        "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera",
+        "org.mozilla.firefox"
+    ]
+
+    public static let defaultGameBundlePrefixes: [String] = [
+        "com.valvesoftware.steam",
+        "com.epicgames.",
+        "com.blizzard.",
+        "com.riotgames.",
+        "com.unity3d.",
+        "com.feralinteractive."
+    ]
+
+    /// Determines whether WindowServer fullscreen probing is needed for the current frontmost app and settings.
+    public static func shouldProbeFullscreen(
+        frontmostBundleID: String?,
+        settings: AppSettings,
+        browserBundleIDs: Set<String> = defaultBrowserBundleIDs,
+        gameBundlePrefixes: [String] = defaultGameBundlePrefixes
+    ) -> Bool {
+        guard let bid = frontmostBundleID else { return false }
+        if settings.pauseDuringVideo && browserBundleIDs.contains(bid) {
+            return true
+        }
+        if settings.pauseDuringFullscreenGames && gameBundlePrefixes.contains(where: { bid.hasPrefix($0) }) {
+            return true
+        }
+        if settings.deepFocusRules.contains(where: {
+            $0.triggerMode == .foregroundAndFullscreen && $0.bundleIdentifier == bid
+        }) {
+            return true
+        }
+        return false
+    }
+
     /// Evaluates current active Smart Pause reasons cleanly.
     public func activeReasons(
         for snapshot: ActivitySnapshot,
@@ -24,7 +68,7 @@ public final class SmartPauseEvaluator {
 
         if settings.pauseDuringMeetings {
             let excludedMeetingApps = Set(settings.excludedMeetingBundleIDs)
-            let isExcludedApp = snapshot.activeMeetingBundleID.map { excludedMeetingApps.contains($0) } ?? false
+            let isFrontmostExcluded = snapshot.frontmostAppBundleID.map { excludedMeetingApps.contains($0) } ?? false
 
             let ignoredMics = Set(settings.ignoredMicUIDs)
             let nonIgnoredMicActive = snapshot.isMicActive && (
@@ -33,16 +77,21 @@ public final class SmartPauseEvaluator {
             )
 
             let meetingDetectedByHardware = nonIgnoredMicActive || (settings.pauseOnCameraOnly && snapshot.isCameraActive)
-            let meetingDetectedByApp = snapshot.activeMeetingAppName != nil && nonIgnoredMicActive
+            let activeAppIsExcluded = snapshot.activeMeetingBundleID.map { excludedMeetingApps.contains($0) } ?? false
+            let meetingDetectedByApp = snapshot.activeMeetingAppName != nil && !activeAppIsExcluded && nonIgnoredMicActive
 
-            if !isExcludedApp && (meetingDetectedByHardware || meetingDetectedByApp) {
+            if !isFrontmostExcluded && (meetingDetectedByHardware || meetingDetectedByApp) {
                 reasons.insert(.meeting)
             }
         }
 
         if settings.pauseDuringScreenRecording {
             let excludedRecorders = Set(settings.excludedRecordingBundleIDs)
-            if snapshot.screenRecordingAppName != nil {
+            if !snapshot.activeScreenRecorderBundleIDs.isEmpty {
+                if snapshot.activeScreenRecorderBundleIDs.contains(where: { !excludedRecorders.contains($0) }) {
+                    reasons.insert(.screenRecording)
+                }
+            } else if snapshot.screenRecordingAppName != nil {
                 let isExcluded = snapshot.screenRecordingBundleID.map { excludedRecorders.contains($0) } ?? false
                 if !isExcluded {
                     reasons.insert(.screenRecording)

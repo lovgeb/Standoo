@@ -556,6 +556,24 @@ public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
         BrowserTrackingPreference(bundleIdentifier: "com.vivaldi.Vivaldi", displayName: "Vivaldi", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.operasoftware.Opera", displayName: "Opera", isEnabled: false, family: .chromium)
     ]
+
+    public static let allowedBrowsersByBundleID: [String: BrowserTrackingPreference] = Dictionary(
+        uniqueKeysWithValues: defaultBrowsers.map { ($0.bundleIdentifier, $0) }
+    )
+
+    /// Maps loaded preferences onto canonical `defaultBrowsers`, preserving only `isEnabled`
+    /// for allowlisted bundle identifiers and discarding untrusted display names or unknown entries.
+    public static func normalized(_ loaded: [BrowserTrackingPreference]) -> [BrowserTrackingPreference] {
+        let enabledByBundleID = Dictionary(
+            loaded.map { ($0.bundleIdentifier, $0.isEnabled) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        return defaultBrowsers.map { canonical in
+            var copy = canonical
+            copy.isEnabled = enabledByBundleID[canonical.bundleIdentifier] ?? canonical.isEnabled
+            return copy
+        }
+    }
 }
 
 public struct AppSettings: Codable, Equatable {
