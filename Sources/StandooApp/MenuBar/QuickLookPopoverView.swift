@@ -315,14 +315,10 @@ struct QuickLookPopoverView: View {
                     }
                     .menuStyle(.borderlessButton)
                     .frame(maxWidth: .infinity)
+                    .minimumHitTarget()
                     .padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
                 }
-                .menuStyle(.borderlessButton)
-                .frame(maxWidth: .infinity)
-                .minimumHitTarget()
-                .padding(.horizontal, 6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
 
                 AccessibleIconButton(
                     accessibilityLabel: "Custom break timer",
