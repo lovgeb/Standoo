@@ -650,6 +650,8 @@ public struct AppSettings: Codable, Equatable {
     // Automations & Shortcuts
     public var automations: [AutomationRule]
     public var hotKeys: HotKeysConfig
+    public var enableURLSchemeControl: Bool
+    public var confirmPrivilegedURLActions: Bool
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
@@ -670,7 +672,7 @@ public struct AppSettings: Codable, Equatable {
         case wellness
         case breakStartSound, breakEndSound, preBreakSound, soundVolume
         case trackAppUsage, browserTracking
-        case automations, hotKeys
+        case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions
     }
 
     public static let `default` = AppSettings(
@@ -749,7 +751,9 @@ public struct AppSettings: Codable, Equatable {
         trackAppUsage: true,
         browserTracking: BrowserTrackingPreference.defaultBrowsers,
         automations: [],
-        hotKeys: .default
+        hotKeys: .default,
+        enableURLSchemeControl: false,
+        confirmPrivilegedURLActions: true
     )
 }
 
@@ -847,5 +851,7 @@ extension AppSettings {
         // Automations & Shortcuts
         self.automations = try container.decodeIfPresent([AutomationRule].self, forKey: .automations) ?? d.automations
         self.hotKeys = try container.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
+        self.enableURLSchemeControl = try container.decodeIfPresent(Bool.self, forKey: .enableURLSchemeControl) ?? d.enableURLSchemeControl
+        self.confirmPrivilegedURLActions = try container.decodeIfPresent(Bool.self, forKey: .confirmPrivilegedURLActions) ?? d.confirmPrivilegedURLActions
     }
 }

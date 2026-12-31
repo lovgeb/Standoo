@@ -46,6 +46,8 @@ public final class AppCoordinator: ObservableObject {
     private var statsDirtyTicks: Int = 0
     private var cachedRecentStats: [DailyStats] = []
     private var hasStarted = false
+    private var lastURLCommandDate: Date?
+    private let urlCommandCooldownSeconds: TimeInterval = 2.0
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
@@ -88,23 +90,33 @@ public final class AppCoordinator: ObservableObject {
     public var canPostponeToday: Bool { engine.canPostponeToday }
     public var canAdvanceSkipToday: Bool { engine.canAdvanceSkipToday }
 
-    public func startNextBreakNow() {
-        applyEffects(engine.startNextBreakNow())
+    public func startNextBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startNextBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startLongBreakNow() {
-        applyEffects(engine.startLongBreakNow())
+    public func startLongBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startLongBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startStandBreakNow() {
-        applyEffects(engine.startStandBreakNow())
+    public func startStandBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startStandBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startCustomBreak(seconds: Int, message: String?) {
-        applyEffects(engine.startCustomBreak(seconds: seconds, message: message))
+    public func startCustomBreak(
+        seconds: Int,
+        message: String?,
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) {
+        applyEffects(engine.startCustomBreak(
+            seconds: seconds,
+            message: message,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
+        ))
         syncPublishedState()
     }
 
@@ -225,20 +237,108 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func handleURL(_ url: URL) {
+        guard settings.enableURLSchemeControl else { return }
         guard let cmd = URLCommandParser.parse(url) else { return }
-        switch cmd {
-        case .startNextBreak: startNextBreakNow()
-        case .startLongBreak: startLongBreakNow()
-        case .startStandBreak: startStandBreakNow()
-        case .startCustomBreak(let seconds, let message): startCustomBreak(seconds: seconds, message: message)
-        case .pause(let seconds): pauseManual(for: seconds)
-        case .postpone(let seconds): postponeBreak(by: seconds)
-        case .resume: resumeManual()
-        case .skip: skipOrAdvanceSkip()
-        case .restart: restartCycle()
-        case .openSettings(let tab): openSettings(tab: SettingsTab.from(query: tab))
-        case .toggleQuickLook: toggleQuickLook()
+
+        let now = Date()
+        if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
+            return
         }
+        lastURLCommandDate = now
+
+        let confirmed: Bool
+        if isPrivilegedURLCommand(cmd) {
+            if settings.confirmPrivilegedURLActions {
+                guard confirmURLCommand(cmd) else { return }
+                confirmed = true
+            } else {
+                confirmed = false
+            }
+        } else {
+            confirmed = false
+        }
+
+        switch cmd {
+        case .startNextBreak:
+            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startLongBreak:
+            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startStandBreak:
+            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startCustomBreak(let seconds, let message):
+            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .pause(let seconds):
+            pauseManual(for: seconds)
+        case .postpone(let seconds):
+            postponeBreak(by: seconds)
+        case .resume:
+            resumeManual()
+        case .skip:
+            skipOrAdvanceSkip()
+        case .restart:
+            restartCycle()
+        case .openSettings(let tab):
+            openSettings(tab: SettingsTab.from(query: tab))
+        case .toggleQuickLook:
+            toggleQuickLook()
+        }
+    }
+
+    private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {
+        switch command {
+        case .startNextBreak, .startLongBreak, .startStandBreak, .startCustomBreak,
+             .pause, .postpone, .resume, .skip, .restart:
+            return true
+        case .openSettings, .toggleQuickLook:
+            return false
+        }
+    }
+
+    private func describeURLCommand(_ command: StandooCommand) -> String {
+        switch command {
+        case .startNextBreak:
+            return "Start the next scheduled break now."
+        case .startLongBreak:
+            return "Start a long break now."
+        case .startStandBreak:
+            return "Start a stand-up break now."
+        case .startCustomBreak(let seconds, let message):
+            if let message, !message.isEmpty {
+                return "Start a custom break for \(seconds)s with message: \"\(message)\""
+            }
+            return "Start a custom break for \(seconds)s."
+        case .pause(let seconds):
+            if let seconds {
+                return "Pause Standoo for \(seconds)s."
+            }
+            return "Pause Standoo indefinitely."
+        case .postpone(let seconds):
+            return "Postpone the upcoming break by \(seconds)s."
+        case .resume:
+            return "Resume Standoo."
+        case .skip:
+            return "Skip the current or upcoming break."
+        case .restart:
+            return "Restart the current break cycle."
+        case .openSettings(let tab):
+            if let tab, !tab.isEmpty {
+                return "Open Settings (\(tab))."
+            }
+            return "Open Settings."
+        case .toggleQuickLook:
+            return "Toggle Quick Look."
+        }
+    }
+
+    private func confirmURLCommand(_ command: StandooCommand) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Allow External standoo:// Command?"
+        alert.informativeText = describeURLCommand(command)
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     public func statusJSONString() -> String {

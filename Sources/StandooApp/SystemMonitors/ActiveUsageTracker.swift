@@ -89,7 +89,7 @@ public final class ActiveUsageTracker {
             try proc.run()
             proc.waitUntilExit()
             guard proc.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
             let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !raw.isEmpty, let url = URL(string: raw), let host = url.host?.lowercased() else {
                 return nil
