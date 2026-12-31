@@ -27,7 +27,8 @@
 
 ```text
 Standoo/
-├── Package.swift                 # SwiftPM 清单 (StandooCore + StandooApp + Tests)
+├── AGENTS.md                     # 本地校验、测试、覆盖率与打包命令指南
+├── Package.swift                 # SwiftPM 清单 (StandooCore + macOS-only StandooApp + Tests)
 ├── project.yml                   # XcodeGen 项目定义 (macOS 14.0+, Swift 5.10)
 ├── Resources/                    # Info.plist, Entitlements, Standoo.sdef, Assets.xcassets
 ├── Sources/
@@ -37,11 +38,13 @@ Standoo/
 │   └── StandooCoreTests/         # XCTest 单元测试套件
 ├── scripts/
 │   ├── generate_icon.py          # 纯标准库 PNG 应用图标生成器
-│   ├── build_app.sh              # 构建并 ad-hoc 签名 dist/Standoo.app
+│   ├── build_app.sh              # 构建并调用 sign_app.sh 签名 dist/Standoo.app
+│   ├── sign_app.sh               # Hardened Runtime 签名、校验与可选公证脚本
 │   ├── package_dmg.sh            # 打包 dist/Standoo.dmg
 │   └── verify_project.py         # 静态语法、XML/YAML、sdef、API 安全检查脚本
 ├── .github/workflows/
-│   └── build-macos.yml           # GitHub Actions macos-15 自动测试与打包流程
+│   ├── build-macos.yml           # Linux 核心校验 + macos-15-intel 自动测试与打包流程
+│   └── release.yml               # v*.*.* 标签自动发布、SHA256 校验与 SLSA 溯源证明
 └── docs/
     └── LOOKAWAY_ANALYSIS.md      # LookAway 全面拆解与复刻架构文档
 ```
@@ -73,12 +76,15 @@ swift test
 swift build -c release
 ```
 
-### 方式 3：通过 GitHub Actions 云端自动构建
+### 方式 3：通过 GitHub Actions 云端自动构建与发布
 
-仓库包含 [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml)。推送到 GitHub 后，`macos-15` Runner 会自动执行：
-1. `swift test` 单元测试
-2. `xcodegen generate` + Release 编译
-3. 打包上传 `Standoo-macOS.zip` 与 `Standoo.dmg` 构建产物（在 Actions 页面下载即可）。
+仓库包含拆分后的 CI 与发布工作流：
+- [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml)：
+  1. **`verify-core`（`ubuntu-latest`）**：在每次 `push` / `pull_request` / 手动触发时运行 `scripts/verify_project.py --require-yaml`、`bash -n scripts/*.sh` 与 Swift 5.10 `swift test --enable-code-coverage`，输出覆盖率摘要并上传 `dist/coverage.lcov`。
+  2. **`build-and-test`（`macos-15-intel`）**：校验下载固定版本 `XcodeGen`、`xcodegen generate`、`xcodebuild test`（`StandooCoreTests`）、通过 `./scripts/build_app.sh`（含 Hardened Runtime 签名与严格校验）与 `./scripts/package_dmg.sh` 构建打包，并在非 PR 构建时上传 `Standoo-macOS.zip`、`Standoo.dmg` 与 `SHA256SUMS.txt`。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*.*.*` 语义化版本标签（与 `project.yml` 中 `MARKETING_VERSION` 一致）时自动构建、生成 `SHA256SUMS.txt` 与 SLSA 构建溯源证明（`actions/attest-build-provenance`）并发布 GitHub Release；支持 `workflow_dispatch` 演练（不发布正式 Release）。
+
+> 更多本地校验与构建命令请参考 [`AGENTS.md`](AGENTS.md)。
 
 ---
 
