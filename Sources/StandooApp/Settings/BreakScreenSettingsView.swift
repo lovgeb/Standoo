@@ -6,10 +6,15 @@ import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
     @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @State private var eyeMessagesText: String = ""
     @State private var standMessagesText: String = ""
     @State private var hasLoadedBuffers = false
-    @State private var screenCaptureGranted: Bool = CGPreflightScreenCaptureAccess()
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     var body: some View {
         Form {
@@ -111,6 +116,7 @@ struct BreakScreenSettingsView: View {
             eyeMessagesText = coordinator.settings.customBreakMessages.joined(separator: "\n")
             standMessagesText = coordinator.settings.standBreakMessages.joined(separator: "\n")
             hasLoadedBuffers = true
+            permissions.refreshSyncStatuses()
         }
         .onChange(of: coordinator.settings.customBreakMessages) { _, newValue in
             if Self.parseMessages(eyeMessagesText) != newValue {
@@ -122,9 +128,6 @@ struct BreakScreenSettingsView: View {
                 standMessagesText = newValue.joined(separator: "\n")
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            screenCaptureGranted = CGPreflightScreenCaptureAccess()
-        }
     }
 
     private static func parseMessages(_ text: String) -> [String] {
@@ -134,16 +137,17 @@ struct BreakScreenSettingsView: View {
     }
 
     private var screenRecordingPermissionCard: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: screenCaptureGranted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+        let granted = permissions.screenRecordingGranted
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                 .font(.system(size: 18))
-                .foregroundStyle(screenCaptureGranted ? DesignTokens.accentMint : DesignTokens.accentAmber)
+                .foregroundStyle(granted ? DesignTokens.accentMint : DesignTokens.accentAmber)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(screenCaptureGranted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
+                Text(granted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
                     .font(.subheadline.weight(.semibold))
                 Text(
-                    screenCaptureGranted
+                    granted
                         ? "Live Retina desktop curtains are active on all displays."
                         : "Grant access to split your live desktop. macOS may require relaunching Standoo after enabling."
                 )
@@ -153,14 +157,9 @@ struct BreakScreenSettingsView: View {
 
             Spacer(minLength: 8)
 
-            if !screenCaptureGranted {
+            if !granted {
                 Button("Request Access") {
-                    let granted = CGRequestScreenCaptureAccess()
-                    screenCaptureGranted = granted || CGPreflightScreenCaptureAccess()
-                    if !screenCaptureGranted,
-                       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                        NSWorkspace.shared.open(url)
-                    }
+                    permissions.requestScreenRecordingAccess()
                 }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
