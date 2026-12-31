@@ -1,14 +1,16 @@
+import AppIntents
 import AppKit
-import Combine
 import Darwin
 import Foundation
+import Observation
 import StandooCore
 
 @MainActor
-public final class AppCoordinator: ObservableObject {
+@Observable
+public final class AppCoordinator {
     public static let shared = AppCoordinator()
 
-    @Published public var settings: AppSettings {
+    public var settings: AppSettings {
         didSet {
             settingsStore.save(settings)
             engine.settings = settings
@@ -21,25 +23,33 @@ public final class AppCoordinator: ObservableObject {
             if oldValue.browserTracking != settings.browserTracking {
                 permissions.refreshAutomationStatuses(for: settings.browserTracking)
             }
+            if oldValue.pauseDuringMeetings != settings.pauseDuringMeetings ||
+                oldValue.pauseOnCameraOnly != settings.pauseOnCameraOnly {
+                MeetingMonitor.shared.configureMonitoring(
+                    pauseDuringMeetings: settings.pauseDuringMeetings,
+                    pauseOnCameraOnly: settings.pauseOnCameraOnly
+                )
+            }
         }
     }
 
-    public let permissions = SystemPermissionsManager()
+    @ObservationIgnored public let permissions = SystemPermissionsManager()
 
-    @Published public var selectedSettingsTab: SettingsTab = .screenBreaks
-    @Published public private(set) var engineState: EngineState = .running
-    @Published public private(set) var secondsUntilNextBreak: Int = 1200
-    @Published public private(set) var nextBreakKind: BreakKind = .short
-    @Published public private(set) var todayStats: DailyStats
-    @Published public private(set) var currentScore: ScreenScoreBreakdown
-    @Published public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
-    @Published public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
-    @Published public private(set) var nextUpcomingPlannedBreak: PlannedBreak?
-    @Published public private(set) var manualPauseRemainingSeconds: Int?
-    @Published public private(set) var hotKeyStatuses: [HotKeyAction: HotKeyRegistrationStatus] = [:]
-    @Published public var corruptSettingsBackupURL: URL?
-    @Published public var corruptSettingsErrorMessage: String?
-    @Published public var settingsSaveErrorMessage: String?
+    public var selectedSettingsTab: SettingsTab = .screenBreaks
+    public private(set) var engineState: EngineState = .running
+    public private(set) var secondsUntilNextBreak: Int = 1200
+    public private(set) var nextBreakKind: BreakKind = .short
+    public private(set) var todayStats: DailyStats
+    public private(set) var currentScore: ScreenScoreBreakdown
+    public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
+    public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
+    public private(set) var nextUpcomingPlannedBreak: PlannedBreak?
+    public private(set) var manualPauseRemainingSeconds: Int?
+    public private(set) var hotKeyStatuses: [HotKeyAction: HotKeyRegistrationStatus] = [:]
+    public var corruptSettingsBackupURL: URL?
+    public var corruptSettingsErrorMessage: String?
+    public var settingsSaveErrorMessage: String?
+    public private(set) var cachedRecentStats: [DailyStats] = []
 
     private let settingsStore = SettingsStore()
     private let statsStore = StatsStore()
@@ -49,15 +59,16 @@ public final class AppCoordinator: ObservableObject {
     private let wellnessOverlayController = WellnessOverlayController()
     private let naturalBreakToastController = NaturalBreakToastController()
 
-    private var statusBarController: StatusBarController?
-    private var settingsWindowController: SettingsWindowController?
-    private var tickTimer: Timer?
-    private var previewTimer: Timer?
-    private var isFocusFilterPaused: Bool = false
-    private var statsDirtyTicks: Int = 0
-    private var cachedRecentStats: [DailyStats] = []
-    private var hasStarted = false
-    private var hasShownCorruptSettingsAlert = false
+    @ObservationIgnored private var statusBarController: StatusBarController?
+    @ObservationIgnored private var settingsWindowController: SettingsWindowController?
+    @ObservationIgnored private var tickTimer: Timer?
+    @ObservationIgnored private var previewTimer: Timer?
+    @ObservationIgnored private var isFocusFilterPaused: Bool = false
+    @ObservationIgnored private var statsDirtyTicks: Int = 0
+    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var hasShownCorruptSettingsAlert = false
+    @ObservationIgnored private var lastURLCommandDate: Date?
+    @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
@@ -95,6 +106,17 @@ public final class AppCoordinator: ObservableObject {
         settingsWindowController = SettingsWindowController(coordinator: self)
         registerHotKeys()
 
+        MeetingMonitor.shared.configureMonitoring(
+            pauseDuringMeetings: settings.pauseDuringMeetings,
+            pauseOnCameraOnly: settings.pauseOnCameraOnly
+        )
+
+        Task { @MainActor [weak self] in
+            if let currentFilter = try? await StandooFocusFilter.current {
+                self?.setFocusFilterPaused(currentFilter.shouldPause)
+            }
+        }
+
         if !settings.hasCompletedOnboarding {
             settingsWindowController?.showOnboarding()
         } else {
@@ -131,23 +153,33 @@ public final class AppCoordinator: ObservableObject {
         )
     }
 
-    public func startNextBreakNow() {
-        applyEffects(engine.startNextBreakNow())
+    public func startNextBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startNextBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startLongBreakNow() {
-        applyEffects(engine.startLongBreakNow())
+    public func startLongBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startLongBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startStandBreakNow() {
-        applyEffects(engine.startStandBreakNow())
+    public func startStandBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
+        applyEffects(engine.startStandBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
         syncPublishedState()
     }
 
-    public func startCustomBreak(seconds: Int, message: String?) {
-        applyEffects(engine.startCustomBreak(seconds: seconds, message: message))
+    public func startCustomBreak(
+        seconds: Int,
+        message: String?,
+        isExternalURL: Bool = false,
+        allowExternalSideEffects: Bool = false
+    ) {
+        applyEffects(engine.startCustomBreak(
+            seconds: seconds,
+            message: message,
+            isExternalURL: isExternalURL,
+            allowExternalSideEffects: allowExternalSideEffects
+        ))
         syncPublishedState()
     }
 
@@ -259,7 +291,10 @@ public final class AppCoordinator: ObservableObject {
 
     public func refreshRecentStats() {
         statsStore.save(engine.dailyStats)
-        cachedRecentStats = statsStore.loadRecentDays(count: 7)
+        let loaded = statsStore.loadRecentDays(count: 7)
+        if cachedRecentStats != loaded {
+            cachedRecentStats = loaded
+        }
         syncPublishedState()
     }
 
@@ -322,20 +357,108 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func handleURL(_ url: URL) {
+        guard settings.enableURLSchemeControl else { return }
         guard let cmd = URLCommandParser.parse(url) else { return }
-        switch cmd {
-        case .startNextBreak: startNextBreakNow()
-        case .startLongBreak: startLongBreakNow()
-        case .startStandBreak: startStandBreakNow()
-        case .startCustomBreak(let seconds, let message): startCustomBreak(seconds: seconds, message: message)
-        case .pause(let seconds): pauseManual(for: seconds)
-        case .postpone(let seconds): postponeBreak(by: seconds)
-        case .resume: resumeManual()
-        case .skip: skipOrAdvanceSkip()
-        case .restart: restartCycle()
-        case .openSettings(let tab): openSettings(tab: SettingsTab.from(query: tab))
-        case .toggleQuickLook: toggleQuickLook()
+
+        let now = Date()
+        if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
+            return
         }
+        lastURLCommandDate = now
+
+        let confirmed: Bool
+        if isPrivilegedURLCommand(cmd) {
+            if settings.confirmPrivilegedURLActions {
+                guard confirmURLCommand(cmd) else { return }
+                confirmed = true
+            } else {
+                confirmed = false
+            }
+        } else {
+            confirmed = false
+        }
+
+        switch cmd {
+        case .startNextBreak:
+            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startLongBreak:
+            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startStandBreak:
+            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .startCustomBreak(let seconds, let message):
+            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: confirmed)
+        case .pause(let seconds):
+            pauseManual(for: seconds)
+        case .postpone(let seconds):
+            postponeBreak(by: seconds)
+        case .resume:
+            resumeManual()
+        case .skip:
+            skipOrAdvanceSkip()
+        case .restart:
+            restartCycle()
+        case .openSettings(let tab):
+            openSettings(tab: SettingsTab.from(query: tab))
+        case .toggleQuickLook:
+            toggleQuickLook()
+        }
+    }
+
+    private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {
+        switch command {
+        case .startNextBreak, .startLongBreak, .startStandBreak, .startCustomBreak,
+             .pause, .postpone, .resume, .skip, .restart:
+            return true
+        case .openSettings, .toggleQuickLook:
+            return false
+        }
+    }
+
+    private func describeURLCommand(_ command: StandooCommand) -> String {
+        switch command {
+        case .startNextBreak:
+            return "Start the next scheduled break now."
+        case .startLongBreak:
+            return "Start a long break now."
+        case .startStandBreak:
+            return "Start a stand-up break now."
+        case .startCustomBreak(let seconds, let message):
+            if let message, !message.isEmpty {
+                return "Start a custom break for \(seconds)s with message: \"\(message)\""
+            }
+            return "Start a custom break for \(seconds)s."
+        case .pause(let seconds):
+            if let seconds {
+                return "Pause Standoo for \(seconds)s."
+            }
+            return "Pause Standoo indefinitely."
+        case .postpone(let seconds):
+            return "Postpone the upcoming break by \(seconds)s."
+        case .resume:
+            return "Resume Standoo."
+        case .skip:
+            return "Skip the current or upcoming break."
+        case .restart:
+            return "Restart the current break cycle."
+        case .openSettings(let tab):
+            if let tab, !tab.isEmpty {
+                return "Open Settings (\(tab))."
+            }
+            return "Open Settings."
+        case .toggleQuickLook:
+            return "Toggle Quick Look."
+        }
+    }
+
+    private func confirmURLCommand(_ command: StandooCommand) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Allow External standoo:// Command?"
+        alert.informativeText = describeURLCommand(command)
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     public func statusJSONString() -> String {
@@ -456,21 +579,47 @@ public final class AppCoordinator: ObservableObject {
 
     private func performTick() {
         let now = Date()
-        let shouldSkipHardwarePolling: Bool
+        let isEngineInactiveForSmartPause: Bool
         switch engine.state {
-        case .stopped, .manualPaused:
-            shouldSkipHardwarePolling = true
+        case .stopped, .manualPaused, .onBreak, .outsideOfficeHours:
+            isEngineInactiveForSmartPause = true
         default:
-            shouldSkipHardwarePolling = false
+            isEngineInactiveForSmartPause = false
         }
 
+        let idle = IdleAndInputMonitor.shared
+        let isScreenAway = idle.isScreenLocked || idle.isSystemAsleep
+        let shouldSkipMonitors = isEngineInactiveForSmartPause || isScreenAway
+
         let snapshot: ActivitySnapshot
-        if shouldSkipHardwarePolling {
-            snapshot = ActivitySnapshot(isFocusFilterPaused: isFocusFilterPaused)
+        if shouldSkipMonitors {
+            snapshot = ActivitySnapshot(
+                idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
+                isScreenLocked: idle.isScreenLocked,
+                isSystemAsleep: idle.isSystemAsleep,
+                isFocusFilterPaused: isFocusFilterPaused
+            )
         } else {
-            let idle = IdleAndInputMonitor.shared
-            let meeting = MeetingMonitor.shared.detectStatus()
-            let wm = WindowAndMediaMonitor.shared.detectStatus()
+            let meeting: MeetingDetectionStatus
+            if settings.pauseDuringMeetings {
+                meeting = MeetingMonitor.shared.detectStatus(
+                    excludedBundleIDs: Set(settings.excludedMeetingBundleIDs)
+                )
+            } else {
+                meeting = MeetingDetectionStatus(
+                    isMicActive: false,
+                    activeMicUIDs: [],
+                    isCameraActive: false,
+                    activeMeetingAppName: nil,
+                    activeMeetingBundleID: nil
+                )
+            }
+
+            let wm = WindowAndMediaMonitor.shared.detectStatus(
+                settings: settings,
+                isMonitoringActive: true,
+                now: now
+            )
             let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
             let domain = ActiveUsageTracker.shared.currentDomain(
                 frontmostBundleID: wm.frontmostBundleID,
@@ -498,6 +647,7 @@ public final class AppCoordinator: ObservableObject {
                 isFullscreenGame: wm.isFullscreenGame,
                 screenRecordingAppName: wm.screenRecordingAppName,
                 screenRecordingBundleID: wm.screenRecordingBundleID,
+                activeScreenRecorderBundleIDs: wm.activeScreenRecorderBundleIDs,
                 isInCalendarMeeting: calendarBusy,
                 isFocusFilterPaused: isFocusFilterPaused,
                 activeBrowserDomain: domain
@@ -559,18 +709,55 @@ public final class AppCoordinator: ObservableObject {
 
     private func syncPublishedState() {
         let now = Date()
-        engineState = engine.state
-        secondsUntilNextBreak = engine.secondsUntilNextBreak
-        nextBreakKind = engine.nextBreakKind
-        todayStats = engine.dailyStats
-        currentScore = engine.screenScore
-        lastNaturalBreakDecision = engine.lastNaturalBreakDecision
-        deferredPlannedBreak = engine.plannedBreakScheduler.currentDeferredBreak
-        manualPauseRemainingSeconds = MenuBarStateFormatter.manualPauseRemainingSeconds(state: engine.state, now: now)
-        nextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
+
+        let newEngineState = engine.state
+        if engineState != newEngineState {
+            engineState = newEngineState
+        }
+
+        let newSecondsUntilNextBreak = engine.secondsUntilNextBreak
+        if secondsUntilNextBreak != newSecondsUntilNextBreak {
+            secondsUntilNextBreak = newSecondsUntilNextBreak
+        }
+
+        let newNextBreakKind = engine.nextBreakKind
+        if nextBreakKind != newNextBreakKind {
+            nextBreakKind = newNextBreakKind
+        }
+
+        let newTodayStats = engine.dailyStats
+        if todayStats != newTodayStats {
+            todayStats = newTodayStats
+        }
+
+        let newCurrentScore = engine.screenScore
+        if currentScore != newCurrentScore {
+            currentScore = newCurrentScore
+        }
+
+        let newLastNaturalBreakDecision = engine.lastNaturalBreakDecision
+        if lastNaturalBreakDecision != newLastNaturalBreakDecision {
+            lastNaturalBreakDecision = newLastNaturalBreakDecision
+        }
+
+        let newDeferredPlannedBreak = engine.plannedBreakScheduler.currentDeferredBreak
+        if deferredPlannedBreak != newDeferredPlannedBreak {
+            deferredPlannedBreak = newDeferredPlannedBreak
+        }
+
+        let newManualPauseRemaining = MenuBarStateFormatter.manualPauseRemainingSeconds(state: engine.state, now: now)
+        if manualPauseRemainingSeconds != newManualPauseRemaining {
+            manualPauseRemainingSeconds = newManualPauseRemaining
+        }
+
+        let newNextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
             after: now,
             plannedBreaks: settings.plannedBreaks
         )?.item
+        if nextUpcomingPlannedBreak != newNextUpcomingPlannedBreak {
+            nextUpcomingPlannedBreak = newNextUpcomingPlannedBreak
+        }
+
         statusBarController?.updateDisplay()
     }
 

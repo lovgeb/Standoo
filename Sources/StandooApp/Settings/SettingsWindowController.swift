@@ -93,6 +93,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 780, height: 540)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         window.contentView = NSHostingView(rootView: SettingsRootView(coordinator: coordinator))
         settingsWindow = window
@@ -120,7 +121,6 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.center()
         window.contentView = NSHostingView(rootView: OnboardingView(coordinator: coordinator) { [weak self] in
             self?.onboardingWindow?.close()
-            self?.onboardingWindow = nil
         })
         onboardingWindow = window
         window.makeKeyAndOrderFront(nil)
@@ -128,10 +128,16 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     public func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, window === onboardingWindow else {
-            return
+        guard let closedWindow = notification.object as? NSWindow else { return }
+        if closedWindow === settingsWindow {
+            closedWindow.contentView = nil
+            closedWindow.delegate = nil
+            settingsWindow = nil
+        } else if closedWindow === onboardingWindow {
+            closedWindow.contentView = nil
+            closedWindow.delegate = nil
+            onboardingWindow = nil
+            coordinator.completeOnboarding()
         }
-        onboardingWindow = nil
-        coordinator.completeOnboarding()
     }
 }

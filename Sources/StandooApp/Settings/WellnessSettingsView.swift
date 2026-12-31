@@ -14,7 +14,7 @@ private enum CustomReminderSheetMode: Identifiable {
 }
 
 struct WellnessSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @State private var sheetMode: CustomReminderSheetMode?
 
     var body: some View {

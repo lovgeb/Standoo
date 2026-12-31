@@ -50,7 +50,8 @@ public final class SettingsStore {
         }
         do {
             let data = try Data(contentsOf: fileURL)
-            let decoded = try decoder.decode(AppSettings.self, from: data)
+            var decoded = try decoder.decode(AppSettings.self, from: data)
+            decoded.browserTracking = BrowserTrackingPreference.normalized(decoded.browserTracking)
             return SettingsLoadResult(settings: decoded)
         } catch {
             let backupURL = backupCorruptFile(now: now, error: error)

@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct QuickLookPopoverView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    let coordinator: AppCoordinator
     @State private var showingCustomBreakPicker = false
     @State private var customMinutes: Int = 5
     @State private var customBreakMessage: String = ""

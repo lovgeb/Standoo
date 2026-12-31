@@ -3,12 +3,12 @@ import StandooCore
 import SwiftUI
 
 struct GeneralSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject var permissions: SystemPermissionsManager
 
     init(coordinator: AppCoordinator) {
-        self.coordinator = coordinator
-        self.permissions = coordinator.permissions
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
     }
 
     var body: some View {

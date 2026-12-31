@@ -4,7 +4,7 @@ import StandooCore
 import SwiftUI
 
 struct SoundsAndShortcutsSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @StateObject private var recorder = NativeShortcutRecorder()
     @State private var validationErrors: [HotKeySlot: String] = [:]
 

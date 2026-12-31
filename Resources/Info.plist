@@ -51,8 +51,6 @@
             </array>
         </dict>
     </array>
-    <key>NSCalendarsUsageDescription</key>
-    <string>Standoo checks whether you are currently in a calendar event so breaks can pause automatically during meetings.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Standoo checks active calendar events to automatically defer breaks during scheduled meetings.</string>
     <key>NSAppleEventsUsageDescription</key>

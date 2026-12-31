@@ -201,6 +201,13 @@ struct BreakOverlayView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(DesignTokens.accentAmber.opacity(0.18)))
+                    } else if session.isTriggeredByURL && session.isCustom {
+                        Label("Triggered via URL", systemImage: "link")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(.white.opacity(0.12)))
                     }
                     Text(session.title)
                         .font(.system(size: isCompact ? 32 : 44, weight: .semibold, design: .rounded))

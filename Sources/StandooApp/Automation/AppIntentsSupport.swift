@@ -136,7 +136,7 @@ struct StandooFocusFilter: SetFocusFilterIntent {
     static var title: LocalizedStringResource = "Pause Standoo During Focus"
     static var description: IntentDescription? = IntentDescription("Automatically pauses Standoo reminders while this Focus mode is active.")
 
-    @Parameter(title: "Pause Break Reminders", default: true)
+    @Parameter(title: "Pause Break Reminders", default: false)
     var shouldPause: Bool
 
     var displayRepresentation: DisplayRepresentation {

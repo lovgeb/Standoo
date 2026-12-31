@@ -607,6 +607,24 @@ public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
         BrowserTrackingPreference(bundleIdentifier: "com.vivaldi.Vivaldi", displayName: "Vivaldi", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.operasoftware.Opera", displayName: "Opera", isEnabled: false, family: .chromium)
     ]
+
+    public static let allowedBrowsersByBundleID: [String: BrowserTrackingPreference] = Dictionary(
+        uniqueKeysWithValues: defaultBrowsers.map { ($0.bundleIdentifier, $0) }
+    )
+
+    /// Maps loaded preferences onto canonical `defaultBrowsers`, preserving only `isEnabled`
+    /// for allowlisted bundle identifiers and discarding untrusted display names or unknown entries.
+    public static func normalized(_ loaded: [BrowserTrackingPreference]) -> [BrowserTrackingPreference] {
+        let enabledByBundleID = Dictionary(
+            loaded.map { ($0.bundleIdentifier, $0.isEnabled) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        return defaultBrowsers.map { canonical in
+            var copy = canonical
+            copy.isEnabled = enabledByBundleID[canonical.bundleIdentifier] ?? canonical.isEnabled
+            return copy
+        }
+    }
 }
 
 public struct AppSettings: Codable, Equatable {
@@ -701,6 +719,8 @@ public struct AppSettings: Codable, Equatable {
     // Automations & Shortcuts
     public var automations: [AutomationRule]
     public var hotKeys: HotKeysConfig
+    public var enableURLSchemeControl: Bool
+    public var confirmPrivilegedURLActions: Bool
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
@@ -721,7 +741,7 @@ public struct AppSettings: Codable, Equatable {
         case wellness
         case breakStartSound, breakEndSound, preBreakSound, soundVolume
         case trackAppUsage, browserTracking
-        case automations, hotKeys
+        case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions
     }
 
     public static let `default` = AppSettings(
@@ -800,7 +820,9 @@ public struct AppSettings: Codable, Equatable {
         trackAppUsage: true,
         browserTracking: BrowserTrackingPreference.defaultBrowsers,
         automations: [],
-        hotKeys: .default
+        hotKeys: .default,
+        enableURLSchemeControl: false,
+        confirmPrivilegedURLActions: true
     )
 }
 
@@ -898,5 +920,7 @@ extension AppSettings {
         // Automations & Shortcuts
         self.automations = try container.decodeIfPresent([AutomationRule].self, forKey: .automations) ?? d.automations
         self.hotKeys = try container.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
+        self.enableURLSchemeControl = try container.decodeIfPresent(Bool.self, forKey: .enableURLSchemeControl) ?? d.enableURLSchemeControl
+        self.confirmPrivilegedURLActions = try container.decodeIfPresent(Bool.self, forKey: .confirmPrivilegedURLActions) ?? d.confirmPrivilegedURLActions
     }
 }

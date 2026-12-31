@@ -3,21 +3,56 @@ import Foundation
 import StandooCore
 
 /// Synthesizes 10 calm harmonic notification tones procedurally using AVAudioEngine.
-/// Starts lazily on demand and stops 2 seconds after playback to keep idle CPU near 0%.
+/// Runs off the main thread on a serial queue, caches synthesized PCM buffers,
+/// and stops the engine after 30 seconds of idle time to keep idle CPU near 0%.
 public final class SoundEngine {
     public static let shared = SoundEngine()
 
+    private struct BufferCacheKey: Hashable {
+        let choice: SoundChoice
+        let sampleRate: Double
+    }
+
+    private static let morningHarpNotes: [(start: Double, freq: Double)] = [
+        (0.0, 392.0),
+        (0.14, 493.88),
+        (0.28, 587.33),
+        (0.42, 783.99)
+    ]
+
+    private let audioQueue = DispatchQueue(label: "com.lovgeb.Standoo.soundEngine", qos: .userInitiated)
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let sampleRate: Double = 44_100
     private let format: AVAudioFormat
+    private let idleStopDelaySeconds: TimeInterval = 30.0
+
+    private var bufferCache: [BufferCacheKey: AVAudioPCMBuffer] = [:]
     private var stopWorkItem: DispatchWorkItem?
     private var isNodeAttached = false
+    private var needsGraphReconnect = false
     private var playbackToken: Int = 0
+    private var configObserver: NSObjectProtocol?
 
     private init() {
         self.format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)
             ?? AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 44_100, channels: 1, interleaved: false)!
+
+        self.configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.audioQueue.async {
+                self?.handleConfigurationChange()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = configObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public func play(_ choice: SoundChoice, volume: Double = 0.65) {
@@ -25,32 +60,90 @@ public final class SoundEngine {
         let clampedVol = Float(max(0.0, min(1.0, volume)))
         guard clampedVol > 0.001 else { return }
 
-        stopWorkItem?.cancel()
-        playbackToken &+= 1
-        let token = playbackToken
-        ensureEngineRunning()
-
-        guard let buffer = synthesizeBuffer(for: choice) else { return }
-        playerNode.volume = clampedVol
-        playerNode.stop()
-        playerNode.scheduleBuffer(buffer, at: nil, options: [], completionHandler: { [weak self] in
-            DispatchQueue.main.async {
-                self?.scheduleIdleStop(for: token)
-            }
-        })
-        if !playerNode.isPlaying {
-            playerNode.play()
+        audioQueue.async { [weak self] in
+            self?.performPlay(choice, volume: clampedVol)
         }
     }
 
-    private func ensureEngineRunning() {
+    private func performPlay(_ choice: SoundChoice, volume: Float) {
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
+        playbackToken &+= 1
+        let token = playbackToken
+
+        guard ensureEngineRunning() else { return }
+        guard let buffer = cachedBuffer(for: choice) else { return }
+
+        playerNode.volume = volume
+        playerNode.stop()
+        playerNode.scheduleBuffer(
+            buffer,
+            at: nil,
+            options: [],
+            completionCallbackType: .dataPlayedBack
+        ) { [weak self] _ in
+            self?.audioQueue.async {
+                self?.handlePlaybackCompleted(for: token)
+            }
+        }
+        playerNode.play()
+    }
+
+    private func handlePlaybackCompleted(for token: Int) {
+        guard token == playbackToken else { return }
+        if playerNode.isPlaying {
+            playerNode.stop()
+        }
+        scheduleIdleStop(for: token)
+    }
+
+    private func handleConfigurationChange() {
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
+        if playerNode.isPlaying {
+            playerNode.stop()
+        }
+        if engine.isRunning {
+            engine.stop()
+        }
+        needsGraphReconnect = true
+    }
+
+    private func connectGraphIfNeeded() {
         if !isNodeAttached {
             engine.attach(playerNode)
-            engine.connect(playerNode, to: engine.mainMixerNode, format: format)
             isNodeAttached = true
+            needsGraphReconnect = true
         }
-        if !engine.isRunning {
-            try? engine.start()
+        if needsGraphReconnect {
+            engine.disconnectNodeOutput(playerNode)
+            engine.connect(playerNode, to: engine.mainMixerNode, format: format)
+            needsGraphReconnect = false
+        }
+    }
+
+    private func ensureEngineRunning() -> Bool {
+        connectGraphIfNeeded()
+        if engine.isRunning {
+            return true
+        }
+        do {
+            try engine.start()
+            return true
+        } catch {
+            if playerNode.isPlaying {
+                playerNode.stop()
+            }
+            engine.stop()
+            engine.reset()
+            needsGraphReconnect = true
+            connectGraphIfNeeded()
+            do {
+                try engine.start()
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
@@ -64,7 +157,19 @@ public final class SoundEngine {
             }
         }
         stopWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+        audioQueue.asyncAfter(deadline: .now() + idleStopDelaySeconds, execute: work)
+    }
+
+    private func cachedBuffer(for choice: SoundChoice) -> AVAudioPCMBuffer? {
+        let key = BufferCacheKey(choice: choice, sampleRate: sampleRate)
+        if let existing = bufferCache[key] {
+            return existing
+        }
+        guard let synthesized = synthesizeBuffer(for: choice) else {
+            return nil
+        }
+        bufferCache[key] = synthesized
+        return synthesized
     }
 
     private func synthesizeBuffer(for choice: SoundChoice) -> AVAudioPCMBuffer? {
@@ -87,6 +192,7 @@ public final class SoundEngine {
         guard let samples = buffer.floatChannelData?[0] else { return nil }
 
         let twoPi = 2.0 * Double.pi
+        let harpNotes = Self.morningHarpNotes
         for i in 0..<Int(frameCount) {
             let t = Double(i) / sampleRate
             let value: Double
@@ -123,9 +229,8 @@ public final class SoundEngine {
                 let airy = sin(twoPi * 329.63 * t) * 0.18 + sin(twoPi * 493.88 * t) * 0.12
                 value = (noise + airy) * env * slowMod
             case .morningHarp:
-                let notes: [(start: Double, freq: Double)] = [(0.0, 392.0), (0.14, 493.88), (0.28, 587.33), (0.42, 783.99)]
                 var sum = 0.0
-                for n in notes where t >= n.start {
+                for n in harpNotes where t >= n.start {
                     let dt = t - n.start
                     let env = exp(-dt * 2.6) * min(1.0, dt / 0.01)
                     sum += sin(twoPi * n.freq * dt) * 0.22 * env

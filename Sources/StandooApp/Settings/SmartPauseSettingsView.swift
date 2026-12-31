@@ -1,16 +1,22 @@
 import AppKit
+import Combine
 import StandooCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject var permissions: SystemPermissionsManager
     @State private var audioDevices: [AudioInputDeviceInfo] = []
 
     init(coordinator: AppCoordinator) {
-        self.coordinator = coordinator
-        self.permissions = coordinator.permissions
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
+
+    private var disconnectedIgnoredMicUIDs: [String] {
+        let connectedUIDs = Set(audioDevices.map(\.uid))
+        return coordinator.settings.ignoredMicUIDs.filter { !connectedUIDs.contains($0) }
     }
 
     var body: some View {
@@ -72,7 +78,7 @@ struct SmartPauseSettingsView: View {
                 Text("Enabled microphones are excluded and will not trigger meeting detection.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if audioDevices.isEmpty {
+                if audioDevices.isEmpty && disconnectedIgnoredMicUIDs.isEmpty {
                     Text("No audio input devices detected.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -90,6 +96,129 @@ struct SmartPauseSettingsView: View {
                                 }
                             }
                         ))
+                    }
+
+                    ForEach(disconnectedIgnoredMicUIDs, id: \.self) { uid in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(uid)
+                                    .font(.body)
+                                Text("Disconnected device")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Remove", role: .destructive) {
+                                coordinator.settings.ignoredMicUIDs.removeAll { $0 == uid }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
+            Section("Excluded Meeting Apps") {
+                if coordinator.settings.excludedMeetingBundleIDs.isEmpty {
+                    Text("No excluded meeting apps.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(coordinator.settings.excludedMeetingBundleIDs, id: \.self) { bundleID in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(displayName(for: bundleID, knownMap: MeetingMonitor.knownMeetingBundleIDs))
+                                    .font(.body.weight(.medium))
+                                Text(bundleID)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Remove", role: .destructive) {
+                                coordinator.settings.excludedMeetingBundleIDs.removeAll { $0 == bundleID }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+
+                HStack {
+                    Button {
+                        pickApp { bundleID, _ in
+                            if !coordinator.settings.excludedMeetingBundleIDs.contains(bundleID) {
+                                coordinator.settings.excludedMeetingBundleIDs.append(bundleID)
+                            }
+                        }
+                    } label: {
+                        Label("Add Meeting App…", systemImage: "plus")
+                    }
+
+                    let availableKnownMeetings = MeetingMonitor.knownMeetingApps.filter {
+                        !coordinator.settings.excludedMeetingBundleIDs.contains($0.bundleID)
+                    }
+                    if !availableKnownMeetings.isEmpty {
+                        Menu("Quick Add") {
+                            ForEach(availableKnownMeetings, id: \.bundleID) { app in
+                                Button(app.name) {
+                                    if !coordinator.settings.excludedMeetingBundleIDs.contains(app.bundleID) {
+                                        coordinator.settings.excludedMeetingBundleIDs.append(app.bundleID)
+                                    }
+                                }
+                            }
+                        }
+                        .fixedSize()
+                    }
+                }
+            }
+
+            Section("Excluded Screen Recorders") {
+                if coordinator.settings.excludedRecordingBundleIDs.isEmpty {
+                    Text("No excluded screen recorders.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(coordinator.settings.excludedRecordingBundleIDs, id: \.self) { bundleID in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(displayName(for: bundleID, knownMap: WindowAndMediaMonitor.recorderBundleIDs))
+                                    .font(.body.weight(.medium))
+                                Text(bundleID)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Remove", role: .destructive) {
+                                coordinator.settings.excludedRecordingBundleIDs.removeAll { $0 == bundleID }
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+
+                HStack {
+                    Button {
+                        pickApp { bundleID, _ in
+                            if !coordinator.settings.excludedRecordingBundleIDs.contains(bundleID) {
+                                coordinator.settings.excludedRecordingBundleIDs.append(bundleID)
+                            }
+                        }
+                    } label: {
+                        Label("Add Screen Recorder…", systemImage: "plus")
+                    }
+
+                    let availableKnownRecorders = WindowAndMediaMonitor.knownRecorderApps.filter {
+                        !coordinator.settings.excludedRecordingBundleIDs.contains($0.bundleID)
+                    }
+                    if !availableKnownRecorders.isEmpty {
+                        Menu("Quick Add") {
+                            ForEach(availableKnownRecorders, id: \.bundleID) { app in
+                                Button(app.name) {
+                                    if !coordinator.settings.excludedRecordingBundleIDs.contains(app.bundleID) {
+                                        coordinator.settings.excludedRecordingBundleIDs.append(app.bundleID)
+                                    }
+                                }
+                            }
+                        }
+                        .fixedSize()
                     }
                 }
             }
@@ -159,7 +288,27 @@ struct SmartPauseSettingsView: View {
         .onAppear {
             audioDevices = MeetingMonitor.shared.listAudioInputDevices()
             permissions.refreshSyncStatuses()
+            MeetingMonitor.shared.beginObservingAudioDevices()
         }
+        .onDisappear {
+            MeetingMonitor.shared.endObservingAudioDevices()
+        }
+        .onReceive(MeetingMonitor.shared.audioInputDevicesPublisher) { devices in
+            audioDevices = devices
+        }
+    }
+
+    private func displayName(for bundleID: String, knownMap: [String: String]) -> String {
+        if let known = knownMap[bundleID] {
+            return known
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+           let bundle = Bundle(url: url) {
+            return bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+                ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+                ?? url.deletingPathExtension().lastPathComponent
+        }
+        return bundleID
     }
 
     private func pickApp(onPicked: (String, String) -> Void) {

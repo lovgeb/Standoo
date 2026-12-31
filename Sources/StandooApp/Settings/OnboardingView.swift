@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct OnboardingView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject var permissions: SystemPermissionsManager
     let onFinish: () -> Void
     @State private var step = 0
@@ -16,8 +16,8 @@ struct OnboardingView: View {
     ]
 
     init(coordinator: AppCoordinator, onFinish: @escaping () -> Void) {
-        self.coordinator = coordinator
-        self.permissions = coordinator.permissions
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
         self.onFinish = onFinish
     }
 

@@ -59,14 +59,8 @@ public final class CalendarMonitor {
     }
 
     public func requestAccess(completion: @escaping (Bool) -> Void) {
-        if #available(macOS 14.0, *) {
-            store.requestFullAccessToEvents { granted, _ in
-                DispatchQueue.main.async { completion(granted) }
-            }
-        } else {
-            store.requestAccess(to: .event) { granted, _ in
-                DispatchQueue.main.async { completion(granted) }
-            }
+        store.requestFullAccessToEvents { granted, _ in
+            DispatchQueue.main.async { completion(granted) }
         }
     }
 

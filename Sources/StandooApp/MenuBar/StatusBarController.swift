@@ -3,11 +3,12 @@ import StandooCore
 import SwiftUI
 
 @MainActor
-public final class StatusBarController: NSObject {
+public final class StatusBarController: NSObject, NSPopoverDelegate {
     private var statusItem: NSStatusItem
     private let popover = NSPopover()
     private unowned let coordinator: AppCoordinator
-    private var lastSymbolName: String?
+    private var lastDisplayState: StatusBarDisplayState?
+    private var imageCache: [String: NSImage] = [:]
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -29,9 +30,7 @@ public final class StatusBarController: NSObject {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
-        let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
-        hostingController.sizingOptions = .intrinsicContentSize
-        popover.contentViewController = hostingController
+        popover.delegate = self
     }
 
     public func togglePopover() {
@@ -39,6 +38,11 @@ public final class StatusBarController: NSObject {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            if popover.contentViewController == nil {
+                let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+                hostingController.sizingOptions = .intrinsicContentSize
+                popover.contentViewController = hostingController
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
         }
@@ -50,46 +54,46 @@ public final class StatusBarController: NSObject {
         }
     }
 
+    public func popoverDidClose(_ notification: Notification) {
+        popover.contentViewController = nil
+    }
+
     public func updateDisplay() {
         guard let button = statusItem.button else { return }
-        let mode = coordinator.settings.menuBarDisplayMode
-        let state = coordinator.engineState
-        let seconds = coordinator.secondsUntilNextBreak
-
-        let symbolName: String
-        switch state {
-        case .stopped:
-            symbolName = "eye.slash"
-        case .manualPaused:
-            symbolName = "pause.circle"
-        case .smartPaused:
-            symbolName = "moon.zzz"
-        case .onBreak(let session):
-            symbolName = session.kind.symbolName
-        case .idleAway, .outsideOfficeHours:
-            symbolName = "eye.circle"
-        case .preBreakWarning:
-            symbolName = "eye.trianglebadge.exclamationmark"
-        case .running, .holdingForInput:
-            symbolName = "eye"
-        }
-
-        if mode == .timeOnly {
-            button.image = nil
-            lastSymbolName = nil
-        } else if lastSymbolName != symbolName {
-            let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
-            img?.isTemplate = true
-            button.image = img
-            lastSymbolName = symbolName
-        }
-
-        button.title = MenuBarStateFormatter.title(
-            mode: mode,
-            state: state,
-            secondsUntilNextBreak: seconds
+        let newState = StatusBarDisplayState.compute(
+            mode: coordinator.settings.menuBarDisplayMode,
+            state: coordinator.engineState,
+            secondsUntilNextBreak: coordinator.secondsUntilNextBreak
         )
-        button.appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
+        guard newState != lastDisplayState else { return }
+
+        let previous = lastDisplayState
+        if previous == nil || newState.symbolName != previous?.symbolName {
+            if let symbolName = newState.symbolName {
+                button.image = cachedSymbolImage(named: symbolName)
+            } else {
+                button.image = nil
+            }
+        }
+        if previous == nil || newState.title != previous?.title {
+            button.title = newState.title
+        }
+        if previous == nil || newState.appearsDisabled != previous?.appearsDisabled {
+            button.appearsDisabled = newState.appearsDisabled
+        }
+        lastDisplayState = newState
+    }
+
+    private func cachedSymbolImage(named symbolName: String) -> NSImage? {
+        if let cached = imageCache[symbolName] {
+            return cached
+        }
+        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo") else {
+            return nil
+        }
+        image.isTemplate = true
+        imageCache[symbolName] = image
+        return image
     }
 
     @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
