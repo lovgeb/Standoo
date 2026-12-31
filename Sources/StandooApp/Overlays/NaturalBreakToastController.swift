@@ -4,16 +4,27 @@ import SwiftUI
 
 @MainActor
 public final class NaturalBreakToastController {
-    private var panel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
+    private var panel: AccessibleOverlayPanel?
+    private let dismissTimer = PausableDismissTimer()
 
     public var onUndo: (() -> Void)?
 
     public init() {}
 
-    public func show(decision: NaturalBreakDecision) {
-        dismissWorkItem?.cancel()
+    public func show(decision: NaturalBreakDecision, settings: AppSettings = .default) {
+        dismissTimer.cancel()
         let p = ensurePanel()
+        p.onEscape = { [weak self] in
+            self?.hide()
+        }
+        p.onKeyStatusChanged = { [weak self] isKey in
+            if isKey {
+                self?.dismissTimer.pause(reason: "focus")
+            } else {
+                self?.dismissTimer.resume(reason: "focus")
+            }
+        }
+
         let view = NaturalBreakToastView(
             decision: decision,
             onUndo: { [weak self] in
@@ -22,47 +33,58 @@ public final class NaturalBreakToastController {
             },
             onDismiss: { [weak self] in
                 self?.hide()
+            },
+            onHoverChanged: { [weak self] hovering in
+                if hovering {
+                    self?.dismissTimer.pause(reason: "hover")
+                } else {
+                    self?.dismissTimer.resume(reason: "hover")
+                }
             }
         )
         p.contentView = NSHostingView(rootView: view)
         if let screen = NSScreen.main {
             let w: CGFloat = 330
             let h: CGFloat = 66
-            p.setFrame(NSRect(x: screen.visibleFrame.maxX - w - 20, y: screen.visibleFrame.maxY - h - 20, width: w, height: h), display: true)
+            p.setFrame(
+                NSRect(x: screen.visibleFrame.maxX - w - 20, y: screen.visibleFrame.maxY - h - 20, width: w, height: h),
+                display: true
+            )
         }
-        p.alphaValue = 0
-        p.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            p.animator().alphaValue = 1
-        }
+        p.fadeIn(duration: 0.25)
 
-        let work = DispatchWorkItem { [weak self] in
+        let awaySummary = TimeFormatting.formatDurationSummary(decision.idleDurationSeconds)
+        AccessibilityAnnouncer.shared.announce(
+            "\(decision.headline). Away for \(awaySummary). \(decision.undoLabel) available.",
+            priority: .medium
+        )
+
+        let duration: TimeInterval? = settings.autoDismissNotifications
+            ? TimeInterval(max(3, settings.naturalBreakToastDurationSeconds))
+            : nil
+        dismissTimer.start(duration: duration) { [weak self] in
             self?.hide()
         }
-        dismissWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0, execute: work)
     }
 
     public func hide() {
-        dismissWorkItem?.cancel()
-        dismissWorkItem = nil
-        panel?.orderOut(nil)
+        dismissTimer.cancel()
+        if let panel = panel {
+            OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+            panel.orderOut(nil)
+        }
     }
 
-    private func ensurePanel() -> NSPanel {
+    @discardableResult
+    public func focusIfVisible() -> Bool {
+        guard let panel = panel, panel.isVisible else { return false }
+        OverlayFocusCoordinator.shared.activateAndFocus(panel: panel, setInitialFocus: true)
+        return true
+    }
+
+    private func ensurePanel() -> AccessibleOverlayPanel {
         if let existing = panel { return existing }
-        let p = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 330, height: 66),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
+        let p = OverlayPanelFactory.makeFloatingPanel(size: CGSize(width: 330, height: 66))
         panel = p
         return p
     }
@@ -72,6 +94,7 @@ private struct NaturalBreakToastView: View {
     let decision: NaturalBreakDecision
     let onUndo: () -> Void
     let onDismiss: () -> Void
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -93,12 +116,15 @@ private struct NaturalBreakToastView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.secondary)
+                    .padding(5)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+            .accessibilityLabel("Dismiss natural break notification")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .onHover(perform: onHoverChanged)
     }
 }

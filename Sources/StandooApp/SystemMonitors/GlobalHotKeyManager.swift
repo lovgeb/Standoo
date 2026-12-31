@@ -8,6 +8,9 @@ public enum HotKeyAction: UInt32, CaseIterable {
     case startCustomBreak = 3
     case togglePause = 4
     case restartCycle = 5
+    case skipOrEndBreak = 6
+    case postponeBreak = 7
+    case focusActiveHUD = 8
 
     public var slot: HotKeySlot {
         switch self {
@@ -16,6 +19,9 @@ public enum HotKeyAction: UInt32, CaseIterable {
         case .startCustomBreak: return .startCustomBreak
         case .togglePause: return .togglePause
         case .restartCycle: return .restartCycle
+        case .skipOrEndBreak: return .skipOrEndBreak
+        case .postponeBreak: return .postponeBreak
+        case .focusActiveHUD: return .focusActiveHUD
         }
     }
 
@@ -26,6 +32,9 @@ public enum HotKeyAction: UInt32, CaseIterable {
         case .startCustomBreak: self = .startCustomBreak
         case .togglePause: self = .togglePause
         case .restartCycle: self = .restartCycle
+        case .skipOrEndBreak: self = .skipOrEndBreak
+        case .postponeBreak: self = .postponeBreak
+        case .focusActiveHUD: self = .focusActiveHUD
         }
     }
 }

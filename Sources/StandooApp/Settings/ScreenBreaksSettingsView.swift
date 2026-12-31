@@ -60,14 +60,25 @@ struct ScreenBreaksSettingsView: View {
                 if coordinator.settings.showPreBreakWarning {
                     Stepper("Warn \(coordinator.settings.preBreakWarningSeconds)s in advance",
                             value: $coordinator.settings.preBreakWarningSeconds, in: 15...180, step: 15)
-                    Stepper("Keep banner visible for \(coordinator.settings.preBreakVisibleSeconds)s",
-                            value: $coordinator.settings.preBreakVisibleSeconds, in: 5...30, step: 5)
+                    if coordinator.settings.autoDismissNotifications {
+                        Stepper("Keep banner visible for \(coordinator.settings.preBreakVisibleSeconds)s",
+                                value: $coordinator.settings.preBreakVisibleSeconds, in: 5...100, step: 5)
+                    }
                 }
                 Toggle("Floating countdown near cursor (last 15s)", isOn: $coordinator.settings.showCursorCountdown)
                 Toggle("Overtime nudge when stretching too long", isOn: $coordinator.settings.showOvertimeNudge)
                 if coordinator.settings.showOvertimeNudge {
                     Stepper("Nudge after +\(coordinator.settings.overtimeNudgeMinutes) min overtime",
                             value: $coordinator.settings.overtimeNudgeMinutes, in: 5...45, step: 5)
+                    if coordinator.settings.autoDismissNotifications {
+                        Stepper("Keep overtime nudge visible for \(coordinator.settings.overtimeNudgeDurationSeconds)s",
+                                value: $coordinator.settings.overtimeNudgeDurationSeconds, in: 9...90, step: 9)
+                    }
+                }
+                Toggle("Auto-dismiss interactive banners & toasts", isOn: $coordinator.settings.autoDismissNotifications)
+                if coordinator.settings.autoDismissNotifications {
+                    Stepper("Natural break Undo toast duration: \(coordinator.settings.naturalBreakToastDurationSeconds)s",
+                            value: $coordinator.settings.naturalBreakToastDurationSeconds, in: 8...80, step: 8)
                 }
             }
 

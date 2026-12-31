@@ -532,6 +532,29 @@ public final class AppCoordinator {
         }
     }
 
+    private func endOrSkipForPostpone() {
+        if engine.isOnBreak {
+            applyEffects(engine.skipCurrentBreak())
+        }
+        applyEffects(engine.postponeBreak(by: 300))
+        syncPublishedState()
+    }
+
+    public func focusActiveHUD() {
+        if preBreakHUDController.focusIfVisible() { return }
+        if naturalBreakToastController.focusIfVisible() { return }
+        _ = wellnessOverlayController.focusIfVisible()
+    }
+
+    private func skipOrEndBreakFromShortcut() {
+        if case .onBreak(let session) = engine.state {
+            if session.isPreview || session.isCustom || session.canEndEarly {
+                endBreakEarly()
+                return
+            }
+        }
+        skipOrAdvanceSkip()
+    }
     private func registerHotKeys() {
         hotKeyStatuses = GlobalHotKeyManager.shared.configure(config: settings.hotKeys) { [weak self] action in
             guard let self = self else { return }
@@ -541,6 +564,14 @@ public final class AppCoordinator {
             case .startCustomBreak: self.startCustomBreak(seconds: 120, message: nil)
             case .togglePause: self.togglePauseOrResume()
             case .restartCycle: self.restartCycle()
+            case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
+            case .postponeBreak:
+                if self.engine.isOnBreak {
+                    self.endOrSkipForPostpone()
+                } else {
+                    self.postponeBreak(by: 300)
+                }
+            case .focusActiveHUD: self.focusActiveHUD()
             }
         }
     }
@@ -692,9 +723,9 @@ public final class AppCoordinator {
             case .showWellnessReminders(let reminders):
                 wellnessOverlayController.show(reminders: reminders, config: settings.wellness)
             case .showNaturalBreakToast(let decision):
-                naturalBreakToastController.show(decision: decision)
+                naturalBreakToastController.show(decision: decision, settings: settings)
             case .showOvertimeNudge(let overtimeSeconds):
-                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds)
+                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds, settings: settings)
             case .lockScreen:
                 lockMacScreen()
             case .statsUpdated:
