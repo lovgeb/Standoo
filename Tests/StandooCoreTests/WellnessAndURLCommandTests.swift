@@ -42,4 +42,41 @@ final class WellnessAndURLCommandTests: XCTestCase {
         XCTAssertEqual(URLCommandParser.parse(URL(string: "standoo://quicklook")!), .toggleQuickLook)
         XCTAssertNil(URLCommandParser.parse(URL(string: "https://example.com/start-break")!))
     }
+
+    func testBuiltInDescriptorsAndCustomReminderMapping() {
+        XCTAssertEqual(WellnessReminderEngine.builtInDescriptors.map(\.kind), [.blink, .posture, .standUp])
+        XCTAssertEqual(WellnessReminderKind.blink.defaultTitle, "Blink Reminder")
+        XCTAssertEqual(WellnessReminderKind.posture.defaultTitle, "Posture Check")
+        XCTAssertEqual(WellnessReminderKind.standUp.defaultTitle, "Stand Up Nudge")
+        XCTAssertEqual(WellnessReminderKind.standUp.defaultSymbolName, "figure.stand")
+
+        let now = Date()
+        let emptyTitle = CustomWellnessReminder(title: "", message: "Drink water")
+        XCTAssertEqual(emptyTitle.displayTitle, "Wellness Reminder")
+
+        let scheduled = emptyTitle.toDueReminder(sourceId: "custom.\(emptyTitle.id.uuidString)", triggeredAt: now)
+        XCTAssertEqual(scheduled.title, "Wellness Reminder")
+        XCTAssertEqual(scheduled.kind, .custom)
+        XCTAssertEqual(scheduled.sourceId, "custom.\(emptyTitle.id.uuidString)")
+
+        let preview = emptyTitle.toDueReminder(sourceId: "preview.\(emptyTitle.id.uuidString)", triggeredAt: now)
+        XCTAssertEqual(preview.sourceId, "preview.\(emptyTitle.id.uuidString)")
+        XCTAssertEqual(preview.message, "Drink water")
+
+        // Coalescing lookahead: Blink due at 60s while Posture is 5s away -> holds until Posture is due
+        var config = WellnessConfig.default
+        config.blink.isEnabled = true
+        config.blink.intervalMinutes = 1
+        config.posture.isEnabled = true
+        config.posture.intervalMinutes = 2
+        config.standUp.isEnabled = false
+        config.combineDueReminders = true
+
+        let engine = WellnessReminderEngine()
+        // Advance both to 55s elapsed
+        XCTAssertTrue(engine.tick(now: now, elapsedSeconds: 55, config: config, isSuppressed: false).isEmpty)
+        // Blink due at 60s (Posture still 60s away -> emits immediately)
+        let blinkOnly = engine.tick(now: now.addingTimeInterval(5), elapsedSeconds: 5, config: config, isSuppressed: false)
+        XCTAssertEqual(blinkOnly.map(\.kind), [.blink])
+    }
 }

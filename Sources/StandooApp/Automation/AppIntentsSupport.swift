@@ -125,6 +125,9 @@ struct GetScreenScoreIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let score = AppCoordinator.shared.currentScore
         let completed = AppCoordinator.shared.todayStats.completedBreaks
+        guard score.hasActivity else {
+            return .result(dialog: "No Screen Score data yet today (\(score.gradeLabel)) with \(completed) breaks taken.")
+        }
         return .result(dialog: "Your Screen Score today is \(score.totalScore)/100 (\(score.gradeLabel)) with \(completed) breaks taken.")
     }
 }

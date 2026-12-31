@@ -35,11 +35,14 @@ struct StatsDashboardView: View {
                         Circle()
                             .stroke(Color.primary.opacity(0.10), lineWidth: 12)
                         Circle()
-                            .trim(from: 0, to: CGFloat(score.totalScore) / 100.0)
-                            .stroke(DesignTokens.scoreColor(for: score.totalScore), style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                            .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
+                            .stroke(
+                                score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : Color.secondary.opacity(0.25),
+                                style: StrokeStyle(lineWidth: 12, lineCap: .round)
+                            )
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 2) {
-                            Text("\(score.totalScore)")
+                            Text(score.hasActivity ? "\(score.totalScore)" : "--")
                                 .font(.system(size: 34, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                             Text(score.gradeLabel)
@@ -50,8 +53,8 @@ struct StatsDashboardView: View {
                     .frame(width: 118, height: 118)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.accentTeal)
-                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.accentMint)
+                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.accentTeal, hasActivity: score.hasActivity)
+                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.accentMint, hasActivity: score.hasActivity)
                         Text("Advance skips deduct 4 points; regular skips deduct 6 points. Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -72,22 +75,39 @@ struct StatsDashboardView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("7-Day Screen Score Trend")
                         .font(.headline)
-                    Chart {
-                        ForEach(recent) { day in
-                            let dayScore = ScreenScoreCalculator.calculate(
-                                stats: day,
-                                targetIntervalMinutes: coordinator.settings.workIntervalMinutes
-                            ).totalScore
-                            BarMark(
-                                x: .value("Day", String(day.dateKey.suffix(5))),
-                                y: .value("Score", dayScore)
-                            )
-                            .foregroundStyle(DesignTokens.scoreColor(for: dayScore).gradient)
-                            .cornerRadius(5)
-                        }
+                    let activeDays = recent.compactMap { day -> (day: DailyStats, breakdown: ScreenScoreBreakdown)? in
+                        let breakdown = ScreenScoreCalculator.calculate(
+                            stats: day,
+                            targetIntervalMinutes: coordinator.settings.workIntervalMinutes
+                        )
+                        return breakdown.hasActivity ? (day, breakdown) : nil
                     }
-                    .chartYScale(domain: 0...100)
-                    .frame(height: 170)
+                    if activeDays.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "chart.bar")
+                                .font(.system(size: 24, weight: .light))
+                                .foregroundStyle(.secondary)
+                            Text("No Screen Score history yet. Complete a focus session to start your 7-day trend.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .padding(.vertical, 12)
+                    } else {
+                        Chart {
+                            ForEach(activeDays, id: \.day.id) { entry in
+                                BarMark(
+                                    x: .value("Day", String(entry.day.dateKey.suffix(5))),
+                                    y: .value("Score", entry.breakdown.totalScore)
+                                )
+                                .foregroundStyle(DesignTokens.scoreColor(for: entry.breakdown.totalScore).gradient)
+                                .cornerRadius(5)
+                            }
+                        }
+                        .chartYScale(domain: 0...100)
+                        .frame(height: 170)
+                    }
                 }
                 .glassCard(cornerRadius: 14, padding: 16)
 
@@ -131,15 +151,17 @@ struct StatsDashboardView: View {
         }
     }
 
-    private func scoreBar(title: String, value: Int, max: Int, color: Color) -> some View {
+    private func scoreBar(title: String, value: Int, max: Int, color: Color, hasActivity: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.subheadline.weight(.medium))
                 Spacer()
-                Text("\(value) / \(max)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text(hasActivity ? "\(value) / \(max)" : "-- / \(max)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            ProgressView(value: Double(value), total: Double(max))
-                .tint(color)
+            ProgressView(value: hasActivity ? Double(value) : 0, total: Double(max))
+                .tint(hasActivity ? color : .secondary)
         }
     }
 
