@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct SoundsAndShortcutsSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
 
     var body: some View {
         Form {

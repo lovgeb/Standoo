@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @State private var audioDevices: [AudioInputDeviceInfo] = []
 
     private var disconnectedIgnoredMicUIDs: [String] {
