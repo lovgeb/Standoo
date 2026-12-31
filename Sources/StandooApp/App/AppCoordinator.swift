@@ -1,3 +1,4 @@
+import AppIntents
 import AppKit
 import Combine
 import Darwin
@@ -17,6 +18,13 @@ public final class AppCoordinator: ObservableObject {
             }
             if oldValue.menuBarDisplayMode != settings.menuBarDisplayMode {
                 statusBarController?.updateDisplay()
+            }
+            if oldValue.pauseDuringMeetings != settings.pauseDuringMeetings ||
+                oldValue.pauseOnCameraOnly != settings.pauseOnCameraOnly {
+                MeetingMonitor.shared.configureMonitoring(
+                    pauseDuringMeetings: settings.pauseDuringMeetings,
+                    pauseOnCameraOnly: settings.pauseOnCameraOnly
+                )
             }
         }
     }
@@ -78,6 +86,17 @@ public final class AppCoordinator: ObservableObject {
         statusBarController = StatusBarController(coordinator: self)
         settingsWindowController = SettingsWindowController(coordinator: self)
         registerHotKeys()
+
+        MeetingMonitor.shared.configureMonitoring(
+            pauseDuringMeetings: settings.pauseDuringMeetings,
+            pauseOnCameraOnly: settings.pauseOnCameraOnly
+        )
+
+        Task { @MainActor [weak self] in
+            if let currentFilter = try? await StandooFocusFilter.current {
+                self?.setFocusFilterPaused(currentFilter.shouldPause)
+            }
+        }
 
         if !settings.hasCompletedOnboarding {
             settingsWindowController?.showOnboarding()
@@ -406,21 +425,47 @@ public final class AppCoordinator: ObservableObject {
 
     private func performTick() {
         let now = Date()
-        let shouldSkipHardwarePolling: Bool
+        let isEngineInactiveForSmartPause: Bool
         switch engine.state {
-        case .stopped, .manualPaused:
-            shouldSkipHardwarePolling = true
+        case .stopped, .manualPaused, .onBreak, .outsideOfficeHours:
+            isEngineInactiveForSmartPause = true
         default:
-            shouldSkipHardwarePolling = false
+            isEngineInactiveForSmartPause = false
         }
 
+        let idle = IdleAndInputMonitor.shared
+        let isScreenAway = idle.isScreenLocked || idle.isSystemAsleep
+        let shouldSkipMonitors = isEngineInactiveForSmartPause || isScreenAway
+
         let snapshot: ActivitySnapshot
-        if shouldSkipHardwarePolling {
-            snapshot = ActivitySnapshot(isFocusFilterPaused: isFocusFilterPaused)
+        if shouldSkipMonitors {
+            snapshot = ActivitySnapshot(
+                idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
+                isScreenLocked: idle.isScreenLocked,
+                isSystemAsleep: idle.isSystemAsleep,
+                isFocusFilterPaused: isFocusFilterPaused
+            )
         } else {
-            let idle = IdleAndInputMonitor.shared
-            let meeting = MeetingMonitor.shared.detectStatus()
-            let wm = WindowAndMediaMonitor.shared.detectStatus()
+            let meeting: MeetingDetectionStatus
+            if settings.pauseDuringMeetings {
+                meeting = MeetingMonitor.shared.detectStatus(
+                    excludedBundleIDs: Set(settings.excludedMeetingBundleIDs)
+                )
+            } else {
+                meeting = MeetingDetectionStatus(
+                    isMicActive: false,
+                    activeMicUIDs: [],
+                    isCameraActive: false,
+                    activeMeetingAppName: nil,
+                    activeMeetingBundleID: nil
+                )
+            }
+
+            let wm = WindowAndMediaMonitor.shared.detectStatus(
+                settings: settings,
+                isMonitoringActive: true,
+                now: now
+            )
             let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
             let domain = ActiveUsageTracker.shared.currentDomain(
                 frontmostBundleID: wm.frontmostBundleID,
@@ -448,6 +493,7 @@ public final class AppCoordinator: ObservableObject {
                 isFullscreenGame: wm.isFullscreenGame,
                 screenRecordingAppName: wm.screenRecordingAppName,
                 screenRecordingBundleID: wm.screenRecordingBundleID,
+                activeScreenRecorderBundleIDs: wm.activeScreenRecorderBundleIDs,
                 isInCalendarMeeting: calendarBusy,
                 isFocusFilterPaused: isFocusFilterPaused,
                 activeBrowserDomain: domain
