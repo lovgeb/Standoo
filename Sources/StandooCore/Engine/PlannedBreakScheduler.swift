@@ -11,7 +11,6 @@ public final class PlannedBreakScheduler {
     private var trackedDateKey: String = ""
     private var completedTodayIDs: Set<UUID> = []
     private var skippedTodayIDs: Set<UUID> = []
-    private var snoozedUntilByID: [UUID: Date] = [:]
     private var activeWindowCreditByID: [UUID: Int] = [:]
     private var deferredInfo: DeferredPlannedBreakInfo?
 
@@ -31,7 +30,6 @@ public final class PlannedBreakScheduler {
             trackedDateKey = key
             completedTodayIDs.removeAll()
             skippedTodayIDs.removeAll()
-            snoozedUntilByID.removeAll()
             activeWindowCreditByID.removeAll()
             deferredInfo = nil
         }
@@ -40,7 +38,6 @@ public final class PlannedBreakScheduler {
     public func markCompleted(id: UUID) {
         completedTodayIDs.insert(id)
         activeWindowCreditByID.removeValue(forKey: id)
-        snoozedUntilByID.removeValue(forKey: id)
         if deferredInfo?.plannedBreak.id == id {
             deferredInfo = nil
         }
@@ -49,14 +46,6 @@ public final class PlannedBreakScheduler {
     public func markSkippedToday(id: UUID) {
         skippedTodayIDs.insert(id)
         activeWindowCreditByID.removeValue(forKey: id)
-        snoozedUntilByID.removeValue(forKey: id)
-        if deferredInfo?.plannedBreak.id == id {
-            deferredInfo = nil
-        }
-    }
-
-    public func snooze(id: UUID, until date: Date) {
-        snoozedUntilByID[id] = date
         if deferredInfo?.plannedBreak.id == id {
             deferredInfo = nil
         }
@@ -79,8 +68,7 @@ public final class PlannedBreakScheduler {
                 continue
             }
             let target = targetDate(for: item, on: now, calendar: calendar)
-            let effectiveTarget = snoozedUntilByID[item.id] ?? target
-            let secondsUntil = effectiveTarget.timeIntervalSince(now)
+            let secondsUntil = target.timeIntervalSince(now)
             if secondsUntil >= -Double(item.durationSeconds) && secondsUntil <= Double(suppressionWindowSeconds) {
                 return true
             }
@@ -103,7 +91,7 @@ public final class PlannedBreakScheduler {
             if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
                 continue
             }
-            let target = snoozedUntilByID[item.id] ?? targetDate(for: item, on: now, calendar: calendar)
+            let target = targetDate(for: item, on: now, calendar: calendar)
             if target.timeIntervalSince(now) > -Double(item.durationSeconds) {
                 if let currentBest = best {
                     if target < currentBest.1 {
@@ -121,7 +109,9 @@ public final class PlannedBreakScheduler {
         now: Date,
         elapsedSeconds: Int,
         isUserAwayOrLocked: Bool,
+        awayInterval: DateInterval? = nil,
         smartPauseReasons: Set<SmartPauseReason>,
+        smartPauseCooldownRemaining: Int? = nil,
         plannedBreaks: [PlannedBreak],
         calendar: Calendar = .current
     ) -> PlannedBreakEvaluation {
@@ -134,9 +124,6 @@ public final class PlannedBreakScheduler {
             if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
                 continue
             }
-            if let snoozedUntil = snoozedUntilByID[item.id], now < snoozedUntil {
-                continue
-            }
 
             let target = targetDate(for: item, on: now, calendar: calendar)
             let secondsPastStart = now.timeIntervalSince(target)
@@ -144,32 +131,45 @@ public final class PlannedBreakScheduler {
             // Not due yet.
             guard secondsPastStart >= 0 else { continue }
 
+            // Credit idle or locked screen time overlapping the planned break window starting at target.
+            if isUserAwayOrLocked {
+                let creditSeconds: Int
+                if let awayInterval {
+                    let overlapStart = max(awayInterval.start, target)
+                    let overlapEnd = min(awayInterval.end, now)
+                    creditSeconds = max(0, Int(overlapEnd.timeIntervalSince(overlapStart).rounded()))
+                } else {
+                    creditSeconds = min(max(0, elapsedSeconds), max(0, Int(secondsPastStart.rounded())))
+                }
+
+                if creditSeconds > 0 {
+                    let updatedCredit = (activeWindowCreditByID[item.id] ?? 0) + creditSeconds
+                    activeWindowCreditByID[item.id] = updatedCredit
+                    if updatedCredit >= item.durationSeconds {
+                        markCompleted(id: item.id)
+                        return .autoCompleted(item)
+                    }
+                }
+                return .none
+            }
+
             // Avoid firing stale planned breaks hours late (grace window: duration + 2h).
             if secondsPastStart > Double(item.durationSeconds + 7200) && deferredInfo?.plannedBreak.id != item.id {
                 markSkippedToday(id: item.id)
                 continue
             }
 
-            // Credit idle or locked screen time during the planned window.
-            if isUserAwayOrLocked && elapsedSeconds > 0 {
-                let updatedCredit = (activeWindowCreditByID[item.id] ?? 0) + elapsedSeconds
-                activeWindowCreditByID[item.id] = updatedCredit
-                if updatedCredit >= item.durationSeconds {
-                    markCompleted(id: item.id)
-                    return .autoCompleted(item)
-                }
-                return .none
-            }
-
             let credited = activeWindowCreditByID[item.id] ?? 0
             let remaining = max(1, item.durationSeconds - credited)
 
-            // Respect Smart Pause (defer politely and report why).
-            if !smartPauseReasons.isEmpty {
+            // Respect Smart Pause reasons and post-pause cooldown (defer politely and report why).
+            let activeCooldown = (smartPauseCooldownRemaining ?? 0) > 0 ? smartPauseCooldownRemaining : nil
+            if !smartPauseReasons.isEmpty || activeCooldown != nil {
                 let info = DeferredPlannedBreakInfo(
                     plannedBreak: item,
                     reasons: smartPauseReasons,
-                    remainingSeconds: remaining
+                    remainingSeconds: remaining,
+                    cooldownRemaining: activeCooldown
                 )
                 deferredInfo = info
                 return .deferred(info)

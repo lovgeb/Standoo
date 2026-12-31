@@ -14,15 +14,22 @@ public struct SettingsLoadResult: Equatable {
 
 public final class SettingsStore {
     public let fileURL: URL
+    public let debounceInterval: TimeInterval
+    public var onSaveResult: ((Result<Void, Error>) -> Void)?
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private let ioQueue = DispatchQueue(label: "com.lovgeb.Standoo.SettingsStore", qos: .utility)
+    private var directoryCreated: Bool = false
+    private var pendingSettings: AppSettings?
+    private var pendingWorkItem: DispatchWorkItem?
 
-    public init(baseDirectory: URL? = nil) {
+    public init(baseDirectory: URL? = nil, debounceInterval: TimeInterval = 0.3) {
         let dir = baseDirectory ?? SettingsStore.defaultBaseDirectory()
         self.fileURL = dir.appendingPathComponent("settings.json")
+        self.debounceInterval = max(0, debounceInterval)
 
         let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.outputFormatting = []
         self.encoder = enc
         self.decoder = JSONDecoder()
     }
@@ -46,7 +53,7 @@ public final class SettingsStore {
             let decoded = try decoder.decode(AppSettings.self, from: data)
             return SettingsLoadResult(settings: decoded)
         } catch {
-            let backupURL = backupCorruptFile(now: now)
+            let backupURL = backupCorruptFile(now: now, error: error)
             return SettingsLoadResult(
                 settings: .default,
                 corruptBackupURL: backupURL,
@@ -55,43 +62,112 @@ public final class SettingsStore {
         }
     }
 
+    public func save(_ settings: AppSettings) {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.pendingSettings = settings
+            self.pendingWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, let snapshot = self.pendingSettings else { return }
+                self.pendingSettings = nil
+                self.pendingWorkItem = nil
+                let result = self.writeSync(snapshot)
+                self.onSaveResult?(result)
+            }
+            self.pendingWorkItem = item
+            if self.debounceInterval > 0 {
+                self.ioQueue.asyncAfter(deadline: .now() + self.debounceInterval, execute: item)
+            } else {
+                item.perform()
+            }
+        }
+    }
+
     @discardableResult
-    public func save(_ settings: AppSettings) -> Result<Void, Error> {
+    public func saveSync(_ settings: AppSettings) -> Result<Void, Error> {
+        let result: Result<Void, Error> = ioQueue.sync {
+            pendingWorkItem?.cancel()
+            pendingWorkItem = nil
+            pendingSettings = nil
+            return writeSync(settings)
+        }
+        onSaveResult?(result)
+        return result
+    }
+
+    @discardableResult
+    public func flush() -> Result<Void, Error> {
+        var result: Result<Void, Error> = .success(())
+        var didWrite = false
+        ioQueue.sync {
+            pendingWorkItem?.cancel()
+            pendingWorkItem = nil
+            if let snapshot = pendingSettings {
+                pendingSettings = nil
+                result = writeSync(snapshot)
+                didWrite = true
+            }
+        }
+        if didWrite {
+            onSaveResult?(result)
+        }
+        return result
+    }
+
+    @discardableResult
+    private func writeSync(_ settings: AppSettings) -> Result<Void, Error> {
         let dir = fileURL.deletingLastPathComponent()
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if !directoryCreated {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                directoryCreated = true
+            }
             let data = try encoder.encode(settings)
-            try data.write(to: fileURL, options: [.atomic])
+            do {
+                try data.write(to: fileURL, options: [.atomic])
+            } catch {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                directoryCreated = true
+                try data.write(to: fileURL, options: [.atomic])
+            }
             return .success(())
         } catch {
             return .failure(error)
         }
     }
 
-    private func backupCorruptFile(now: Date) -> URL? {
+    private func backupCorruptFile(now: Date, error: Error) -> URL? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let stamp = formatter.string(from: now)
         let dir = fileURL.deletingLastPathComponent()
-        var candidate = dir.appendingPathComponent("settings.corrupt-\(stamp).json")
+        let stamp = Self.backupTimestamp(for: now)
+        var candidate = dir.appendingPathComponent("settings-\(stamp).corrupt")
         var suffix = 1
         while fm.fileExists(atPath: candidate.path) {
-            candidate = dir.appendingPathComponent("settings.corrupt-\(stamp)-\(suffix).json")
+            candidate = dir.appendingPathComponent("settings-\(stamp)-\(suffix).corrupt")
             suffix += 1
         }
         do {
             try fm.moveItem(at: fileURL, to: candidate)
+            NSLog("Standoo SettingsStore: backed up corrupt settings.json to %@ (error: %@)", candidate.lastPathComponent, error.localizedDescription)
             return candidate
         } catch {
             do {
                 try fm.copyItem(at: fileURL, to: candidate)
+                NSLog("Standoo SettingsStore: backed up corrupt settings.json to %@ (error: %@)", candidate.lastPathComponent, error.localizedDescription)
                 return candidate
             } catch {
+                NSLog("Standoo SettingsStore: failed to back up corrupt settings.json (error: %@)", error.localizedDescription)
                 return nil
             }
         }
+    }
+
+    private static func backupTimestamp(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        return formatter.string(from: date)
     }
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Static integrity verifier for the Standoo macOS Swift project."""
 
+import argparse
 import re
 import struct
 import sys
@@ -201,15 +202,29 @@ def check_xml_and_sdef() -> None:
             print(f"[OK] Verified {len(sdef_classes)} AppleScript command bindings match @objc classes")
 
 
-def check_yaml_files() -> None:
-    yaml_files = [
-        ROOT / "project.yml",
-        ROOT / ".github" / "workflows" / "build-macos.yml",
-    ]
+def check_yaml_files(require_yaml: bool = False) -> None:
+    workflows_dir = ROOT / ".github" / "workflows"
+    workflow_files = []
+    if workflows_dir.exists():
+        workflow_files = sorted(workflows_dir.glob("*.yml")) + sorted(workflows_dir.glob("*.yaml"))
+    if not workflow_files:
+        error("No workflow YAML files found in .github/workflows/")
+
+    yaml_files = [ROOT / "project.yml", *workflow_files]
+
     try:
         import yaml  # type: ignore
     except ImportError:
         yaml = None
+
+    if yaml is None and require_yaml:
+        error("PyYAML is required when --require-yaml is set, but the 'yaml' module is not installed.")
+        return
+
+    if yaml is None:
+        warning_msg = "PyYAML not installed; falling back to basic tab indentation check (full YAML parsing skipped)."
+        WARNINGS.append(warning_msg)
+        print(f"[WARN] {warning_msg}")
 
     for yf in yaml_files:
         if not yf.exists():
@@ -247,7 +262,21 @@ def check_icon_pngs() -> None:
     print(f"[OK] Verified {len(expected_sizes)} PNG app icon assets")
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Static integrity verifier for the Standoo macOS Swift project."
+    )
+    parser.add_argument(
+        "--require-yaml",
+        action="store_true",
+        help="Fail with non-zero exit status if PyYAML is unavailable instead of falling back to basic checks.",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
+
     swift_files = sorted(ROOT.glob("Sources/**/*.swift")) + sorted(ROOT.glob("Tests/**/*.swift"))
     swift_files.append(ROOT / "Package.swift")
     swift_files = [p for p in swift_files if p.exists()]
@@ -258,7 +287,7 @@ def main() -> None:
 
     print(f"[OK] Scanned {len(swift_files)} Swift files")
     check_xml_and_sdef()
-    check_yaml_files()
+    check_yaml_files(require_yaml=args.require_yaml)
     check_icon_pngs()
 
     if ERRORS:

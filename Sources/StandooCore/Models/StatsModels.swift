@@ -34,6 +34,9 @@ public struct BreakEventRecord: Codable, Equatable, Identifiable {
 }
 
 public struct DailyStats: Codable, Equatable, Identifiable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
     public var dateKey: String // YYYY-MM-DD
     public var totalActiveSeconds: Int
     public var completedBreaks: Int
@@ -50,9 +53,18 @@ public struct DailyStats: Codable, Equatable, Identifiable {
     public var websiteUsageSeconds: [String: Int]
     public var breakHistory: [BreakEventRecord]
 
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion, dateKey, totalActiveSeconds, completedBreaks
+        case shortBreaksCompleted, longBreaksCompleted, standBreaksCompleted
+        case skippedBreaks, advanceSkipsUsed, postponesUsed
+        case completedSessionLengths, currentSessionSeconds
+        case appUsageSeconds, appDisplayNames, websiteUsageSeconds, breakHistory
+    }
+
     public var id: String { dateKey }
 
     public init(
+        schemaVersion: Int = DailyStats.currentSchemaVersion,
         dateKey: String,
         totalActiveSeconds: Int = 0,
         completedBreaks: Int = 0,
@@ -69,6 +81,7 @@ public struct DailyStats: Codable, Equatable, Identifiable {
         websiteUsageSeconds: [String: Int] = [:],
         breakHistory: [BreakEventRecord] = []
     ) {
+        self.schemaVersion = schemaVersion
         self.dateKey = dateKey
         self.totalActiveSeconds = totalActiveSeconds
         self.completedBreaks = completedBreaks
@@ -84,6 +97,26 @@ public struct DailyStats: Codable, Equatable, Identifiable {
         self.appDisplayNames = appDisplayNames
         self.websiteUsageSeconds = websiteUsageSeconds
         self.breakHistory = breakHistory
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        self.dateKey = try container.decodeIfPresent(String.self, forKey: .dateKey) ?? ""
+        self.totalActiveSeconds = try container.decodeIfPresent(Int.self, forKey: .totalActiveSeconds) ?? 0
+        self.completedBreaks = try container.decodeIfPresent(Int.self, forKey: .completedBreaks) ?? 0
+        self.shortBreaksCompleted = try container.decodeIfPresent(Int.self, forKey: .shortBreaksCompleted) ?? 0
+        self.longBreaksCompleted = try container.decodeIfPresent(Int.self, forKey: .longBreaksCompleted) ?? 0
+        self.standBreaksCompleted = try container.decodeIfPresent(Int.self, forKey: .standBreaksCompleted) ?? 0
+        self.skippedBreaks = try container.decodeIfPresent(Int.self, forKey: .skippedBreaks) ?? 0
+        self.advanceSkipsUsed = try container.decodeIfPresent(Int.self, forKey: .advanceSkipsUsed) ?? 0
+        self.postponesUsed = try container.decodeIfPresent(Int.self, forKey: .postponesUsed) ?? 0
+        self.completedSessionLengths = try container.decodeIfPresent([Int].self, forKey: .completedSessionLengths) ?? []
+        self.currentSessionSeconds = try container.decodeIfPresent(Int.self, forKey: .currentSessionSeconds) ?? 0
+        self.appUsageSeconds = try container.decodeIfPresent([String: Int].self, forKey: .appUsageSeconds) ?? [:]
+        self.appDisplayNames = try container.decodeIfPresent([String: String].self, forKey: .appDisplayNames) ?? [:]
+        self.websiteUsageSeconds = try container.decodeIfPresent([String: Int].self, forKey: .websiteUsageSeconds) ?? [:]
+        self.breakHistory = try container.decodeIfPresent([BreakEventRecord].self, forKey: .breakHistory) ?? []
     }
 
     public static func dateKey(for date: Date, calendar: Calendar = .current) -> String {
@@ -112,22 +145,26 @@ public struct ScreenScoreBreakdown: Equatable {
     public var breakAdherenceScore: Int    // 0...40
     public var longestSessionSeconds: Int
     public var medianSessionSeconds: Int
+    public var hasActivity: Bool
 
     public init(
         totalScore: Int,
         sessionDisciplineScore: Int,
         breakAdherenceScore: Int,
         longestSessionSeconds: Int,
-        medianSessionSeconds: Int
+        medianSessionSeconds: Int,
+        hasActivity: Bool = true
     ) {
         self.totalScore = totalScore
         self.sessionDisciplineScore = sessionDisciplineScore
         self.breakAdherenceScore = breakAdherenceScore
         self.longestSessionSeconds = longestSessionSeconds
         self.medianSessionSeconds = medianSessionSeconds
+        self.hasActivity = hasActivity
     }
 
     public var gradeLabel: String {
+        guard hasActivity else { return "No Data" }
         switch totalScore {
         case 90...100: return "Excellent"
         case 75..<90: return "Healthy"

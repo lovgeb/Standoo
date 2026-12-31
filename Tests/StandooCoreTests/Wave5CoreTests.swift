@@ -14,7 +14,7 @@ final class Wave5CoreTests: XCTestCase {
         settings.workIntervalMinutes = 25
         settings.hasCompletedOnboarding = true
 
-        let saveResult = store.save(settings)
+        let saveResult = store.saveSync(settings)
         if case .failure(let error) = saveResult {
             XCTFail("Expected save to succeed, got error: \(error)")
         }
@@ -41,8 +41,8 @@ final class Wave5CoreTests: XCTestCase {
         XCTAssertEqual(result.settings, AppSettings.default)
         XCTAssertNotNil(result.errorDescription)
         let backupURL = try XCTUnwrap(result.corruptBackupURL)
-        XCTAssertTrue(backupURL.lastPathComponent.hasPrefix("settings.corrupt-"))
-        XCTAssertTrue(backupURL.lastPathComponent.hasSuffix(".json"))
+        XCTAssertTrue(backupURL.lastPathComponent.hasPrefix("settings-"))
+        XCTAssertTrue(backupURL.lastPathComponent.hasSuffix(".corrupt"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
     }
 
@@ -53,7 +53,7 @@ final class Wave5CoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: blockerFile) }
 
         let store = SettingsStore(baseDirectory: blockerFile)
-        let result = store.save(.default)
+        let result = store.saveSync(.default)
         switch result {
         case .success:
             XCTFail("Expected save to fail when baseDirectory is a regular file")
@@ -66,16 +66,24 @@ final class Wave5CoreTests: XCTestCase {
 
     func testShortcutValidatorRejectsMissingPrimaryModifierForRegularKey() {
         let config = HotKeysConfig.default
-        let noMod = ShortcutValidator.validate(keyCode: 11, modifiers: 0, for: .takeBreakNow, in: config)
-        XCTAssertEqual(noMod, .failure(.missingModifier))
+        let noMod = ShortcutValidator.validate(keyCode: 11, modifiers: 0, for: .startNextBreak, in: config)
+        if case .failure(let error) = noMod {
+            XCTAssertEqual(error, .missingModifier)
+        } else {
+            XCTFail("Expected .failure(.missingModifier)")
+        }
 
         let shiftOnly = ShortcutValidator.validate(
             keyCode: 11,
             modifiers: ShortcutValidator.shiftKeyMask,
-            for: .takeBreakNow,
+            for: .startNextBreak,
             in: config
         )
-        XCTAssertEqual(shiftOnly, .failure(.missingModifier))
+        if case .failure(let error) = shiftOnly {
+            XCTAssertEqual(error, .missingModifier)
+        } else {
+            XCTFail("Expected .failure(.missingModifier)")
+        }
     }
 
     func testShortcutValidatorAcceptsPrimaryModifierAndFunctionKeys() {
@@ -83,72 +91,87 @@ final class Wave5CoreTests: XCTestCase {
         let cmdShiftK = ShortcutValidator.validate(
             keyCode: 40,
             modifiers: ShortcutValidator.cmdKeyMask | ShortcutValidator.shiftKeyMask,
-            for: .takeBreakNow,
+            for: .startNextBreak,
             in: config
         )
-        XCTAssertEqual(cmdShiftK, .success(()))
+        if case .failure(let error) = cmdShiftK {
+            XCTFail("Expected success, got \(error)")
+        }
 
         // F6 (keyCode 97) without modifiers is valid
-        let f6 = ShortcutValidator.validate(keyCode: 97, modifiers: 0, for: .takeBreakNow, in: config)
-        XCTAssertEqual(f6, .success(()))
+        let f6 = ShortcutValidator.validate(keyCode: 97, modifiers: 0, for: .startNextBreak, in: config)
+        if case .failure(let error) = f6 {
+            XCTFail("Expected success for F6, got \(error)")
+        }
     }
 
     func testShortcutValidatorDetectsDuplicateAcrossSlotsAndAllowsSelfOrUnassigned() {
         var config = HotKeysConfig.default
-        let existingPause = config[.pauseOrResume]
+        let existingPause = config[.togglePause]
 
-        // Assigning pauseOrResume's chord to takeBreakNow fails with duplicate
+        // Assigning togglePause's chord to startNextBreak fails with duplicate
         let dup = ShortcutValidator.validate(
             keyCode: existingPause.keyCode,
             modifiers: existingPause.modifiers,
-            for: .takeBreakNow,
+            for: .startNextBreak,
             in: config
         )
-        XCTAssertEqual(dup, .failure(.duplicateShortcut(conflictingSlot: .pauseOrResume)))
+        if case .failure(let error) = dup {
+            XCTAssertEqual(error, .duplicateShortcut(conflictingSlot: .togglePause))
+        } else {
+            XCTFail("Expected duplicate shortcut failure")
+        }
 
         // Re-assigning the same chord to its own slot succeeds
         let sameSlot = ShortcutValidator.validate(
             keyCode: existingPause.keyCode,
             modifiers: existingPause.modifiers,
-            for: .pauseOrResume,
+            for: .togglePause,
             in: config
         )
-        XCTAssertEqual(sameSlot, .success(()))
+        if case .failure(let error) = sameSlot {
+            XCTFail("Expected self-assignment to succeed, got \(error)")
+        }
 
-        // Clearing pauseOrResume allows takeBreakNow to claim it
-        config[.pauseOrResume] = .unassigned
-        XCTAssertFalse(config[.pauseOrResume].isAssigned)
+        // Clearing togglePause allows startNextBreak to claim it
+        config[.togglePause] = .unassigned
+        XCTAssertFalse(config[.togglePause].isAssigned)
         let afterClear = ShortcutValidator.validate(
             keyCode: existingPause.keyCode,
             modifiers: existingPause.modifiers,
-            for: .takeBreakNow,
+            for: .startNextBreak,
             in: config
         )
-        XCTAssertEqual(afterClear, .success(()))
+        if case .failure(let error) = afterClear {
+            XCTFail("Expected success after clearing conflicting slot, got \(error)")
+        }
     }
 
     func testHotKeysConfigBackwardCompatibleJSONDecoding() throws {
         let legacyJSON = """
         {
-          "takeBreakNow": { "keyCode": 11, "modifiers": 6912, "displayLabel": "⌃⌥⌘B" },
-          "pauseOrResume": { "keyCode": 35, "modifiers": 6912, "displayLabel": "⌃⌥⌘P" },
-          "postpone5m": { "keyCode": 23, "modifiers": 6912, "displayLabel": "⌃⌥⌘5" },
-          "startStandBreak": { "keyCode": 1, "modifiers": 6912, "displayLabel": "⌃⌥⌘S" },
-          "openQuickLook": { "keyCode": 40, "modifiers": 6912, "displayLabel": "⌃⌥⌘K" }
+          "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": true },
+          "startNextBreak": { "keyCode": 11, "modifiers": 6400, "displayLabel": "⌃⌥⌘B", "isEnabled": true },
+          "startCustomBreak": { "keyCode": 8, "modifiers": 6400, "displayLabel": "⌃⌥⌘C", "isEnabled": true },
+          "togglePause": { "keyCode": 35, "modifiers": 6400, "displayLabel": "⌃⌥⌘P", "isEnabled": true },
+          "restartCycle": { "keyCode": 15, "modifiers": 6400, "displayLabel": "⌃⌥⌘R", "isEnabled": true }
         }
         """
         let decoded = try JSONDecoder().decode(HotKeysConfig.self, from: Data(legacyJSON.utf8))
-        XCTAssertEqual(decoded.takeBreakNow.keyCode, 11)
-        XCTAssertEqual(decoded[.openQuickLook].displayLabel, "⌃⌥⌘K")
-        XCTAssertTrue(decoded.takeBreakNow.isAssigned)
-        XCTAssertEqual(ShortcutValidator.modifierSymbols(for: 6912), "⌃⌥⌘")
+        XCTAssertEqual(decoded.startNextBreak.keyCode, 11)
+        XCTAssertEqual(decoded[.toggleQuickLook].displayLabel, "⌃⌥⌘L")
+        XCTAssertTrue(decoded.startNextBreak.isAssigned)
+        XCTAssertEqual(ShortcutValidator.modifierSymbols(for: 6400), "⌃⌥⌘")
     }
 
     // MARK: - Automation Backoff & Brave Browser Display Name
 
-    func testSupportedBrowserBraveDisplayName() {
-        XCTAssertEqual(SupportedBrowser.brave.displayName, "Brave Browser")
-        XCTAssertEqual(SupportedBrowser.brave.bundleIdentifier, "com.brave.Browser")
+    func testSupportedBrowserBraveDisplayName() throws {
+        let brave = try XCTUnwrap(
+            BrowserTrackingPreference.defaultBrowsers.first { $0.bundleIdentifier == "com.brave.Browser" }
+        )
+        XCTAssertEqual(brave.displayName, "Brave Browser")
+        XCTAssertEqual(brave.bundleIdentifier, "com.brave.Browser")
     }
 
     func testAutomationErrorClassifierDetectsTCC1743() {
@@ -170,7 +193,7 @@ final class Wave5CoreTests: XCTestCase {
 
     func testBrowserPollBackoffStateDenialAndExponentialBackoff() {
         var backoff = BrowserPollBackoffState(baseIntervalSeconds: 5, maxBackoffSeconds: 40)
-        let bundle = SupportedBrowser.chrome.bundleIdentifier
+        let bundle = "com.google.Chrome"
         let t0 = Date(timeIntervalSince1970: 1_000)
 
         XCTAssertTrue(backoff.canPoll(bundleID: bundle, now: t0))
@@ -239,7 +262,7 @@ final class Wave5CoreTests: XCTestCase {
 
         // Smart paused, Away, Stopped, Outside Office Hours
         XCTAssertEqual(
-            MenuBarStateFormatter.title(mode: .timeOnly, state: .smartPaused(reasons: [.microphoneActive]), secondsUntilNextBreak: 720, now: now),
+            MenuBarStateFormatter.title(mode: .timeOnly, state: .smartPaused(reasons: [.meeting]), secondsUntilNextBreak: 720, now: now),
             "Smart"
         )
         XCTAssertEqual(

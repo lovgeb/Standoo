@@ -97,11 +97,14 @@ struct QuickLookPopoverView: View {
                     Circle()
                         .stroke(Color.primary.opacity(0.10), lineWidth: 6)
                     Circle()
-                        .trim(from: 0, to: CGFloat(score.totalScore) / 100.0)
-                        .stroke(DesignTokens.scoreColor(for: score.totalScore), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
+                        .stroke(
+                            score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : Color.secondary.opacity(0.25),
+                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                        )
                         .rotationEffect(.degrees(-90))
                     VStack(spacing: 0) {
-                        Text("\(score.totalScore)")
+                        Text(score.hasActivity ? "\(score.totalScore)" : "--")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                             .monospacedDigit()
                         Text("Score")
@@ -147,13 +150,22 @@ struct QuickLookPopoverView: View {
     }
 
     private func deferredPlannedBanner(_ info: DeferredPlannedBreakInfo) -> some View {
-        HStack(spacing: 8) {
+        let detailText: String
+        if !info.reasons.isEmpty {
+            detailText = "Deferred: \(info.reasons.map { $0.displayName }.sorted().joined(separator: ", "))"
+        } else if let cooldown = info.cooldownRemaining, cooldown > 0 {
+            detailText = "Resuming in \(cooldown)s"
+        } else {
+            detailText = "Deferred"
+        }
+
+        return HStack(spacing: 8) {
             Image(systemName: info.plannedBreak.icon)
                 .foregroundStyle(DesignTokens.accentAmber)
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(info.plannedBreak.name) waiting")
                     .font(.system(size: 11, weight: .semibold))
-                Text("Deferred: \(info.reasons.map { $0.displayName }.sorted().joined(separator: ", "))")
+                Text(detailText)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

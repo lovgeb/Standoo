@@ -57,8 +57,7 @@ else
 fi
 
 if command -v codesign >/dev/null 2>&1; then
-    echo "Ad-hoc signing ${APP_DIR}..."
-    codesign --force --deep --sign - "${APP_DIR}"
+    "${ROOT_DIR}/scripts/sign_app.sh" "${APP_DIR}"
 fi
 
 echo "Built ${APP_DIR}"
