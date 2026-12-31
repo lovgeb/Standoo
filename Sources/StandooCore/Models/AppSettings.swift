@@ -1021,7 +1021,9 @@ extension AppSettings {
         self.showOvertimeNudge = try container.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
         self.overtimeNudgeMinutes = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
         self.autoDismissNotifications = try container.decodeIfPresent(Bool.self, forKey: .autoDismissNotifications) ?? d.autoDismissNotifications
-        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakToastDurationSeconds) ?? d.naturalBreakToastDurationSeconds
+        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(
+            Int.self, forKey: .naturalBreakToastDurationSeconds
+        ) ?? d.naturalBreakToastDurationSeconds
         self.overtimeNudgeDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeDurationSeconds) ?? d.overtimeNudgeDurationSeconds
 
         // Discipline & Enforcement

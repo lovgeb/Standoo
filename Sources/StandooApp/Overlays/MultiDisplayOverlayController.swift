@@ -55,6 +55,13 @@ public final class MultiDisplayOverlayController {
         let logicalSize: CGSize
     }
 
+    private struct BackdropLoadRequest: Sendable {
+        let displayID: CGDirectDisplayID
+        let url: URL
+        let maxPixelSize: Int
+        let logicalSize: CGSize
+    }
+
     private var entriesByDisplayID: [CGDirectDisplayID: OverlayDisplayEntry] = [:]
     private var closingPanels: [AccessibleOverlayPanel] = []
     private var capturedImages: [CGDirectDisplayID: NSImage] = [:]
@@ -504,12 +511,12 @@ public final class MultiDisplayOverlayController {
     // MARK: - Async Backdrop Preloading & Retina Concurrent Capture
 
     private func preloadBackdropsAsync(settings: AppSettings, generation: UInt64) {
-        let screenRequests: [(displayID: CGDirectDisplayID, url: URL, maxPixelSize: Int, logicalSize: CGSize)] = NSScreen.screens.compactMap { screen in
+        let screenRequests: [BackdropLoadRequest] = NSScreen.screens.compactMap { screen in
             let id = screenID(for: screen)
             guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
             let scale = max(1.0, screen.backingScaleFactor)
             let maxPx = Int(max(screen.frame.width, screen.frame.height) * scale)
-            return (id, url, maxPx, screen.frame.size)
+            return BackdropLoadRequest(displayID: id, url: url, maxPixelSize: maxPx, logicalSize: screen.frame.size)
         }
 
         let customImageURL: URL?
@@ -526,7 +533,7 @@ public final class MultiDisplayOverlayController {
         }
 
         backdropLoadTask = Task.detached(priority: .userInitiated) { [weak self] in
-            var loadedWallpapers: [(CGDirectDisplayID, CGImage, CGSize)] = []
+            var loadedWallpapers: [CapturedDisplayResult] = []
             for req in screenRequests {
                 if Task.isCancelled { return }
                 if let cgImage = await BackdropImageCache.shared.loadDownscaledImage(
@@ -534,7 +541,9 @@ public final class MultiDisplayOverlayController {
                     displayID: req.displayID,
                     maxPixelSize: req.maxPixelSize
                 ) {
-                    loadedWallpapers.append((req.displayID, cgImage, req.logicalSize))
+                    loadedWallpapers.append(
+                        CapturedDisplayResult(displayID: req.displayID, cgImage: cgImage, logicalSize: req.logicalSize)
+                    )
                 }
             }
 
@@ -550,10 +559,10 @@ public final class MultiDisplayOverlayController {
             if Task.isCancelled { return }
             await MainActor.run { [weak self] in
                 guard let self = self, self.presentationGeneration == generation else { return }
-                for (displayID, cgImage, logicalSize) in loadedWallpapers {
-                    let nsImage = NSImage(cgImage: cgImage, size: logicalSize)
-                    self.cachedWallpapers[displayID] = nsImage
-                    self.entriesByDisplayID[displayID]?.model.wallpaperImage = nsImage
+                for item in loadedWallpapers {
+                    let nsImage = NSImage(cgImage: item.cgImage, size: item.logicalSize)
+                    self.cachedWallpapers[item.displayID] = nsImage
+                    self.entriesByDisplayID[item.displayID]?.model.wallpaperImage = nsImage
                 }
                 if let customCG = loadedCustom {
                     let customSize = NSSize(width: customCG.width, height: customCG.height)

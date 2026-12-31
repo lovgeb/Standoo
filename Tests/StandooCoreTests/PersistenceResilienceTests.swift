@@ -37,7 +37,7 @@ final class PersistenceResilienceTests: XCTestCase {
 
     func testCorruptSettingsJSONCreatesBackupAndReturnsDefault() throws {
         let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0.05)
-        try "{ not valid json".data(using: .utf8)!.write(to: store.fileURL)
+        try Data("{ not valid json".utf8).write(to: store.fileURL)
 
         let loaded = store.load()
         XCTAssertEqual(loaded, AppSettings.default)
@@ -52,7 +52,7 @@ final class PersistenceResilienceTests: XCTestCase {
 
         // Partial payload missing schemaVersion and dateKey
         let partialURL = store.statsDirectory.appendingPathComponent("2026-12-29.json")
-        try #"{"totalActiveSeconds":1500,"completedBreaks":4}"#.data(using: .utf8)!.write(to: partialURL)
+        try Data(#"{"totalActiveSeconds":1500,"completedBreaks":4}"#.utf8).write(to: partialURL)
 
         let partial = store.loadDay(dateKey: "2026-12-29")
         XCTAssertEqual(partial.dateKey, "2026-12-29")
@@ -63,7 +63,7 @@ final class PersistenceResilienceTests: XCTestCase {
 
         // Corrupt daily stats file
         let corruptURL = store.statsDirectory.appendingPathComponent("2026-12-30.json")
-        try "corrupt-payload".data(using: .utf8)!.write(to: corruptURL)
+        try Data("corrupt-payload".utf8).write(to: corruptURL)
 
         let fallback = store.loadDay(dateKey: "2026-12-30")
         XCTAssertEqual(fallback.dateKey, "2026-12-30")

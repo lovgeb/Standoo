@@ -396,10 +396,8 @@ public final class WindowAndMediaMonitor {
                     return "com.kagi.kagimacOS"
                 }
             }
-            for running in runningBundleIDs {
-                if pBid.hasPrefix(running + ".") {
-                    return running
-                }
+            for running in runningBundleIDs where pBid.hasPrefix(running + ".") {
+                return running
             }
         }
         return nil
