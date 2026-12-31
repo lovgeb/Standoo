@@ -65,20 +65,21 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-public final class SettingsWindowController {
+public final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private unowned let coordinator: AppCoordinator
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
+        super.init()
     }
 
     public func showSettings(tab: SettingsTab = .screenBreaks) {
         coordinator.selectedSettingsTab = tab
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
@@ -96,18 +97,18 @@ public final class SettingsWindowController {
         window.contentView = NSHostingView(rootView: SettingsRootView(coordinator: coordinator))
         settingsWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     public func showOnboarding() {
         if let existing = onboardingWindow {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -115,6 +116,7 @@ public final class SettingsWindowController {
         window.title = "Welcome to Standoo"
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         window.contentView = NSHostingView(rootView: OnboardingView(coordinator: coordinator) { [weak self] in
             self?.onboardingWindow?.close()
@@ -122,6 +124,14 @@ public final class SettingsWindowController {
         })
         onboardingWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === onboardingWindow else {
+            return
+        }
+        onboardingWindow = nil
+        coordinator.completeOnboarding()
     }
 }

@@ -5,6 +5,7 @@ struct QuickLookPopoverView: View {
     @ObservedObject var coordinator: AppCoordinator
     @State private var showingCustomBreakPicker = false
     @State private var customMinutes: Int = 5
+    @State private var customBreakMessage: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -35,9 +36,10 @@ struct QuickLookPopoverView: View {
                     .frame(width: 8, height: 8)
                 Text("Standoo")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
-                Text("· \(coordinator.engineState.statusLabel)")
+                Text("· \(headerStatusText)")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
                     .lineLimit(1)
             }
             Spacer()
@@ -221,18 +223,30 @@ struct QuickLookPopoverView: View {
                         .disabled(!coordinator.canPostponeToday)
                 }
 
-                Menu("Pause") {
-                    Button("For 15 minutes") { coordinator.pauseManual(for: 900) }
-                    Button("For 30 minutes") { coordinator.pauseManual(for: 1800) }
-                    Button("For 1 hour") { coordinator.pauseManual(for: 3600) }
-                    Button("For 2 hours") { coordinator.pauseManual(for: 7200) }
-                    Divider()
-                    Button("Until I resume") { coordinator.pauseManual(for: nil) }
+                if isPausedOrStopped {
+                    Button {
+                        coordinator.resumeManual()
+                    } label: {
+                        Label("Resume", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.accentMint)
+                    .controlSize(.small)
+                } else {
+                    Menu("Pause") {
+                        Button("For 15 minutes") { coordinator.pauseManual(for: 900) }
+                        Button("For 30 minutes") { coordinator.pauseManual(for: 1800) }
+                        Button("For 1 hour") { coordinator.pauseManual(for: 3600) }
+                        Button("For 2 hours") { coordinator.pauseManual(for: 7200) }
+                        Divider()
+                        Button("Until I resume") { coordinator.pauseManual(for: nil) }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
                 }
-                .menuStyle(.borderlessButton)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
 
                 Button {
                     showingCustomBreakPicker.toggle()
@@ -245,23 +259,33 @@ struct QuickLookPopoverView: View {
             }
 
             if showingCustomBreakPicker {
-                HStack(spacing: 8) {
-                    Text("Custom:")
-                        .font(.system(size: 11, weight: .medium))
-                    Stepper("\(customMinutes) min", value: $customMinutes, in: 1...60)
-                        .font(.system(size: 11))
-                    Spacer()
-                    Button("Start") {
-                        coordinator.startCustomBreak(seconds: customMinutes * 60, message: nil)
-                        showingCustomBreakPicker = false
-                        coordinator.closeQuickLook()
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("Custom:")
+                            .font(.system(size: 11, weight: .medium))
+                        Stepper("\(customMinutes) min", value: $customMinutes, in: 1...60)
+                            .font(.system(size: 11))
+                        Spacer()
+                        Button("Start") {
+                            let trimmed = customBreakMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                            coordinator.startCustomBreak(
+                                seconds: customMinutes * 60,
+                                message: trimmed.isEmpty ? nil : trimmed
+                            )
+                            customBreakMessage = ""
+                            showingCustomBreakPicker = false
+                            coordinator.closeQuickLook()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(DesignTokens.accentTeal)
+                        .controlSize(.mini)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DesignTokens.accentTeal)
-                    .controlSize(.mini)
+                    TextField("Optional break message…", text: $customBreakMessage)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11))
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
             }
         }
@@ -301,7 +325,28 @@ struct QuickLookPopoverView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button {
+                coordinator.quitApp()
+            } label: {
+                Label("Quit", systemImage: "power")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
         }
+    }
+
+    private var headerStatusText: String {
+        if case .manualPaused(let until) = coordinator.engineState,
+           until != nil,
+           let remaining = coordinator.manualPauseRemainingSeconds,
+           remaining > 0 {
+            return "Paused · \(TimeFormatting.formatCountdown(remaining))"
+        }
+        return coordinator.engineState.statusLabel
     }
 
     private var sessionProgress: Double {

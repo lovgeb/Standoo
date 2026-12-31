@@ -2,17 +2,22 @@ import AppKit
 import StandooCore
 import SwiftUI
 
+@MainActor
+final class WellnessOverlayState: ObservableObject {
+    @Published var activeReminders: [DueWellnessReminder] = []
+    @Published var foldedCheckOffReminders: [DueWellnessReminder] = []
+    var activeConfig: WellnessConfig = .default
+}
+
 /// LookAway 2.5-inspired glass orb & capsule wellness nudges with optional edge screen ripple,
 /// persistent tick-off orb folding, and combined reminder presentation.
 @MainActor
 public final class WellnessOverlayController {
+    private let state = WellnessOverlayState()
     private var panel: NSPanel?
     private var ripplePanel: NSPanel?
     private var orbPanel: NSPanel?
     private var dismissWorkItem: DispatchWorkItem?
-    private var activeReminders: [DueWellnessReminder] = []
-    private var foldedCheckOffReminders: [DueWellnessReminder] = []
-    private var lastConfig: WellnessConfig = .default
 
     public var onCheckOff: ((String) -> Void)?
 
@@ -20,84 +25,92 @@ public final class WellnessOverlayController {
 
     public func show(reminders: [DueWellnessReminder], config: WellnessConfig) {
         guard !reminders.isEmpty else { return }
-        lastConfig = config
+        state.activeConfig = config
 
         // If an earlier persistent reminder was still waiting, fold it into the top orb.
-        let existingPersistent = activeReminders.filter { $0.staysUntilCheckedOff }
-        for item in existingPersistent where !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
-            foldedCheckOffReminders.append(item)
+        let existingPersistent = state.activeReminders.filter { $0.staysUntilCheckedOff }
+        for item in existingPersistent where !state.foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
+            state.foldedCheckOffReminders.append(item)
         }
-        if !foldedCheckOffReminders.isEmpty {
+        if !state.foldedCheckOffReminders.isEmpty {
             showFoldedOrb()
         }
 
-        activeReminders = reminders
+        state.activeReminders = reminders
         dismissWorkItem?.cancel()
+        dismissWorkItem = nil
 
         if config.rippleScreenOnReminder {
             playScreenRipple()
         }
 
-        renderActivePanel()
-
-        let hasPersistent = reminders.contains { $0.staysUntilCheckedOff }
-        if !hasPersistent {
-            let work = DispatchWorkItem { [weak self] in
-                self?.dismissCurrent(foldPersistent: false)
-            }
-            dismissWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(max(3, config.displayDurationSeconds)), execute: work)
-        }
+        presentActivePanel(animateFadeIn: true)
+        scheduleAutoDismissIfNeeded()
     }
 
     public func hideAll() {
         dismissWorkItem?.cancel()
+        dismissWorkItem = nil
         panel?.orderOut(nil)
         ripplePanel?.orderOut(nil)
-        activeReminders.removeAll()
+        orbPanel?.orderOut(nil)
+        state.activeReminders.removeAll()
+        state.foldedCheckOffReminders.removeAll()
     }
 
-    private func renderActivePanel() {
-        guard !activeReminders.isEmpty else {
+    private func presentActivePanel(animateFadeIn: Bool) {
+        guard let primary = state.activeReminders.first else {
             panel?.orderOut(nil)
             return
         }
-        let primary = activeReminders[0]
-        let dims = panelSize(for: primary.size, count: activeReminders.count)
+        let dims = panelSize(for: primary.size, count: state.activeReminders.count)
         let targetPanel = ensurePanel(size: dims)
-        let view = WellnessBannerView(
-            reminders: activeReminders,
-            onCheckOff: { [weak self] sourceId in
-                self?.checkOff(sourceId: sourceId)
-            },
-            onDismiss: { [weak self] in
-                self?.dismissCurrent(foldPersistent: true)
-            }
-        )
-        targetPanel.contentView = NSHostingView(rootView: view)
         if let screen = NSScreen.main {
             let frame = computeFrame(size: dims, position: primary.position, in: screen.visibleFrame)
-            targetPanel.setFrame(frame, display: true)
+            targetPanel.setFrame(frame, display: true, animate: !animateFadeIn)
         }
-        targetPanel.alphaValue = 0
-        targetPanel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.28
-            targetPanel.animator().alphaValue = 1
+        if animateFadeIn || !targetPanel.isVisible {
+            targetPanel.alphaValue = 0
+            targetPanel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.28
+                targetPanel.animator().alphaValue = 1
+            }
+        } else {
+            targetPanel.orderFrontRegardless()
+        }
+    }
+
+    private func scheduleAutoDismissIfNeeded() {
+        dismissWorkItem?.cancel()
+        dismissWorkItem = nil
+        guard !state.activeReminders.isEmpty else { return }
+        let hasPersistent = state.activeReminders.contains { $0.staysUntilCheckedOff }
+        if !hasPersistent {
+            let duration = max(3, state.activeConfig.displayDurationSeconds)
+            let work = DispatchWorkItem { [weak self] in
+                self?.dismissCurrent(foldPersistent: false)
+            }
+            dismissWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(duration), execute: work)
         }
     }
 
     private func checkOff(sourceId: String) {
         onCheckOff?(sourceId)
-        activeReminders.removeAll { $0.sourceId == sourceId }
-        foldedCheckOffReminders.removeAll { $0.sourceId == sourceId }
-        if activeReminders.isEmpty {
+        state.activeReminders.removeAll { $0.sourceId == sourceId }
+        state.foldedCheckOffReminders.removeAll { $0.sourceId == sourceId }
+
+        if state.activeReminders.isEmpty {
             dismissWorkItem?.cancel()
+            dismissWorkItem = nil
             panel?.orderOut(nil)
         } else {
-            renderActivePanel()
+            presentActivePanel(animateFadeIn: false)
+            scheduleAutoDismissIfNeeded()
         }
-        if foldedCheckOffReminders.isEmpty {
+
+        if state.foldedCheckOffReminders.isEmpty {
             orbPanel?.orderOut(nil)
         } else {
             showFoldedOrb()
@@ -105,52 +118,43 @@ public final class WellnessOverlayController {
     }
 
     private func dismissCurrent(foldPersistent: Bool) {
+        dismissWorkItem?.cancel()
+        dismissWorkItem = nil
         if foldPersistent {
-            for item in activeReminders where item.staysUntilCheckedOff {
-                if !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
-                    foldedCheckOffReminders.append(item)
+            for item in state.activeReminders where item.staysUntilCheckedOff {
+                if !state.foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
+                    state.foldedCheckOffReminders.append(item)
                 }
             }
-            if !foldedCheckOffReminders.isEmpty {
+            if !state.foldedCheckOffReminders.isEmpty {
                 showFoldedOrb()
             }
         }
         panel?.orderOut(nil)
-        activeReminders.removeAll()
+        state.activeReminders.removeAll()
     }
 
     private func showFoldedOrb() {
-        guard let first = foldedCheckOffReminders.first else {
+        guard !state.foldedCheckOffReminders.isEmpty else {
             orbPanel?.orderOut(nil)
             return
         }
         let p = ensureOrbPanel()
-        let view = Button { [weak self] in
-            guard let self = self else { return }
-            let pending = self.foldedCheckOffReminders
-            self.foldedCheckOffReminders.removeAll()
-            self.orbPanel?.orderOut(nil)
-            self.show(reminders: pending, config: self.lastConfig)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: first.symbolName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DesignTokens.accentMint)
-                Text("\(foldedCheckOffReminders.count)")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(.ultraThickMaterial))
-            .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.55), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-
-        p.contentView = NSHostingView(rootView: view)
         if let screen = NSScreen.main {
             p.setFrame(NSRect(x: screen.visibleFrame.midX - 28, y: screen.visibleFrame.maxY - 38, width: 56, height: 28), display: true)
         }
         p.orderFrontRegardless()
+    }
+
+    private func reopenFoldedReminders() {
+        let pending = state.foldedCheckOffReminders
+        guard !pending.isEmpty else {
+            orbPanel?.orderOut(nil)
+            return
+        }
+        state.foldedCheckOffReminders.removeAll()
+        orbPanel?.orderOut(nil)
+        show(reminders: pending, config: state.activeConfig)
     }
 
     private func playScreenRipple() {
@@ -234,6 +238,16 @@ public final class WellnessOverlayController {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
+        let bannerView = WellnessBannerView(
+            state: state,
+            onCheckOff: { [weak self] sourceId in
+                self?.checkOff(sourceId: sourceId)
+            },
+            onDismiss: { [weak self] in
+                self?.dismissCurrent(foldPersistent: true)
+            }
+        )
+        p.contentView = NSHostingView(rootView: bannerView)
         panel = p
         return p
     }
@@ -251,19 +265,23 @@ public final class WellnessOverlayController {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
+        let orbView = FoldedOrbView(state: state) { [weak self] in
+            self?.reopenFoldedReminders()
+        }
+        p.contentView = NSHostingView(rootView: orbView)
         orbPanel = p
         return p
     }
 }
 
 private struct WellnessBannerView: View {
-    let reminders: [DueWellnessReminder]
+    @ObservedObject var state: WellnessOverlayState
     let onCheckOff: (String) -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(reminders) { item in
+            ForEach(state.activeReminders) { item in
                 HStack(spacing: 12) {
                     ZStack {
                         Circle()
@@ -312,6 +330,28 @@ private struct WellnessBannerView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+private struct FoldedOrbView: View {
+    @ObservedObject var state: WellnessOverlayState
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 6) {
+                Image(systemName: state.foldedCheckOffReminders.first?.symbolName ?? "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DesignTokens.accentMint)
+                Text("\(state.foldedCheckOffReminders.count)")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(.ultraThickMaterial))
+            .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.55), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -29,8 +29,9 @@ public final class StatusBarController: NSObject {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 332, height: 420)
-        popover.contentViewController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+        let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+        hostingController.sizingOptions = .intrinsicContentSize
+        popover.contentViewController = hostingController
     }
 
     public func togglePopover() {
@@ -39,7 +40,7 @@ public final class StatusBarController: NSObject {
             popover.performClose(nil)
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -76,33 +77,18 @@ public final class StatusBarController: NSObject {
         if mode == .timeOnly {
             button.image = nil
             lastSymbolName = nil
-            button.title = TimeFormatting.formatCompactMenuBar(seconds)
-        } else {
-            if lastSymbolName != symbolName {
-                let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
-                img?.isTemplate = true
-                button.image = img
-                lastSymbolName = symbolName
-            }
-            if mode == .iconAndTime {
-                switch state {
-                case .running, .preBreakWarning, .holdingForInput, .onBreak:
-                    button.title = " " + TimeFormatting.formatCompactMenuBar(seconds)
-                case .manualPaused:
-                    button.title = " Paused"
-                case .stopped:
-                    button.title = ""
-                case .smartPaused:
-                    button.title = " Smart"
-                case .idleAway:
-                    button.title = " Away"
-                case .outsideOfficeHours:
-                    button.title = ""
-                }
-            } else {
-                button.title = ""
-            }
+        } else if lastSymbolName != symbolName {
+            let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
+            img?.isTemplate = true
+            button.image = img
+            lastSymbolName = symbolName
         }
+
+        button.title = MenuBarStateFormatter.title(
+            mode: mode,
+            state: state,
+            secondsUntilNextBreak: seconds
+        )
         button.appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
     }
 
@@ -191,5 +177,5 @@ public final class StatusBarController: NSObject {
     @objc private func menuRestart() { coordinator.restartCycle() }
     @objc private func menuOpenStats() { coordinator.openSettings(tab: .stats) }
     @objc private func menuOpenSettings() { coordinator.openSettings(tab: .screenBreaks) }
-    @objc private func menuQuit() { NSApp.terminate(nil) }
+    @objc private func menuQuit() { coordinator.quitApp() }
 }

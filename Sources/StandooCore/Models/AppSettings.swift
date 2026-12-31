@@ -293,6 +293,30 @@ public enum MenuBarDisplayMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+public enum HotKeySlot: String, Codable, CaseIterable, Identifiable {
+    case toggleQuickLook
+    case startNextBreak
+    case startCustomBreak
+    case togglePause
+    case restartCycle
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .toggleQuickLook: return "Toggle Quick Look Popover"
+        case .startNextBreak: return "Start Next Break"
+        case .startCustomBreak: return "Start Custom Break (2m)"
+        case .togglePause: return "Pause / Resume Standoo"
+        case .restartCycle: return "Restart Session Cycle"
+        }
+    }
+
+    public var defaultBinding: HotKeyBinding {
+        HotKeysConfig.default[self]
+    }
+}
+
 public struct HotKeyBinding: Codable, Equatable {
     public var keyCode: UInt32
     public var modifiers: UInt32
@@ -305,6 +329,12 @@ public struct HotKeyBinding: Codable, Equatable {
         self.displayLabel = displayLabel
         self.isEnabled = isEnabled
     }
+
+    public var isAssigned: Bool {
+        !displayLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public static let unassigned = HotKeyBinding(keyCode: 0, modifiers: 0, displayLabel: "", isEnabled: false)
 }
 
 public struct HotKeysConfig: Codable, Equatable {
@@ -314,6 +344,27 @@ public struct HotKeysConfig: Codable, Equatable {
     public var startCustomBreak: HotKeyBinding
     public var togglePause: HotKeyBinding
     public var restartCycle: HotKeyBinding
+
+    public subscript(slot: HotKeySlot) -> HotKeyBinding {
+        get {
+            switch slot {
+            case .toggleQuickLook: return toggleQuickLook
+            case .startNextBreak: return startNextBreak
+            case .startCustomBreak: return startCustomBreak
+            case .togglePause: return togglePause
+            case .restartCycle: return restartCycle
+            }
+        }
+        set {
+            switch slot {
+            case .toggleQuickLook: toggleQuickLook = newValue
+            case .startNextBreak: startNextBreak = newValue
+            case .startCustomBreak: startCustomBreak = newValue
+            case .togglePause: togglePause = newValue
+            case .restartCycle: restartCycle = newValue
+            }
+        }
+    }
 
     public static let `default` = HotKeysConfig(
         toggleQuickLook: HotKeyBinding(keyCode: 37, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘L"),
@@ -487,7 +538,7 @@ public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
         BrowserTrackingPreference(bundleIdentifier: "com.kagi.kagimacOS", displayName: "Orion", isEnabled: false, family: .safari),
         BrowserTrackingPreference(bundleIdentifier: "com.google.Chrome", displayName: "Google Chrome", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "company.thebrowser.Browser", displayName: "Arc", isEnabled: false, family: .chromium),
-        BrowserTrackingPreference(bundleIdentifier: "com.brave.Browser", displayName: "Brave", isEnabled: false, family: .chromium),
+        BrowserTrackingPreference(bundleIdentifier: "com.brave.Browser", displayName: "Brave Browser", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.microsoft.edgemac", displayName: "Microsoft Edge", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.vivaldi.Vivaldi", displayName: "Vivaldi", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.operasoftware.Opera", displayName: "Opera", isEnabled: false, family: .chromium)

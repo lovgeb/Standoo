@@ -5,7 +5,13 @@ import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @State private var audioDevices: [AudioInputDeviceInfo] = []
+
+    init(coordinator: AppCoordinator) {
+        self.coordinator = coordinator
+        self.permissions = coordinator.permissions
+    }
 
     var body: some View {
         Form {
@@ -32,32 +38,55 @@ struct SmartPauseSettingsView: View {
 
                 Toggle("Screen recording & sharing", isOn: $coordinator.settings.pauseDuringScreenRecording)
                 Toggle("Fullscreen games", isOn: $coordinator.settings.pauseDuringFullscreenGames)
-                HStack {
-                    Toggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
-                    if coordinator.settings.pauseDuringCalendarEvents && !CalendarMonitor.shared.hasAccess {
-                        Button("Grant Calendar Access") {
-                            CalendarMonitor.shared.requestAccess { _ in }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Toggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
+                        if coordinator.settings.pauseDuringCalendarEvents {
+                            switch permissions.calendarState {
+                            case .granted:
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(DesignTokens.accentMint)
+                                    .help("Calendar access granted")
+                            case .notDetermined:
+                                Button("Grant Calendar Access") {
+                                    permissions.requestCalendarAccess()
+                                }
+                                .controlSize(.small)
+                            case .denied, .restricted:
+                                Button("Open Calendar Settings") {
+                                    permissions.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                                }
+                                .controlSize(.small)
+                            }
                         }
-                        .controlSize(.small)
+                    }
+                    if coordinator.settings.pauseDuringCalendarEvents && (permissions.calendarState == .denied || permissions.calendarState == .restricted) {
+                        Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
+                            .font(.caption)
+                            .foregroundStyle(DesignTokens.accentAmber)
                     }
                 }
             }
 
             Section("Microphones Excluded from Meeting Detection") {
+                Text("Enabled microphones are excluded and will not trigger meeting detection.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 if audioDevices.isEmpty {
                     Text("No audio input devices detected.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(audioDevices) { dev in
-                        let ignored = coordinator.settings.ignoredMicUIDs.contains(dev.uid)
                         Toggle(dev.name, isOn: Binding(
-                            get: { !ignored },
-                            set: { enabled in
-                                if enabled {
+                            get: { coordinator.settings.ignoredMicUIDs.contains(dev.uid) },
+                            set: { excluded in
+                                if excluded {
+                                    if !coordinator.settings.ignoredMicUIDs.contains(dev.uid) {
+                                        coordinator.settings.ignoredMicUIDs.append(dev.uid)
+                                    }
+                                } else {
                                     coordinator.settings.ignoredMicUIDs.removeAll { $0 == dev.uid }
-                                } else if !coordinator.settings.ignoredMicUIDs.contains(dev.uid) {
-                                    coordinator.settings.ignoredMicUIDs.append(dev.uid)
                                 }
                             }
                         ))
@@ -67,6 +96,7 @@ struct SmartPauseSettingsView: View {
 
             Section("Deep Focus Apps") {
                 ForEach($coordinator.settings.deepFocusRules) { $rule in
+                    let ruleID = rule.id
                     HStack {
                         VStack(alignment: .leading) {
                             Text(rule.appName).font(.body.weight(.medium))
@@ -80,6 +110,18 @@ struct SmartPauseSettingsView: View {
                         }
                         .labelsHidden()
                         .frame(maxWidth: 210)
+                        Button(role: .destructive) {
+                            coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove Deep Focus App")
+                    }
+                    .contextMenu {
+                        Button("Delete", role: .destructive) {
+                            coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -116,6 +158,7 @@ struct SmartPauseSettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             audioDevices = MeetingMonitor.shared.listAudioInputDevices()
+            permissions.refreshSyncStatuses()
         }
     }
 

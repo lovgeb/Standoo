@@ -147,6 +147,7 @@ def check_forbidden_and_hygiene(path: Path) -> None:
     forbidden = [
         ("CGDisplayCreateImage", "Unavailable in macOS 15 SDK; use ScreenCaptureKit SCScreenshotManager."),
         ("kAudioObjectPropertyElementMaster", "Deprecated; use kAudioObjectPropertyElementMain."),
+        ("activate(ignoringOtherApps:", "Deprecated in macOS 14; use NSApp.activate()."),
         ("TODO:", "Unfinished TODO placeholder found."),
         ('fatalError("unimplemented")', "Unimplemented fatalError stub found."),
     ]

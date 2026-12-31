@@ -11,8 +11,26 @@ public final class ActiveUsageTracker {
     private var cachedDomain: String?
     private var lastSampledBundleID: String?
     private var isQueryInFlight: Bool = false
+    private var backoffState = BrowserPollBackoffState()
+
+    /// Invoked on the main thread when macOS returns TCC -1743 for a browser bundle identifier.
+    public var onAutomationDenied: ((String) -> Void)?
+    /// Invoked on the main thread when an AppleScript browser query succeeds.
+    public var onAutomationSucceeded: ((String) -> Void)?
 
     private init() {}
+
+    public func resetBackoff(for bundleID: String) {
+        backoffState.reset(bundleID: bundleID)
+        if lastSampledBundleID == bundleID {
+            lastSampleDate = .distantPast
+        }
+    }
+
+    public func resetAllBackoffs() {
+        backoffState.resetAll()
+        lastSampleDate = .distantPast
+    }
 
     public func currentDomain(
         frontmostBundleID: String?,
@@ -32,16 +50,33 @@ public final class ActiveUsageTracker {
             lastSampleDate = .distantPast
         }
 
+        guard backoffState.canPoll(bundleID: bid, now: now) else {
+            return cachedDomain
+        }
+
         if now.timeIntervalSince(lastSampleDate) >= 5.0 && !isQueryInFlight {
             lastSampleDate = now
             isQueryInFlight = true
             let family = pref.family
-            let appName = pref.displayName
+            let bundleID = pref.bundleIdentifier
             queue.async { [weak self] in
-                let domain = Self.fetchHostname(appName: appName, family: family)
+                let outcome = Self.fetchHostname(bundleIdentifier: bundleID, family: family)
                 DispatchQueue.main.async {
-                    self?.cachedDomain = domain
-                    self?.isQueryInFlight = false
+                    guard let self = self else { return }
+                    self.isQueryInFlight = false
+                    switch outcome {
+                    case .success(let domain):
+                        self.cachedDomain = domain
+                        self.backoffState.recordSuccess(bundleID: bundleID)
+                        self.onAutomationSucceeded?(bundleID)
+                    case .tccDenied:
+                        self.cachedDomain = nil
+                        self.backoffState.recordTCCDenied(bundleID: bundleID)
+                        self.onAutomationDenied?(bundleID)
+                    case .transientFailure:
+                        self.cachedDomain = nil
+                        self.backoffState.recordTransientFailure(bundleID: bundleID, now: Date())
+                    }
                 }
             }
         }
@@ -49,13 +84,22 @@ public final class ActiveUsageTracker {
         return cachedDomain
     }
 
-    private static func fetchHostname(appName: String, family: BrowserTrackingPreference.BrowserFamily) -> String? {
+    private enum FetchOutcome {
+        case success(String?)
+        case tccDenied
+        case transientFailure
+    }
+
+    private static func fetchHostname(bundleIdentifier: String, family: BrowserTrackingPreference.BrowserFamily) -> FetchOutcome {
+        let escapedBundleID = bundleIdentifier
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
         let scriptSource: String
         switch family {
         case .safari:
             scriptSource = """
-            if application "\(appName)" is running then
-                tell application "\(appName)"
+            if application id "\(escapedBundleID)" is running then
+                tell application id "\(escapedBundleID)"
                     if (count of documents) > 0 then
                         return URL of front document
                     end if
@@ -65,8 +109,8 @@ public final class ActiveUsageTracker {
             """
         case .chromium:
             scriptSource = """
-            if application "\(appName)" is running then
-                tell application "\(appName)"
+            if application id "\(escapedBundleID)" is running then
+                tell application id "\(escapedBundleID)"
                     if (count of windows) > 0 then
                         return URL of active tab of front window
                     end if
@@ -75,28 +119,34 @@ public final class ActiveUsageTracker {
             return ""
             """
         case .firefox:
-            return nil
+            return .success(nil)
         }
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         proc.arguments = ["-e", scriptSource]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = Pipe()
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        proc.standardOutput = stdoutPipe
+        proc.standardError = stderrPipe
 
         do {
             try proc.run()
             proc.waitUntilExit()
-            guard proc.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !raw.isEmpty, let url = URL(string: raw), let host = url.host?.lowercased() else {
-                return nil
+            let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            guard proc.terminationStatus == 0 else {
+                let stderrText = String(data: stderrData, encoding: .utf8) ?? ""
+                let kind = AutomationErrorClassifier.classify(stderr: stderrText, exitCode: proc.terminationStatus)
+                return kind == .tccDenied ? .tccDenied : .transientFailure
             }
-            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            let raw = String(data: stdoutData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !raw.isEmpty, let url = URL(string: raw), let host = url.host?.lowercased() else {
+                return .success(nil)
+            }
+            return .success(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
         } catch {
-            return nil
+            return .transientFailure
         }
     }
 }

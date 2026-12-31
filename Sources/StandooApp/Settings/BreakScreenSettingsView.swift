@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @State private var eyeMessagesText: String = ""
+    @State private var standMessagesText: String = ""
+    @State private var hasLoadedBuffers = false
 
     var body: some View {
         Form {
@@ -73,24 +76,53 @@ struct BreakScreenSettingsView: View {
             }
 
             Section("Eye Break Messages (one per line)") {
-                TextEditor(text: Binding(
-                    get: { coordinator.settings.customBreakMessages.joined(separator: "\n") },
-                    set: { coordinator.settings.customBreakMessages = $0.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
-                ))
-                .frame(height: 82)
-                .font(.caption)
+                TextEditor(text: $eyeMessagesText)
+                    .frame(height: 82)
+                    .font(.caption)
+                    .onChange(of: eyeMessagesText) { _, newText in
+                        guard hasLoadedBuffers else { return }
+                        let parsed = Self.parseMessages(newText)
+                        if coordinator.settings.customBreakMessages != parsed {
+                            coordinator.settings.customBreakMessages = parsed
+                        }
+                    }
             }
 
             Section("Stand-Up Break Messages (one per line)") {
-                TextEditor(text: Binding(
-                    get: { coordinator.settings.standBreakMessages.joined(separator: "\n") },
-                    set: { coordinator.settings.standBreakMessages = $0.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
-                ))
-                .frame(height: 82)
-                .font(.caption)
+                TextEditor(text: $standMessagesText)
+                    .frame(height: 82)
+                    .font(.caption)
+                    .onChange(of: standMessagesText) { _, newText in
+                        guard hasLoadedBuffers else { return }
+                        let parsed = Self.parseMessages(newText)
+                        if coordinator.settings.standBreakMessages != parsed {
+                            coordinator.settings.standBreakMessages = parsed
+                        }
+                    }
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            eyeMessagesText = coordinator.settings.customBreakMessages.joined(separator: "\n")
+            standMessagesText = coordinator.settings.standBreakMessages.joined(separator: "\n")
+            hasLoadedBuffers = true
+        }
+        .onChange(of: coordinator.settings.customBreakMessages) { _, newValue in
+            if Self.parseMessages(eyeMessagesText) != newValue {
+                eyeMessagesText = newValue.joined(separator: "\n")
+            }
+        }
+        .onChange(of: coordinator.settings.standBreakMessages) { _, newValue in
+            if Self.parseMessages(standMessagesText) != newValue {
+                standMessagesText = newValue.joined(separator: "\n")
+            }
+        }
+    }
+
+    private static func parseMessages(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     private var backgroundSelectionKey: String {
