@@ -51,11 +51,13 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         } else {
             popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
             if popover.contentViewController == nil {
-                popover.contentViewController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+                let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+                hostingController.sizingOptions = .intrinsicContentSize
+                popover.contentViewController = hostingController
             }
             updatePopoverSize()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -205,5 +207,5 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
     @objc private func menuRestart() { coordinator.restartCycle() }
     @objc private func menuOpenStats() { coordinator.openSettings(tab: .stats) }
     @objc private func menuOpenSettings() { coordinator.openSettings(tab: .screenBreaks) }
-    @objc private func menuQuit() { NSApp.terminate(nil) }
+    @objc private func menuQuit() { coordinator.quitApp() }
 }

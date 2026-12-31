@@ -1,9 +1,21 @@
 import StandooCore
 import SwiftUI
 
+private enum CustomReminderSheetMode: Identifiable {
+    case create
+    case edit(CustomWellnessReminder)
+
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .edit(let item): return item.id.uuidString
+        }
+    }
+}
+
 struct WellnessSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @State private var showingNewCustomSheet = false
+    @State private var sheetMode: CustomReminderSheetMode?
 
     var body: some View {
         Form {
@@ -29,13 +41,18 @@ struct WellnessSettingsView: View {
                 Toggle("Combine reminders due at the same time", isOn: $coordinator.settings.wellness.combineDueReminders)
                 Toggle("Reset reminder timers after a screen break", isOn: $coordinator.settings.wellness.resetTimersAfterBreak)
                 Toggle("Ripple screen edges when reminders appear", isOn: $coordinator.settings.wellness.rippleScreenOnReminder)
-                Stepper("Auto-dismiss after \(coordinator.settings.wellness.displayDurationSeconds)s",
-                        value: $coordinator.settings.wellness.displayDurationSeconds, in: 3...20)
+                Toggle("Auto-dismiss non-persistent wellness reminders", isOn: $coordinator.settings.wellness.autoDismissEnabled)
+                if coordinator.settings.wellness.autoDismissEnabled {
+                    Stepper("Auto-dismiss after \(coordinator.settings.wellness.displayDurationSeconds)s",
+                            value: $coordinator.settings.wellness.displayDurationSeconds, in: 3...90, step: 3)
+                }
             }
 
             Section("Custom Reminders (\(coordinator.settings.wellness.customReminders.count)/\(WellnessConfig.maxCustomReminders))") {
                 ForEach($coordinator.settings.wellness.customReminders) { $item in
                     let displayTitle = item.displayTitle
+                    let itemID = item.id
+                    let itemSnapshot = item
                     HStack(spacing: 10) {
                         Image(systemName: item.symbolName)
                             .foregroundStyle(DesignTokens.textTeal)
@@ -54,22 +71,37 @@ struct WellnessSettingsView: View {
                             help: "Preview \(displayTitle)",
                             minHitTarget: 24
                         ) {
-                            coordinator.previewWellnessReminder(item)
+                            coordinator.previewWellnessReminder(itemSnapshot)
                         } label: {
                             Image(systemName: "play.circle")
                         }
                         .buttonStyle(.borderless)
+                        ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(displayTitle)") {
+                            sheetMode = .edit(itemSnapshot)
+                        }
+                        .controlSize(.small)
+                        .minimumHitTarget()
                         ScopedRowActionButton(
                             "Delete",
                             accessibilityLabel: "Delete \(displayTitle)",
                             role: .destructive
                         ) {
-                            let targetID = item.id
-                            coordinator.settings.wellness.customReminders.removeAll { $0.id == targetID }
+                            coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
                         }
                         .controlSize(.small)
                         .minimumHitTarget()
                         HiddenLabelToggle("Enable \(displayTitle)", isOn: $item.isEnabled)
+                    }
+                    .contextMenu {
+                        Button("Preview") {
+                            coordinator.previewWellnessReminder(itemSnapshot)
+                        }
+                        Button("Edit") {
+                            sheetMode = .edit(itemSnapshot)
+                        }
+                        Button("Delete", role: .destructive) {
+                            coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -77,7 +109,7 @@ struct WellnessSettingsView: View {
                 }
 
                 Button {
-                    showingNewCustomSheet = true
+                    sheetMode = .create
                 } label: {
                     Label("Create New Reminder", systemImage: "plus")
                 }
@@ -85,12 +117,20 @@ struct WellnessSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $showingNewCustomSheet) {
-            CustomReminderSheet { created in
-                coordinator.settings.wellness.customReminders.append(created)
-                showingNewCustomSheet = false
+        .sheet(item: $sheetMode) { mode in
+            let existing: CustomWellnessReminder? = {
+                if case .edit(let item) = mode { return item }
+                return nil
+            }()
+            CustomReminderSheet(existing: existing) { saved in
+                if let idx = coordinator.settings.wellness.customReminders.firstIndex(where: { $0.id == saved.id }) {
+                    coordinator.settings.wellness.customReminders[idx] = saved
+                } else {
+                    coordinator.settings.wellness.customReminders.append(saved)
+                }
+                sheetMode = nil
             } onCancel: {
-                showingNewCustomSheet = false
+                sheetMode = nil
             }
         }
     }
@@ -120,6 +160,20 @@ struct WellnessSettingsView: View {
                     .controlSize(.small)
                     .minimumHitTarget()
                 }
+                HStack(spacing: 12) {
+                    Picker("Size", selection: config.size) {
+                        ForEach(ReminderSize.allCases) { size in
+                            Text(size.displayName).tag(size)
+                        }
+                    }
+                    .controlSize(.small)
+                    Picker("Position", selection: config.position) {
+                        ForEach(ReminderPosition.allCases) { position in
+                            Text(position.displayName).tag(position)
+                        }
+                    }
+                    .controlSize(.small)
+                }
                 TextField("Reminder message", text: config.message)
                     .font(.caption)
                     .accessibilityLabel("\(title) message")
@@ -130,19 +184,89 @@ struct WellnessSettingsView: View {
 }
 
 private struct CustomReminderSheet: View {
-    @State private var title = "Drink Water"
-    @State private var message = "Take a sip of water to stay hydrated."
-    @State private var symbolName = "drop.fill"
-    @State private var intervalMinutes = 45
-    @State private var size: ReminderSize = .medium
-    @State private var position: ReminderPosition = .topCenter
-    @State private var sound: SoundChoice = .waterDrop
-    @State private var staysUntilCheckedOff = true
+    private let existingID: UUID?
+    private let preservedIsEnabled: Bool
+    private let initialSnapshot: DraftSnapshot
+
+    @State private var title: String
+    @State private var message: String
+    @State private var symbolName: String
+    @State private var intervalMinutes: Int
+    @State private var size: ReminderSize
+    @State private var position: ReminderPosition
+    @State private var sound: SoundChoice
+    @State private var staysUntilCheckedOff: Bool
+    @State private var showDiscardAlert = false
 
     let onSave: (CustomWellnessReminder) -> Void
     let onCancel: () -> Void
 
     private let symbols = ["drop.fill", "figure.flexibility", "lungs.fill", "cup.and.saucer.fill", "sun.max.fill", "heart.fill", "sparkles"]
+
+    private struct DraftSnapshot: Equatable {
+        let title: String
+        let message: String
+        let symbolName: String
+        let intervalMinutes: Int
+        let size: ReminderSize
+        let position: ReminderPosition
+        let sound: SoundChoice
+        let staysUntilCheckedOff: Bool
+    }
+
+    init(
+        existing: CustomWellnessReminder?,
+        onSave: @escaping (CustomWellnessReminder) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.existingID = existing?.id
+        self.preservedIsEnabled = existing?.isEnabled ?? true
+        let initialTitle = existing?.title ?? "Drink Water"
+        let initialMessage = existing?.message ?? "Take a sip of water to stay hydrated."
+        let initialSymbol = existing?.symbolName ?? "drop.fill"
+        let initialInterval = existing?.intervalMinutes ?? 45
+        let initialSize = existing?.size ?? .medium
+        let initialPosition = existing?.position ?? .topCenter
+        let initialSound = existing?.sound ?? .waterDrop
+        let initialStays = existing?.staysUntilCheckedOff ?? true
+
+        _title = State(initialValue: initialTitle)
+        _message = State(initialValue: initialMessage)
+        _symbolName = State(initialValue: initialSymbol)
+        _intervalMinutes = State(initialValue: initialInterval)
+        _size = State(initialValue: initialSize)
+        _position = State(initialValue: initialPosition)
+        _sound = State(initialValue: initialSound)
+        _staysUntilCheckedOff = State(initialValue: initialStays)
+
+        self.initialSnapshot = DraftSnapshot(
+            title: initialTitle,
+            message: initialMessage,
+            symbolName: initialSymbol,
+            intervalMinutes: initialInterval,
+            size: initialSize,
+            position: initialPosition,
+            sound: initialSound,
+            staysUntilCheckedOff: initialStays
+        )
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    private var currentSnapshot: DraftSnapshot {
+        DraftSnapshot(
+            title: title,
+            message: message,
+            symbolName: symbolName,
+            intervalMinutes: intervalMinutes,
+            size: size,
+            position: position,
+            sound: sound,
+            staysUntilCheckedOff: staysUntilCheckedOff
+        )
+    }
+
+    private var isEditing: Bool { existingID != nil }
 
     private var isTitleBlank: Bool {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -151,7 +275,7 @@ private struct CustomReminderSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("New Custom Reminder")
+                Text(isEditing ? "Edit Custom Reminder" : "New Custom Reminder")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 TextField("Title", text: $title)
@@ -172,14 +296,21 @@ private struct CustomReminderSheet: View {
                 Toggle("Stay on screen until I tick it off (folds to top orb)", isOn: $staysUntilCheckedOff)
 
                 InlineValidationMessage(
-                    message: isTitleBlank ? "Enter a title for this reminder before creating." : nil
+                    message: isTitleBlank ? "Enter a title for this reminder before saving." : nil
                 )
 
                 HStack {
                     Spacer()
-                    Button("Cancel", action: onCancel)
-                    Button("Create") {
+                    Button("Cancel") {
+                        if currentSnapshot != initialSnapshot {
+                            showDiscardAlert = true
+                        } else {
+                            onCancel()
+                        }
+                    }
+                    Button(isEditing ? "Save" : "Create") {
                         onSave(CustomWellnessReminder(
+                            id: existingID ?? UUID(),
                             title: title,
                             message: message,
                             symbolName: symbolName,
@@ -188,7 +319,7 @@ private struct CustomReminderSheet: View {
                             position: position,
                             sound: sound,
                             staysUntilCheckedOff: staysUntilCheckedOff,
-                            isEnabled: true
+                            isEnabled: preservedIsEnabled
                         ))
                     }
                     .buttonStyle(.borderedProminent)
@@ -199,5 +330,9 @@ private struct CustomReminderSheet: View {
             .padding(20)
         }
         .frame(minWidth: 420, idealWidth: 460, maxHeight: 580)
+        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
+            Button("Keep Editing", role: .cancel) {}
+            Button("Discard", role: .destructive, action: onCancel)
+        }
     }
 }

@@ -1,10 +1,20 @@
 import AppKit
+import CoreGraphics
 import StandooCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
     @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
+    @State private var eyeMessagesText: String = ""
+    @State private var standMessagesText: String = ""
+    @State private var hasLoadedBuffers = false
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     var body: some View {
         Form {
@@ -20,6 +30,9 @@ struct BreakScreenSettingsView: View {
                     Text("Split the Screen slides your live desktop apart top & bottom. If Screen Recording permission isn't granted, Standoo smoothly uses your blurred wallpaper instead.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+
+                    screenRecordingPermissionCard
+
                     Picker("Middle Texture", selection: $coordinator.settings.splitTexture) {
                         ForEach(SplitTexturePreset.allCases) { texture in
                             Text(texture.displayName).tag(texture)
@@ -92,26 +105,93 @@ struct BreakScreenSettingsView: View {
             }
 
             Section("Eye Break Messages (one per line)") {
-                TextEditor(text: Binding(
-                    get: { coordinator.settings.customBreakMessages.joined(separator: "\n") },
-                    set: { coordinator.settings.customBreakMessages = $0.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
-                ))
-                .frame(minHeight: 82)
-                .font(.caption)
-                .accessibilityLabel("Eye break messages, one per line")
+                TextEditor(text: $eyeMessagesText)
+                    .frame(minHeight: 82)
+                    .font(.caption)
+                    .accessibilityLabel("Eye break messages, one per line")
+                    .onChange(of: eyeMessagesText) { _, newText in
+                        guard hasLoadedBuffers else { return }
+                        let parsed = Self.parseMessages(newText)
+                        if coordinator.settings.customBreakMessages != parsed {
+                            coordinator.settings.customBreakMessages = parsed
+                        }
+                    }
             }
 
             Section("Stand-Up Break Messages (one per line)") {
-                TextEditor(text: Binding(
-                    get: { coordinator.settings.standBreakMessages.joined(separator: "\n") },
-                    set: { coordinator.settings.standBreakMessages = $0.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
-                ))
-                .frame(minHeight: 82)
-                .font(.caption)
-                .accessibilityLabel("Stand-up break messages, one per line")
+                TextEditor(text: $standMessagesText)
+                    .frame(minHeight: 82)
+                    .font(.caption)
+                    .accessibilityLabel("Stand-up break messages, one per line")
+                    .onChange(of: standMessagesText) { _, newText in
+                        guard hasLoadedBuffers else { return }
+                        let parsed = Self.parseMessages(newText)
+                        if coordinator.settings.standBreakMessages != parsed {
+                            coordinator.settings.standBreakMessages = parsed
+                        }
+                    }
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            eyeMessagesText = coordinator.settings.customBreakMessages.joined(separator: "\n")
+            standMessagesText = coordinator.settings.standBreakMessages.joined(separator: "\n")
+            hasLoadedBuffers = true
+            permissions.refreshSyncStatuses()
+        }
+        .onChange(of: coordinator.settings.customBreakMessages) { _, newValue in
+            if Self.parseMessages(eyeMessagesText) != newValue {
+                eyeMessagesText = newValue.joined(separator: "\n")
+            }
+        }
+        .onChange(of: coordinator.settings.standBreakMessages) { _, newValue in
+            if Self.parseMessages(standMessagesText) != newValue {
+                standMessagesText = newValue.joined(separator: "\n")
+            }
+        }
+    }
+
+    private static func parseMessages(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var screenRecordingPermissionCard: some View {
+        let granted = permissions.screenRecordingGranted
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(granted ? DesignTokens.accentMint : DesignTokens.accentAmber)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(granted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
+                    .font(.subheadline.weight(.semibold))
+                Text(
+                    granted
+                        ? "Live Retina desktop curtains are active on all displays."
+                        : "Grant access to split your live desktop. macOS may require relaunching Standoo after enabling."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            if !granted {
+                Button("Request Access") {
+                    permissions.requestScreenRecordingAccess()
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(DesignTokens.accentTeal)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
     }
 
     private var backgroundSelectionKey: String {

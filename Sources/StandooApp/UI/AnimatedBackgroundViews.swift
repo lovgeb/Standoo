@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import StandooCore
 import SwiftUI
@@ -244,83 +245,129 @@ struct AnimatedBackgroundView: View {
     }
 }
 
-/// Renders procedural textures for LookAway 2.5's Split-the-Screen center band.
-struct SplitTextureSurfaceView: View {
-    let texture: SplitTexturePreset
+/// Bounded offscreen CGImage cache for static Split-the-Screen procedural textures.
+final class SplitTextureCache {
+    static let shared = SplitTextureCache()
 
-    var body: some View {
-        Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size)
-            context.fill(Path(rect), with: .color(baseColor))
-
-            switch texture {
-            case .linen:
-                drawLinen(context: &context, size: size)
-            case .leatherDark, .leatherSaddle, .leatherOlive:
-                drawLeather(context: &context, size: size)
-            case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
-                drawCuttingMat(context: &context, size: size)
-            case .brushedMetal:
-                drawBrushedMetal(context: &context, size: size)
-            }
-
-            // Subtle top & bottom inner bevel shadows for depth where the desktop splits apart
-            context.fill(
-                Path(CGRect(x: 0, y: 0, width: size.width, height: 28)),
-                with: .linearGradient(
-                    Gradient(colors: [Color.black.opacity(0.45), .clear]),
-                    startPoint: CGPoint(x: 0, y: 0),
-                    endPoint: CGPoint(x: 0, y: 28)
-                )
-            )
-            context.fill(
-                Path(CGRect(x: 0, y: size.height - 28, width: size.width, height: 28)),
-                with: .linearGradient(
-                    Gradient(colors: [.clear, Color.black.opacity(0.45)]),
-                    startPoint: CGPoint(x: 0, y: size.height - 28),
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
+    private final class CachedImageBox {
+        let image: CGImage
+        init(_ image: CGImage) {
+            self.image = image
         }
     }
 
-    private var baseColor: Color {
-        switch texture {
-        case .linen: return Color(red: 0.24, green: 0.23, blue: 0.21)
-        case .leatherDark: return Color(red: 0.16, green: 0.12, blue: 0.10)
-        case .leatherSaddle: return Color(red: 0.30, green: 0.18, blue: 0.11)
-        case .leatherOlive: return Color(red: 0.17, green: 0.21, blue: 0.15)
-        case .cuttingMatGreen: return Color(red: 0.08, green: 0.25, blue: 0.21)
-        case .cuttingMatNavy: return Color(red: 0.09, green: 0.16, blue: 0.27)
-        case .cuttingMatCharcoal: return Color(red: 0.15, green: 0.16, blue: 0.18)
-        case .cuttingMatTerracotta: return Color(red: 0.35, green: 0.18, blue: 0.14)
-        case .cuttingMatSand: return Color(red: 0.33, green: 0.29, blue: 0.23)
-        case .brushedMetal: return Color(red: 0.22, green: 0.24, blue: 0.27)
+    private let cache: NSCache<NSString, CachedImageBox> = {
+        let c = NSCache<NSString, CachedImageBox>()
+        c.countLimit = 24
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    private init() {}
+
+    func image(for preset: SplitTexturePreset, size: CGSize, displayScale: CGFloat) -> CGImage? {
+        guard let key = SplitTextureCacheKey(
+            preset: preset,
+            logicalWidth: Double(size.width),
+            logicalHeight: Double(size.height),
+            displayScale: Double(displayScale)
+        ) else {
+            return nil
+        }
+
+        let cacheKey = key.cacheIdentifier as NSString
+        if let cached = cache.object(forKey: cacheKey) {
+            return cached.image
+        }
+
+        guard let rendered = renderTexture(key: key) else {
+            return nil
+        }
+        cache.setObject(CachedImageBox(rendered), forKey: cacheKey, cost: key.estimatedByteCost)
+        return rendered
+    }
+
+    private func renderTexture(key: SplitTextureCacheKey) -> CGImage? {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: key.pixelWidth,
+            height: key.pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        let scale = CGFloat(key.displayScale)
+        let size = CGSize(width: CGFloat(key.logicalWidth), height: CGFloat(key.logicalHeight))
+
+        // Flip coordinates so (0, 0) is top-left, matching SwiftUI Canvas geometry.
+        ctx.translateBy(x: 0, y: CGFloat(key.pixelHeight))
+        ctx.scaleBy(x: scale, y: -scale)
+
+        let base = Self.baseRGBA(for: key.preset)
+        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [base.r, base.g, base.b, 1.0])!)
+        ctx.fill(CGRect(origin: .zero, size: size))
+
+        switch key.preset {
+        case .linen:
+            drawLinen(ctx: ctx, size: size, colorSpace: colorSpace)
+        case .leatherDark, .leatherSaddle, .leatherOlive:
+            drawLeather(ctx: ctx, size: size, colorSpace: colorSpace)
+        case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
+            drawCuttingMat(ctx: ctx, size: size, colorSpace: colorSpace)
+        case .brushedMetal:
+            drawBrushedMetal(ctx: ctx, size: size, colorSpace: colorSpace)
+        }
+
+        drawBevelShadows(ctx: ctx, size: size, colorSpace: colorSpace)
+        return ctx.makeImage()
+    }
+
+    static func baseRGBA(for preset: SplitTexturePreset) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+        switch preset {
+        case .linen: return (0.24, 0.23, 0.21)
+        case .leatherDark: return (0.16, 0.12, 0.10)
+        case .leatherSaddle: return (0.30, 0.18, 0.11)
+        case .leatherOlive: return (0.17, 0.21, 0.15)
+        case .cuttingMatGreen: return (0.08, 0.25, 0.21)
+        case .cuttingMatNavy: return (0.09, 0.16, 0.27)
+        case .cuttingMatCharcoal: return (0.15, 0.16, 0.18)
+        case .cuttingMatTerracotta: return (0.35, 0.18, 0.14)
+        case .cuttingMatSand: return (0.33, 0.29, 0.23)
+        case .brushedMetal: return (0.22, 0.24, 0.27)
         }
     }
 
-    private func drawLinen(context: inout GraphicsContext, size: CGSize) {
+    private func drawLinen(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
         let step: CGFloat = 6
-        var pathH = Path()
+        ctx.saveGState()
+        ctx.setLineWidth(1.0)
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.05])!)
         var y: CGFloat = 0
         while y < size.height {
-            pathH.move(to: CGPoint(x: 0, y: y))
-            pathH.addLine(to: CGPoint(x: size.width, y: y))
+            ctx.move(to: CGPoint(x: 0, y: y))
+            ctx.addLine(to: CGPoint(x: size.width, y: y))
             y += step
         }
-        var pathV = Path()
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.12])!)
         var x: CGFloat = 0
         while x < size.width {
-            pathV.move(to: CGPoint(x: x, y: 0))
-            pathV.addLine(to: CGPoint(x: x, y: size.height))
+            ctx.move(to: CGPoint(x: x, y: 0))
+            ctx.addLine(to: CGPoint(x: x, y: size.height))
             x += step
         }
-        context.stroke(pathH, with: .color(.white.opacity(0.05)), lineWidth: 1)
-        context.stroke(pathV, with: .color(.black.opacity(0.12)), lineWidth: 1)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
-    private func drawLeather(context: inout GraphicsContext, size: CGSize) {
-        // Subtle deterministic pebbled stipple pattern + stitched border lines
+    private func drawLeather(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
+        ctx.saveGState()
         let step: CGFloat = 14
         var row = 0
         var y: CGFloat = 0
@@ -330,33 +377,38 @@ struct SplitTextureSurfaceView: View {
             while x < size.width {
                 let seed = sin(Double(x * 12.9898 + y * 78.233)) * 43758.5453
                 let frac = seed - floor(seed)
-                let opacity = 0.03 + frac * 0.05
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x, y: y, width: 5, height: 4)),
-                    with: .color(frac > 0.5 ? .white.opacity(opacity) : .black.opacity(opacity * 1.4))
-                )
+                let opacity = CGFloat(0.03 + frac * 0.05)
+                if frac > 0.5 {
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, opacity])!)
+                } else {
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, opacity * 1.4])!)
+                }
+                ctx.fillEllipse(in: CGRect(x: x, y: y, width: 5, height: 4))
                 x += step
             }
             y += step * 0.85
             row += 1
         }
+
         // Subtle stitch lines near top & bottom edge
-        let stitch = StrokeStyle(lineWidth: 1.5, dash: [8, 6])
-        var topStitch = Path()
-        topStitch.move(to: CGPoint(x: 0, y: 12))
-        topStitch.addLine(to: CGPoint(x: size.width, y: 12))
-        var botStitch = Path()
-        botStitch.move(to: CGPoint(x: 0, y: size.height - 12))
-        botStitch.addLine(to: CGPoint(x: size.width, y: size.height - 12))
-        context.stroke(topStitch, with: .color(.white.opacity(0.20)), style: stitch)
-        context.stroke(botStitch, with: .color(.white.opacity(0.20)), style: stitch)
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.20])!)
+        ctx.setLineWidth(1.5)
+        ctx.setLineDash(phase: 0, lengths: [8, 6])
+        ctx.move(to: CGPoint(x: 0, y: 12))
+        ctx.addLine(to: CGPoint(x: size.width, y: 12))
+        ctx.move(to: CGPoint(x: 0, y: size.height - 12))
+        ctx.addLine(to: CGPoint(x: size.width, y: size.height - 12))
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
-    private func drawCuttingMat(context: inout GraphicsContext, size: CGSize) {
+    private func drawCuttingMat(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
         let minor: CGFloat = 20
         let major: CGFloat = 100
-        var minorPath = Path()
-        var majorPath = Path()
+
+        ctx.saveGState()
+        let minorPath = CGMutablePath()
+        let majorPath = CGMutablePath()
 
         var x: CGFloat = 0
         while x <= size.width {
@@ -380,18 +432,94 @@ struct SplitTextureSurfaceView: View {
             }
             y += minor
         }
-        context.stroke(minorPath, with: .color(.white.opacity(0.08)), lineWidth: 0.75)
-        context.stroke(majorPath, with: .color(.white.opacity(0.20)), lineWidth: 1.2)
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.08])!)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(minorPath)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.20])!)
+        ctx.setLineWidth(1.2)
+        ctx.addPath(majorPath)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
-    private func drawBrushedMetal(context: inout GraphicsContext, size: CGSize) {
+    private func drawBrushedMetal(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
+        ctx.saveGState()
         var y: CGFloat = 0
         while y < size.height {
             let seed = sin(Double(y * 19.19)) * 12345.67
             let frac = seed - floor(seed)
-            let line = Path(CGRect(x: 0, y: y, width: size.width, height: 1.2))
-            context.fill(line, with: .color(frac > 0.5 ? .white.opacity(0.03 + frac * 0.04) : .black.opacity(0.05)))
+            if frac > 0.5 {
+                ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, CGFloat(0.03 + frac * 0.04)])!)
+            } else {
+                ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.05])!)
+            }
+            ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 1.2))
             y += 2.2
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawBevelShadows(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
+        let shadowHeight = min(CGFloat(28), size.height)
+        guard shadowHeight > 0 else { return }
+
+        let dark = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.45])!
+        let clear = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.0])!
+
+        if let topGradient = CGGradient(colorsSpace: colorSpace, colors: [dark, clear] as CFArray, locations: [0.0, 1.0]) {
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: 0, width: size.width, height: shadowHeight))
+            ctx.drawLinearGradient(
+                topGradient,
+                start: CGPoint(x: 0, y: 0),
+                end: CGPoint(x: 0, y: shadowHeight),
+                options: []
+            )
+            ctx.restoreGState()
+        }
+
+        if let bottomGradient = CGGradient(colorsSpace: colorSpace, colors: [clear, dark] as CFArray, locations: [0.0, 1.0]) {
+            let startY = max(0, size.height - shadowHeight)
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: startY, width: size.width, height: shadowHeight))
+            ctx.drawLinearGradient(
+                bottomGradient,
+                start: CGPoint(x: 0, y: startY),
+                end: CGPoint(x: 0, y: size.height),
+                options: []
+            )
+            ctx.restoreGState()
+        }
+    }
+}
+
+/// Renders pre-cached procedural textures for LookAway 2.5's Split-the-Screen center band.
+struct SplitTextureSurfaceView: View {
+    let texture: SplitTexturePreset
+    @Environment(\.displayScale) private var displayScale
+
+    static func baseColor(for texture: SplitTexturePreset) -> Color {
+        let rgba = SplitTextureCache.baseRGBA(for: texture)
+        return Color(red: rgba.r, green: rgba.g, blue: rgba.b)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            if geo.size.width > 0, geo.size.height > 0,
+               let cgImage = SplitTextureCache.shared.image(
+                   for: texture,
+                   size: geo.size,
+                   displayScale: displayScale
+               ) {
+                Image(decorative: cgImage, scale: displayScale)
+                    .resizable()
+                    .frame(width: geo.size.width, height: geo.size.height)
+            } else {
+                Self.baseColor(for: texture)
+            }
         }
     }
 }

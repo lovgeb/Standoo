@@ -14,6 +14,8 @@ struct PlannedBreaksSettingsView: View {
                     .foregroundStyle(.secondary)
 
                 ForEach($coordinator.settings.plannedBreaks) { $item in
+                    let itemID = item.id
+                    let itemSnapshot = item
                     HStack(spacing: 12) {
                         Image(systemName: item.icon)
                             .font(.body)
@@ -27,23 +29,31 @@ struct PlannedBreaksSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(item.name)") {
-                            editingItem = item
+                        ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(itemSnapshot.name)") {
+                            editingItem = itemSnapshot
                             isPresentingEditor = true
                         }
                         .controlSize(.small)
                         .minimumHitTarget()
                         ScopedRowActionButton(
                             "Delete",
-                            accessibilityLabel: "Delete \(item.name)",
+                            accessibilityLabel: "Delete \(itemSnapshot.name)",
                             role: .destructive
                         ) {
-                            let targetID = item.id
-                            coordinator.settings.plannedBreaks.removeAll { $0.id == targetID }
+                            coordinator.settings.plannedBreaks.removeAll { $0.id == itemID }
                         }
                         .controlSize(.small)
                         .minimumHitTarget()
-                        HiddenLabelToggle("Enable \(item.name)", isOn: $item.isEnabled)
+                        HiddenLabelToggle("Enable \(itemSnapshot.name)", isOn: $item.isEnabled)
+                    }
+                    .contextMenu {
+                        Button("Edit") {
+                            editingItem = itemSnapshot
+                            isPresentingEditor = true
+                        }
+                        Button("Delete", role: .destructive) {
+                            coordinator.settings.plannedBreaks.removeAll { $0.id == itemID }
+                        }
                     }
                 }
                 .onDelete { offsets in

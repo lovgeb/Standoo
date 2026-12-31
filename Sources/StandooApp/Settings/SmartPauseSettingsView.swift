@@ -6,7 +6,13 @@ import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
     @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @State private var audioDevices: [AudioInputDeviceInfo] = []
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     private var disconnectedIgnoredMicUIDs: [String] {
         let connectedUIDs = Set(audioDevices.map(\.uid))
@@ -38,18 +44,40 @@ struct SmartPauseSettingsView: View {
 
                 Toggle("Screen recording & sharing", isOn: $coordinator.settings.pauseDuringScreenRecording)
                 Toggle("Fullscreen games", isOn: $coordinator.settings.pauseDuringFullscreenGames)
-                HStack {
-                    Toggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
-                    if coordinator.settings.pauseDuringCalendarEvents && !CalendarMonitor.shared.hasAccess {
-                        Button("Grant Calendar Access") {
-                            CalendarMonitor.shared.requestAccess { _ in }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Toggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
+                        if coordinator.settings.pauseDuringCalendarEvents {
+                            switch permissions.calendarState {
+                            case .granted:
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(DesignTokens.accentMint)
+                                    .help("Calendar access granted")
+                            case .notDetermined:
+                                Button("Grant Calendar Access") {
+                                    permissions.requestCalendarAccess()
+                                }
+                                .controlSize(.small)
+                            case .denied, .restricted:
+                                Button("Open Calendar Settings") {
+                                    permissions.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                                }
+                                .controlSize(.small)
+                            }
                         }
-                        .controlSize(.small)
+                    }
+                    if coordinator.settings.pauseDuringCalendarEvents && (permissions.calendarState == .denied || permissions.calendarState == .restricted) {
+                        Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
+                            .font(.caption)
+                            .foregroundStyle(DesignTokens.accentAmber)
                     }
                 }
             }
 
             Section("Microphones Excluded from Meeting Detection") {
+                Text("Enabled microphones are excluded and will not trigger meeting detection.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 if audioDevices.isEmpty && disconnectedIgnoredMicUIDs.isEmpty {
                     Text("No audio input devices detected.")
                         .font(.caption)
@@ -198,6 +226,7 @@ struct SmartPauseSettingsView: View {
 
             Section("Deep Focus Apps") {
                 ForEach($coordinator.settings.deepFocusRules) { $rule in
+                    let ruleID = rule.id
                     HStack {
                         VStack(alignment: .leading) {
                             Text(rule.appName).font(.body.weight(.medium))
@@ -215,11 +244,15 @@ struct SmartPauseSettingsView: View {
                             accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
                             role: .destructive
                         ) {
-                            let targetID = rule.id
-                            coordinator.settings.deepFocusRules.removeAll { $0.id == targetID }
+                            coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
                         }
                         .controlSize(.small)
                         .minimumHitTarget()
+                    }
+                    .contextMenu {
+                        Button("Delete", role: .destructive) {
+                            coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -256,6 +289,7 @@ struct SmartPauseSettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             audioDevices = MeetingMonitor.shared.listAudioInputDevices()
+            permissions.refreshSyncStatuses()
             MeetingMonitor.shared.beginObservingAudioDevices()
         }
         .onDisappear {

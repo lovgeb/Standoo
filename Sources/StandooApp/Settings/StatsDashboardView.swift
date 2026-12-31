@@ -5,10 +5,16 @@ import SwiftUI
 
 struct StatsDashboardView: View {
     @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @State private var scoreCache = SevenDayScoreCache()
     @State private var usageCache = UsageRankingCache()
 
     @ScaledMetric(relativeTo: .title) private var scoreGaugeSize: CGFloat = 118
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     var body: some View {
         let stats = coordinator.todayStats
@@ -165,14 +171,50 @@ struct StatsDashboardView: View {
                         .foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                         ForEach($coordinator.settings.browserTracking) { $browser in
-                            Toggle(browser.displayName, isOn: $browser.isEnabled)
-                                .controlSize(.small)
+                            let isDenied = permissions.deniedAutomationBundleIDs.contains(browser.bundleIdentifier)
+                                || permissions.automationStatuses[browser.bundleIdentifier] == .denied
+                            HStack(spacing: 6) {
+                                Toggle(browser.displayName, isOn: $browser.isEnabled)
+                                    .controlSize(.small)
+                                if browser.isEnabled && isDenied {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(DesignTokens.accentAmber)
+                                        .help("Automation access denied for \(browser.displayName)")
+                                }
+                            }
                         }
+                    }
+                    let deniedBrowsers = coordinator.settings.browserTracking.filter {
+                        $0.isEnabled && (permissions.deniedAutomationBundleIDs.contains($0.bundleIdentifier)
+                            || permissions.automationStatuses[$0.bundleIdentifier] == .denied)
+                    }
+                    if !deniedBrowsers.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(DesignTokens.accentAmber)
+                            Text("Automation access denied for \(deniedBrowsers.map { $0.displayName }.joined(separator: ", ")). Polling is paused until enabled in System Settings.")
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.accentAmber)
+                            Spacer()
+                            Button("Retry") {
+                                permissions.retryAutomation()
+                            }
+                            .controlSize(.small)
+                            Button("Open Automation Settings") {
+                                permissions.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                            }
+                            .controlSize(.small)
+                        }
+                        .padding(.top, 4)
                     }
                 }
                 .glassCard(cornerRadius: 14, padding: 16)
             }
             .padding(22)
+        }
+        .onAppear {
+            permissions.refreshAutomationStatuses(for: coordinator.settings.browserTracking)
         }
     }
 
