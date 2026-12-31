@@ -11,9 +11,31 @@ public final class ActiveUsageTracker {
     private let watchdogQueue = DispatchQueue(label: "com.lovgeb.Standoo.domainTracker.watchdog", qos: .utility)
     private let stateLock = NSLock()
     private var state = BrowserDomainTrackerState()
+    private var backoffState = BrowserPollBackoffState()
     private var activeProcess: Process?
 
+    /// Invoked on the main thread when macOS returns TCC -1743 for a browser bundle identifier.
+    public var onAutomationDenied: ((String) -> Void)?
+    /// Invoked on the main thread when an AppleScript browser query succeeds.
+    public var onAutomationSucceeded: ((String) -> Void)?
+
     private init() {}
+
+    public func resetBackoff(for bundleID: String) {
+        stateLock.lock()
+        backoffState.reset(bundleID: bundleID)
+        if state.lastSampledBundleID == bundleID {
+            state = BrowserDomainTrackerState()
+        }
+        stateLock.unlock()
+    }
+
+    public func resetAllBackoffs() {
+        stateLock.lock()
+        backoffState.resetAll()
+        state = BrowserDomainTrackerState()
+        stateLock.unlock()
+    }
 
     public func currentDomain(
         frontmostBundleID: String?,
@@ -21,6 +43,11 @@ public final class ActiveUsageTracker {
         now: Date = Date()
     ) -> String? {
         stateLock.lock()
+        if let bid = frontmostBundleID, !backoffState.canPoll(bundleID: bid, now: now) {
+            let cached = (state.lastSampledBundleID == bid) ? state.cachedDomain : nil
+            stateLock.unlock()
+            return cached
+        }
         let action = state.evaluateTick(
             frontmostBundleID: frontmostBundleID,
             browserPreferences: browserPreferences,
@@ -43,6 +70,12 @@ public final class ActiveUsageTracker {
         }
     }
 
+    private enum FetchOutcome {
+        case success(String?)
+        case tccDenied
+        case transientFailure
+    }
+
     private func cancelActiveProcess() {
         stateLock.lock()
         let proc = activeProcess
@@ -60,7 +93,7 @@ public final class ActiveUsageTracker {
         generation: UInt64
     ) {
         guard let scriptSource = BrowserDomainTrackerState.staticAppleScript(for: family) else {
-            finishQuery(generation: generation, result: .success(domain: nil))
+            finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .success(nil))
             return
         }
 
@@ -72,14 +105,17 @@ public final class ActiveUsageTracker {
             proc.arguments = ["-e", scriptSource, bundleIdentifier]
 
             let outPipe = Pipe()
+            let errPipe = Pipe()
             proc.standardOutput = outPipe
-            proc.standardError = FileHandle.nullDevice
+            proc.standardError = errPipe
 
             let bufferLock = NSLock()
             var stdoutData = Data()
+            var stderrData = Data()
             var didComplete = false
 
             let readHandle = outPipe.fileHandleForReading
+            let errHandle = errPipe.fileHandleForReading
             readHandle.readabilityHandler = { handle in
                 let chunk = handle.availableData
                 if chunk.isEmpty {
@@ -88,6 +124,16 @@ public final class ActiveUsageTracker {
                 }
                 bufferLock.lock()
                 stdoutData.append(chunk)
+                bufferLock.unlock()
+            }
+            errHandle.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                bufferLock.lock()
+                stderrData.append(chunk)
                 bufferLock.unlock()
             }
 
@@ -101,17 +147,20 @@ public final class ActiveUsageTracker {
                 bufferLock.unlock()
 
                 readHandle.readabilityHandler = nil
+                errHandle.readabilityHandler = nil
                 if let proc, proc.isRunning {
                     proc.terminate()
                 }
                 self?.clearActiveProcessIfMatching(proc)
-                self?.finishQuery(generation: generation, result: .failure)
+                self?.finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .transientFailure)
             }
 
             proc.terminationHandler = { [weak self] finishedProc in
                 watchdog.cancel()
                 readHandle.readabilityHandler = nil
-                let remaining = readHandle.availableData
+                errHandle.readabilityHandler = nil
+                let remainingOut = readHandle.availableData
+                let remainingErr = errHandle.availableData
 
                 bufferLock.lock()
                 guard !didComplete else {
@@ -119,22 +168,32 @@ public final class ActiveUsageTracker {
                     return
                 }
                 didComplete = true
-                if !remaining.isEmpty {
-                    stdoutData.append(remaining)
+                if !remainingOut.isEmpty {
+                    stdoutData.append(remainingOut)
                 }
-                let finalData = stdoutData
+                if !remainingErr.isEmpty {
+                    stderrData.append(remainingErr)
+                }
+                let finalOut = stdoutData
+                let finalErr = stderrData
                 bufferLock.unlock()
 
                 self?.clearActiveProcessIfMatching(finishedProc)
 
-                guard finishedProc.terminationStatus == 0,
-                      let raw = String(data: finalData, encoding: .utf8) else {
-                    self?.finishQuery(generation: generation, result: .failure)
+                guard finishedProc.terminationStatus == 0 else {
+                    let stderrText = String(data: finalErr, encoding: .utf8) ?? ""
+                    let kind = AutomationErrorClassifier.classify(stderr: stderrText, exitCode: finishedProc.terminationStatus)
+                    self?.finishQuery(
+                        generation: generation,
+                        bundleIdentifier: bundleIdentifier,
+                        outcome: kind == .tccDenied ? .tccDenied : .transientFailure
+                    )
                     return
                 }
 
+                let raw = String(data: finalOut, encoding: .utf8) ?? ""
                 let domain = BrowserDomainTrackerState.extractHostname(from: raw)
-                self?.finishQuery(generation: generation, result: .success(domain: domain))
+                self?.finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .success(domain))
             }
 
             self.stateLock.lock()
@@ -146,6 +205,7 @@ public final class ActiveUsageTracker {
 
             guard stillCurrent else {
                 readHandle.readabilityHandler = nil
+                errHandle.readabilityHandler = nil
                 return
             }
 
@@ -158,8 +218,9 @@ public final class ActiveUsageTracker {
             } catch {
                 watchdog.cancel()
                 readHandle.readabilityHandler = nil
+                errHandle.readabilityHandler = nil
                 self.clearActiveProcessIfMatching(proc)
-                self.finishQuery(generation: generation, result: .failure)
+                self.finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .transientFailure)
             }
         }
     }
@@ -173,12 +234,31 @@ public final class ActiveUsageTracker {
         stateLock.unlock()
     }
 
-    private func finishQuery(generation: UInt64, result: BrowserDomainTrackerState.QueryResult) {
+    private func finishQuery(generation: UInt64, bundleIdentifier: String, outcome: FetchOutcome) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.stateLock.lock()
-            self.state.completeQuery(generation: generation, result: result)
+            switch outcome {
+            case .success(let domain):
+                self.state.completeQuery(generation: generation, result: .success(domain: domain))
+                self.backoffState.recordSuccess(bundleID: bundleIdentifier)
+            case .tccDenied:
+                self.state.completeQuery(generation: generation, result: .failure)
+                self.backoffState.recordTCCDenied(bundleID: bundleIdentifier)
+            case .transientFailure:
+                self.state.completeQuery(generation: generation, result: .failure)
+                self.backoffState.recordTransientFailure(bundleID: bundleIdentifier, now: Date())
+            }
             self.stateLock.unlock()
+
+            switch outcome {
+            case .success:
+                self.onAutomationSucceeded?(bundleIdentifier)
+            case .tccDenied:
+                self.onAutomationDenied?(bundleIdentifier)
+            case .transientFailure:
+                break
+            }
         }
     }
 }

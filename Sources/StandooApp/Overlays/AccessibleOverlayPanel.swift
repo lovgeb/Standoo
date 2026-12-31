@@ -70,7 +70,7 @@ final class OverlayFocusCoordinator {
         recordPreviousFrontmostAppIfNeeded()
         activeFocusedPanelIDs.insert(ObjectIdentifier(panel))
 
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
 
         if setInitialFocus {

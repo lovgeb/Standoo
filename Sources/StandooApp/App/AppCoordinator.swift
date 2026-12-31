@@ -20,6 +20,9 @@ public final class AppCoordinator {
             if oldValue.menuBarDisplayMode != settings.menuBarDisplayMode {
                 statusBarController?.updateDisplay()
             }
+            if oldValue.browserTracking != settings.browserTracking {
+                permissions.refreshAutomationStatuses(for: settings.browserTracking)
+            }
             if oldValue.pauseDuringMeetings != settings.pauseDuringMeetings ||
                 oldValue.pauseOnCameraOnly != settings.pauseOnCameraOnly {
                 MeetingMonitor.shared.configureMonitoring(
@@ -30,6 +33,8 @@ public final class AppCoordinator {
         }
     }
 
+    @ObservationIgnored public let permissions = SystemPermissionsManager()
+
     public var selectedSettingsTab: SettingsTab = .screenBreaks
     public private(set) var engineState: EngineState = .running
     public private(set) var secondsUntilNextBreak: Int = 1200
@@ -39,6 +44,11 @@ public final class AppCoordinator {
     public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
     public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
     public private(set) var nextUpcomingPlannedBreak: PlannedBreak?
+    public private(set) var manualPauseRemainingSeconds: Int?
+    public private(set) var hotKeyStatuses: [HotKeyAction: HotKeyRegistrationStatus] = [:]
+    public var corruptSettingsBackupURL: URL?
+    public var corruptSettingsErrorMessage: String?
+    public var settingsSaveErrorMessage: String?
     public private(set) var cachedRecentStats: [DailyStats] = []
 
     private let settingsStore = SettingsStore()
@@ -52,9 +62,11 @@ public final class AppCoordinator {
     @ObservationIgnored private var statusBarController: StatusBarController?
     @ObservationIgnored private var settingsWindowController: SettingsWindowController?
     @ObservationIgnored private var tickTimer: Timer?
+    @ObservationIgnored private var previewTimer: Timer?
     @ObservationIgnored private var isFocusFilterPaused: Bool = false
     @ObservationIgnored private var statsDirtyTicks: Int = 0
     @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var hasShownCorruptSettingsAlert = false
     @ObservationIgnored private var lastURLCommandDate: Date?
     @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
@@ -67,10 +79,13 @@ public final class AppCoordinator {
     }()
 
     private init() {
-        let loadedSettings = settingsStore.load()
+        let loadResult = settingsStore.loadWithStatus()
+        let loadedSettings = loadResult.settings
         let todayKey = DailyStats.dateKey(for: Date())
         let loadedStats = statsStore.loadDay(dateKey: todayKey)
         self.settings = loadedSettings
+        self.corruptSettingsBackupURL = loadResult.corruptBackupURL
+        self.corruptSettingsErrorMessage = loadResult.errorDescription
         self.todayStats = loadedStats
         self.engine = BreakSchedulerEngine(settings: loadedSettings, initialStats: loadedStats)
         self.currentScore = engine.screenScore
@@ -84,6 +99,9 @@ public final class AppCoordinator {
         hasStarted = true
 
         wireCallbacks()
+        permissions.bind { [weak self] in
+            self?.settings.browserTracking ?? []
+        }
         statusBarController = StatusBarController(coordinator: self)
         settingsWindowController = SettingsWindowController(coordinator: self)
         registerHotKeys()
@@ -101,14 +119,39 @@ public final class AppCoordinator {
 
         if !settings.hasCompletedOnboarding {
             settingsWindowController?.showOnboarding()
+        } else {
+            startTickLoop()
         }
 
-        startTickLoop()
+        syncPublishedState()
+        presentCorruptSettingsAlertIfNeeded()
+    }
+
+    public func completeOnboarding() {
+        if !settings.hasCompletedOnboarding {
+            settings.hasCompletedOnboarding = true
+        }
+        previewTimer?.invalidate()
+        previewTimer = nil
+        if tickTimer == nil {
+            startTickLoop()
+        }
         syncPublishedState()
     }
 
     public var canPostponeToday: Bool { engine.canPostponeToday }
+    public var postponesRemainingToday: Int { engine.postponesRemainingToday }
     public var canAdvanceSkipToday: Bool { engine.canAdvanceSkipToday }
+    public var advanceSkipsRemainingToday: Int { engine.advanceSkipsRemainingToday }
+
+    public var preBreakCapabilities: PreBreakCapabilities {
+        PreBreakCapabilities(
+            canPostponeToday: engine.canPostponeToday,
+            postponesRemainingToday: engine.postponesRemainingToday,
+            canAdvanceSkipToday: engine.canAdvanceSkipToday,
+            advanceSkipsRemainingToday: engine.advanceSkipsRemainingToday
+        )
+    }
 
     public func startNextBreakNow(isExternalURL: Bool = false, allowExternalSideEffects: Bool = false) {
         applyEffects(engine.startNextBreakNow(isExternalURL: isExternalURL, allowExternalSideEffects: allowExternalSideEffects))
@@ -148,6 +191,9 @@ public final class AppCoordinator {
     public func previewBreakScreen() {
         applyEffects(engine.startCustomBreak(seconds: 8, message: "Previewing your calm Standoo break screen.", isPreview: true))
         syncPublishedState()
+        if tickTimer == nil {
+            startPreviewTickLoop()
+        }
     }
 
     public func previewWellnessReminder(_ custom: CustomWellnessReminder) {
@@ -252,11 +298,62 @@ public final class AppCoordinator {
         syncPublishedState()
     }
 
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        let actual = permissions.setLaunchAtLogin(enabled)
+        if settings.launchAtLogin != actual {
+            settings.launchAtLogin = actual
+        }
+    }
+
+    public func setHotKeysSuspended(_ suspended: Bool) {
+        hotKeyStatuses = GlobalHotKeyManager.shared.setSuspended(suspended)
+    }
+
+    public func dismissCorruptSettingsNotice() {
+        corruptSettingsBackupURL = nil
+        corruptSettingsErrorMessage = nil
+    }
+
+    public func quitApp() {
+        flushStatsBeforeTerminate()
+        NSApp.terminate(nil)
+    }
+
     public func flushStatsBeforeTerminate() {
-        settingsStore.save(settings)
-        settingsStore.flush()
+        persistSettingsNow()
         statsStore.save(engine.dailyStats)
         statsStore.flush()
+    }
+
+    private func persistSettingsNow() {
+        handleSettingsSaveResult(settingsStore.saveSync(settings))
+    }
+
+    private func handleSettingsSaveResult(_ result: Result<Void, Error>) {
+        switch result {
+        case .success:
+            if settingsSaveErrorMessage != nil {
+                settingsSaveErrorMessage = nil
+            }
+        case .failure(let error):
+            settingsSaveErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func presentCorruptSettingsAlertIfNeeded() {
+        guard !hasShownCorruptSettingsAlert, let backupURL = corruptSettingsBackupURL else { return }
+        hasShownCorruptSettingsAlert = true
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Standoo Reset Corrupted Settings"
+            alert.informativeText = "Your previous settings.json could not be read, so Standoo backed it up to \(backupURL.lastPathComponent) and loaded default settings."
+            alert.addButton(withTitle: "Reveal Backup in Finder")
+            alert.addButton(withTitle: "OK")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting([backupURL])
+            }
+        }
     }
 
     public func handleURL(_ url: URL) {
@@ -360,7 +457,7 @@ public final class AppCoordinator {
         alert.informativeText = describeURLCommand(command)
         alert.addButton(withTitle: "Allow")
         alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -392,8 +489,22 @@ public final class AppCoordinator {
         overlayController.onLockScreen = { [weak self] in self?.lockMacScreen() }
 
         preBreakHUDController.onStartNow = { [weak self] in self?.startNextBreakNow() }
-        preBreakHUDController.onPostpone = { [weak self] secs in self?.postponeBreak(by: secs) }
-        preBreakHUDController.onAdvanceSkip = { [weak self] in self?.skipOrAdvanceSkip() }
+        preBreakHUDController.onPostpone = { [weak self] secs in
+            guard let self = self else { return false }
+            let effects = self.engine.postponeBreak(by: secs)
+            guard !effects.isEmpty else { return false }
+            self.applyEffects(effects)
+            self.syncPublishedState()
+            return true
+        }
+        preBreakHUDController.onAdvanceSkip = { [weak self] in
+            guard let self = self else { return false }
+            let effects = self.engine.advanceSkipNextBreak()
+            guard !effects.isEmpty else { return false }
+            self.applyEffects(effects)
+            self.syncPublishedState()
+            return true
+        }
 
         wellnessOverlayController.onCheckOff = { [weak self] sourceId in
             self?.engine.wellnessEngine.acknowledgeCheckOff(sourceId: sourceId)
@@ -401,6 +512,23 @@ public final class AppCoordinator {
 
         naturalBreakToastController.onUndo = { [weak self] in
             self?.undoNaturalBreakDecision()
+        }
+
+        ActiveUsageTracker.shared.onAutomationDenied = { [weak self] bundleID in
+            Task { @MainActor in
+                self?.permissions.recordAutomationDenied(bundleID: bundleID)
+            }
+        }
+        ActiveUsageTracker.shared.onAutomationSucceeded = { [weak self] bundleID in
+            Task { @MainActor in
+                self?.permissions.recordAutomationSucceeded(bundleID: bundleID)
+            }
+        }
+
+        settingsStore.onSaveResult = { [weak self] result in
+            Task { @MainActor in
+                self?.handleSettingsSaveResult(result)
+            }
         }
     }
 
@@ -428,7 +556,7 @@ public final class AppCoordinator {
         skipOrAdvanceSkip()
     }
     private func registerHotKeys() {
-        GlobalHotKeyManager.shared.configure(config: settings.hotKeys) { [weak self] action in
+        hotKeyStatuses = GlobalHotKeyManager.shared.configure(config: settings.hotKeys) { [weak self] action in
             guard let self = self else { return }
             switch action {
             case .toggleQuickLook: self.toggleQuickLook()
@@ -456,6 +584,28 @@ public final class AppCoordinator {
             }
         }
         tickTimer?.tolerance = 0.2
+    }
+
+    private func startPreviewTickLoop() {
+        previewTimer?.invalidate()
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if !self.engine.isOnBreak || self.tickTimer != nil {
+                    self.previewTimer?.invalidate()
+                    self.previewTimer = nil
+                    return
+                }
+                let effects = self.engine.tick(now: Date(), snapshot: ActivitySnapshot())
+                self.applyEffects(effects)
+                self.syncPublishedState()
+                if !self.engine.isOnBreak {
+                    self.previewTimer?.invalidate()
+                    self.previewTimer = nil
+                }
+            }
+        }
+        previewTimer?.tolerance = 0.1
     }
 
     private func performTick() {
@@ -548,7 +698,8 @@ public final class AppCoordinator {
                     nextKind: nextKind,
                     secondsRemaining: secondsRemaining,
                     visibleSeconds: visibleSeconds,
-                    settings: settings
+                    settings: settings,
+                    capabilities: preBreakCapabilities
                 )
             case .hidePreBreakHUD:
                 preBreakHUDController.hidePreBreakBanner()
@@ -588,6 +739,8 @@ public final class AppCoordinator {
     }
 
     private func syncPublishedState() {
+        let now = Date()
+
         let newEngineState = engine.state
         if engineState != newEngineState {
             engineState = newEngineState
@@ -623,8 +776,13 @@ public final class AppCoordinator {
             deferredPlannedBreak = newDeferredPlannedBreak
         }
 
+        let newManualPauseRemaining = MenuBarStateFormatter.manualPauseRemainingSeconds(state: engine.state, now: now)
+        if manualPauseRemainingSeconds != newManualPauseRemaining {
+            manualPauseRemainingSeconds = newManualPauseRemaining
+        }
+
         let newNextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
-            after: Date(),
+            after: now,
             plannedBreaks: settings.plannedBreaks
         )?.item
         if nextUpcomingPlannedBreak != newNextUpcomingPlannedBreak {

@@ -12,8 +12,8 @@ public final class PreBreakHUDController {
     private var cursorTimer: Timer?
 
     public var onStartNow: (() -> Void)?
-    public var onPostpone: ((Int) -> Void)?
-    public var onAdvanceSkip: (() -> Void)?
+    public var onPostpone: ((Int) -> Bool)?
+    public var onAdvanceSkip: (() -> Bool)?
 
     public init() {}
 
@@ -21,7 +21,8 @@ public final class PreBreakHUDController {
         nextKind: BreakKind,
         secondsRemaining: Int,
         visibleSeconds: Int,
-        settings: AppSettings
+        settings: AppSettings,
+        capabilities: PreBreakCapabilities
     ) {
         preBreakDismissTimer.cancel()
         let panel = ensureHUDPanel()
@@ -40,20 +41,22 @@ public final class PreBreakHUDController {
             nextKind: nextKind,
             secondsRemaining: secondsRemaining,
             allowAdvanceSkip: settings.allowAdvanceSkip,
+            capabilities: capabilities,
             onStartNow: { [weak self] in
                 self?.hidePreBreakBanner()
                 self?.onStartNow?()
             },
             onPostponeFive: { [weak self] in
+                guard self?.onPostpone?(300) == true else { return }
                 self?.hidePreBreakBanner()
-                self?.onPostpone?(300)
             },
             onSecondaryAction: { [weak self] in
-                self?.hidePreBreakBanner()
                 if settings.allowAdvanceSkip {
-                    self?.onAdvanceSkip?()
+                    guard self?.onAdvanceSkip?() == true else { return }
+                    self?.hidePreBreakBanner()
                 } else {
-                    self?.onPostpone?(900)
+                    guard self?.onPostpone?(900) == true else { return }
+                    self?.hidePreBreakBanner()
                 }
             },
             onDismiss: { [weak self] in
@@ -241,6 +244,7 @@ private struct PreBreakBannerView: View {
     let nextKind: BreakKind
     let secondsRemaining: Int
     let allowAdvanceSkip: Bool
+    let capabilities: PreBreakCapabilities
     let onStartNow: () -> Void
     let onPostponeFive: () -> Void
     let onSecondaryAction: () -> Void
@@ -274,9 +278,13 @@ private struct PreBreakBannerView: View {
                 Button("+5m", action: onPostponeFive)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(!capabilities.canPostponeToday)
+                    .help(postponeHelpText)
                 Button(allowAdvanceSkip ? "Skip" : "+15m", action: onSecondaryAction)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(allowAdvanceSkip ? !capabilities.canAdvanceSkipToday : !capabilities.canPostponeToday)
+                    .help(allowAdvanceSkip ? advanceSkipHelpText : postponeHelpText)
             }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
@@ -296,6 +304,20 @@ private struct PreBreakBannerView: View {
             Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
         )
         .onHover(perform: onHoverChanged)
+    }
+
+    private var postponeHelpText: String {
+        if capabilities.canPostponeToday {
+            return "\(capabilities.postponesRemainingToday) postpone(s) remaining today"
+        }
+        return "Daily postpone limit reached"
+    }
+
+    private var advanceSkipHelpText: String {
+        if capabilities.canAdvanceSkipToday {
+            return "\(capabilities.advanceSkipsRemainingToday) advance skip(s) remaining today"
+        }
+        return "Daily advance skip limit reached"
     }
 }
 

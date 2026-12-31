@@ -11,6 +11,43 @@ public enum HotKeyAction: UInt32, CaseIterable {
     case skipOrEndBreak = 6
     case postponeBreak = 7
     case focusActiveHUD = 8
+
+    public var slot: HotKeySlot {
+        switch self {
+        case .toggleQuickLook: return .toggleQuickLook
+        case .startNextBreak: return .startNextBreak
+        case .startCustomBreak: return .startCustomBreak
+        case .togglePause: return .togglePause
+        case .restartCycle: return .restartCycle
+        case .skipOrEndBreak: return .skipOrEndBreak
+        case .postponeBreak: return .postponeBreak
+        case .focusActiveHUD: return .focusActiveHUD
+        }
+    }
+
+    public init(slot: HotKeySlot) {
+        switch slot {
+        case .toggleQuickLook: self = .toggleQuickLook
+        case .startNextBreak: self = .startNextBreak
+        case .startCustomBreak: self = .startCustomBreak
+        case .togglePause: self = .togglePause
+        case .restartCycle: self = .restartCycle
+        case .skipOrEndBreak: self = .skipOrEndBreak
+        case .postponeBreak: self = .postponeBreak
+        case .focusActiveHUD: self = .focusActiveHUD
+        }
+    }
+}
+
+public enum HotKeyRegistrationStatus: Equatable {
+    case registered
+    case disabled
+    case conflict(OSStatus)
+
+    public var isConflict: Bool {
+        if case .conflict = self { return true }
+        return false
+    }
 }
 
 public final class GlobalHotKeyManager {
@@ -19,6 +56,8 @@ public final class GlobalHotKeyManager {
     private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     private var eventHandlerRef: EventHandlerRef?
     private var handler: ((HotKeyAction) -> Void)?
+    private var lastConfig: HotKeysConfig?
+    private var isSuspended: Bool = false
 
     private static let signature: OSType = 0x53544E44 // "STND"
 
@@ -33,18 +72,30 @@ public final class GlobalHotKeyManager {
         }
     }
 
-    public func configure(config: HotKeysConfig, onTrigger: @escaping (HotKeyAction) -> Void) {
+    @discardableResult
+    public func configure(config: HotKeysConfig, onTrigger: @escaping (HotKeyAction) -> Void) -> [HotKeyAction: HotKeyRegistrationStatus] {
         self.handler = onTrigger
-        unregisterAll()
+        self.lastConfig = config
+        if isSuspended {
+            unregisterAll()
+            return statusSnapshotForSuspended(config: config)
+        }
+        return applyRegistration(config: config)
+    }
 
-        register(action: .toggleQuickLook, binding: config.toggleQuickLook)
-        register(action: .startNextBreak, binding: config.startNextBreak)
-        register(action: .startCustomBreak, binding: config.startCustomBreak)
-        register(action: .togglePause, binding: config.togglePause)
-        register(action: .restartCycle, binding: config.restartCycle)
-        register(action: .skipOrEndBreak, binding: config.skipOrEndBreak)
-        register(action: .postponeBreak, binding: config.postponeBreak)
-        register(action: .focusActiveHUD, binding: config.focusActiveHUD)
+    @discardableResult
+    public func setSuspended(_ suspended: Bool) -> [HotKeyAction: HotKeyRegistrationStatus] {
+        isSuspended = suspended
+        if suspended {
+            unregisterAll()
+            if let config = lastConfig {
+                return statusSnapshotForSuspended(config: config)
+            }
+            return [:]
+        } else if let config = lastConfig {
+            return applyRegistration(config: config)
+        }
+        return [:]
     }
 
     public func unregisterAll() {
@@ -54,8 +105,26 @@ public final class GlobalHotKeyManager {
         hotKeyRefs.removeAll()
     }
 
-    private func register(action: HotKeyAction, binding: HotKeyBinding) {
-        guard binding.isEnabled else { return }
+    private func statusSnapshotForSuspended(config: HotKeysConfig) -> [HotKeyAction: HotKeyRegistrationStatus] {
+        var statuses: [HotKeyAction: HotKeyRegistrationStatus] = [:]
+        for action in HotKeyAction.allCases {
+            let binding = config[action.slot]
+            statuses[action] = (binding.isEnabled && binding.isAssigned) ? .registered : .disabled
+        }
+        return statuses
+    }
+
+    private func applyRegistration(config: HotKeysConfig) -> [HotKeyAction: HotKeyRegistrationStatus] {
+        unregisterAll()
+        var statuses: [HotKeyAction: HotKeyRegistrationStatus] = [:]
+        for action in HotKeyAction.allCases {
+            statuses[action] = register(action: action, binding: config[action.slot])
+        }
+        return statuses
+    }
+
+    private func register(action: HotKeyAction, binding: HotKeyBinding) -> HotKeyRegistrationStatus {
+        guard binding.isEnabled, binding.isAssigned else { return .disabled }
         var hotKeyRef: EventHotKeyRef?
         let id = EventHotKeyID(signature: Self.signature, id: action.rawValue)
         let status = RegisterEventHotKey(
@@ -68,7 +137,9 @@ public final class GlobalHotKeyManager {
         )
         if status == noErr, let ref = hotKeyRef {
             hotKeyRefs[action.rawValue] = ref
+            return .registered
         }
+        return .conflict(status)
     }
 
     private func installEventHandler() {
