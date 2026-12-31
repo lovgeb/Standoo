@@ -1,4 +1,9 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+import Dispatch
 import Foundation
 
 public struct AutomationExecutionResult: Equatable, Sendable {
@@ -103,7 +108,11 @@ public final class AutomationProcessRunner {
         case .appleScript:
             return .success((URL(fileURLWithPath: "/usr/bin/osascript"), ["-e", payload]))
         case .shellScript:
+            #if os(macOS)
             return .success((URL(fileURLWithPath: "/bin/zsh"), ["-c", payload]))
+            #else
+            return .success((URL(fileURLWithPath: "/bin/sh"), ["-c", payload]))
+            #endif
         }
     }
 
@@ -254,7 +263,11 @@ public final class AutomationProcessRunner {
                     state.lock.unlock()
                     guard !alreadyDone else { return }
                     if proc.isRunning && pid > 0 {
+                        #if canImport(Darwin)
                         _ = Darwin.kill(pid, SIGKILL)
+                        #elseif canImport(Glibc)
+                        _ = Glibc.kill(pid, SIGKILL)
+                        #endif
                     }
                 }
                 state.lock.lock()
@@ -373,12 +386,24 @@ public final class AutomationProcessRunner {
 
         while collected.count < maxBytes {
             var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            #if canImport(Darwin)
             let pollResult = Darwin.poll(&pfd, 1, 0)
+            #elseif canImport(Glibc)
+            let pollResult = Glibc.poll(&pfd, 1, 0)
+            #else
+            let pollResult: Int32 = 0
+            #endif
             guard pollResult > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
                 break
             }
             let toRead = min(temp.count, maxBytes - collected.count)
+            #if canImport(Darwin)
             let bytesRead = Darwin.read(fd, &temp, toRead)
+            #elseif canImport(Glibc)
+            let bytesRead = Glibc.read(fd, &temp, toRead)
+            #else
+            let bytesRead = 0
+            #endif
             guard bytesRead > 0 else { break }
             collected.append(contentsOf: temp[0..<bytesRead])
         }
