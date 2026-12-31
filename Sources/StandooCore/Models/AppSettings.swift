@@ -929,7 +929,9 @@ public struct AppSettings: Codable, Equatable {
         trackAppUsage: Bool,
         browserTracking: [BrowserTrackingPreference],
         automations: [AutomationRule],
-        hotKeys: HotKeysConfig
+        hotKeys: HotKeysConfig,
+        enableURLSchemeControl: Bool = false,
+        confirmPrivilegedURLActions: Bool = true
     ) {
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.launchAtLogin = launchAtLogin
@@ -1000,6 +1002,8 @@ public struct AppSettings: Codable, Equatable {
         self.browserTracking = browserTracking
         self.automations = automations
         self.hotKeys = hotKeys
+        self.enableURLSchemeControl = enableURLSchemeControl
+        self.confirmPrivilegedURLActions = confirmPrivilegedURLActions
     }
 
 }
