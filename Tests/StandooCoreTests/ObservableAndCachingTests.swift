@@ -7,7 +7,7 @@ final class ObservableAndCachingTests: XCTestCase {
     // MARK: - Observation & Equality Guard Regression Tests
 
     @Observable
-    private final class MockObservableCoordinator {
+    final class MockObservableCoordinator {
         var settings: AppSettings = .default
         var engineState: EngineState = .running
         var secondsUntilNextBreak: Int = 1200
@@ -205,7 +205,7 @@ final class ObservableAndCachingTests: XCTestCase {
         XCTAssertFalse(paused.appearsDisabled)
 
         let session = ActiveBreakSession(
-            kind: .stand,
+            kind: .standUp,
             title: "Stand Up",
             subtitle: "Stretch",
             startedAt: Date(),
@@ -217,7 +217,7 @@ final class ObservableAndCachingTests: XCTestCase {
             state: .onBreak(session),
             secondsUntilNextBreak: 45
         )
-        XCTAssertEqual(onBreak.symbolName, BreakKind.stand.symbolName)
+        XCTAssertEqual(onBreak.symbolName, BreakKind.standUp.symbolName)
         XCTAssertEqual(onBreak.title, " 45s")
         XCTAssertFalse(onBreak.appearsDisabled)
     }
