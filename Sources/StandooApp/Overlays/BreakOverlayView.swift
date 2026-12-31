@@ -315,8 +315,11 @@ struct BreakOverlayView: View {
                             .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
                     } else if session.canSkip {
                         actionButton(title: "Skip Break", icon: "forward.fill", primary: false, action: onSkip)
-                        if canPostpone {
+                        if !session.kind.isPlanned && settings.dailyPostponeLimit > 0 {
                             actionButton(title: "+5m", icon: "clock.arrow.circlepath", primary: false, action: onPostponeFive)
+                                .disabled(!session.canPostpone)
+                                .opacity(session.canPostpone ? 1.0 : 0.45)
+                                .help(session.canPostpone ? "Postpone break by 5 minutes" : "Daily postpone limit reached")
                         }
                     } else {
                         Label("Skip in \(session.skipUnlockRemaining)s", systemImage: "hourglass")

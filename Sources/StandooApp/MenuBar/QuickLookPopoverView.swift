@@ -125,12 +125,15 @@ struct QuickLookPopoverView: View {
                         .stroke(DesignTokens.controlTrack, lineWidth: 6)
                         .decorativeAccessibilityHidden()
                     Circle()
-                        .trim(from: 0, to: CGFloat(score.totalScore) / 100.0)
-                        .stroke(DesignTokens.scoreColor(for: score.totalScore), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
+                        .stroke(
+                            score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : Color.secondary.opacity(0.25),
+                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                        )
                         .rotationEffect(.degrees(-90))
                         .decorativeAccessibilityHidden()
                     VStack(spacing: 0) {
-                        Text("\(score.totalScore)")
+                        Text(score.hasActivity ? "\(score.totalScore)" : "--")
                             .font(DesignTokens.Typography.metricValue)
                             .monospacedDigit()
                         Text("Score")
@@ -155,7 +158,7 @@ struct QuickLookPopoverView: View {
             .frame(maxWidth: .infinity)
             .glassCard(cornerRadius: 12, padding: 10)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Screen Score: \(coordinator.currentScore.totalScore) out of 100, \(coordinator.currentScore.gradeLabel), \(coordinator.todayStats.completedBreaks) breaks completed, \(coordinator.todayStats.standBreaksCompleted) stand breaks")
+            .accessibilityLabel("Screen Score: \(coordinator.currentScore.hasActivity ? "\(coordinator.currentScore.totalScore) out of 100, \(coordinator.currentScore.gradeLabel)" : coordinator.currentScore.gradeLabel), \(coordinator.todayStats.completedBreaks) breaks completed, \(coordinator.todayStats.standBreaksCompleted) stand breaks")
         }
     }
 
@@ -181,14 +184,23 @@ struct QuickLookPopoverView: View {
     }
 
     private func deferredPlannedBanner(_ info: DeferredPlannedBreakInfo) -> some View {
-        HStack(spacing: 8) {
+        let detailText: String
+        if !info.reasons.isEmpty {
+            detailText = "Deferred: \(info.reasons.map { $0.displayName }.sorted().joined(separator: ", "))"
+        } else if let cooldown = info.cooldownRemaining, cooldown > 0 {
+            detailText = "Resuming in \(cooldown)s"
+        } else {
+            detailText = "Deferred"
+        }
+
+        return HStack(spacing: 8) {
             Image(systemName: info.plannedBreak.icon)
                 .foregroundStyle(DesignTokens.textAmber)
                 .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(info.plannedBreak.name) waiting")
                     .font(DesignTokens.Typography.captionEmphasis)
-                Text("Deferred: \(info.reasons.map { $0.displayName }.sorted().joined(separator: ", "))")
+                Text(detailText)
                     .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -12,12 +12,13 @@ struct StatsDashboardView: View {
         let stats = coordinator.todayStats
         let score = coordinator.currentScore
         let recent = coordinator.recentSevenDaysStats()
-        let recentScores: [(day: DailyStats, score: Int, spokenDate: String)] = recent.map { day in
-            let dayScore = ScreenScoreCalculator.calculate(
+        let activeDays: [(day: DailyStats, score: Int, spokenDate: String)] = recent.compactMap { day in
+            let breakdown = ScreenScoreCalculator.calculate(
                 stats: day,
                 targetIntervalMinutes: coordinator.settings.workIntervalMinutes
-            ).totalScore
-            return (day: day, score: dayScore, spokenDate: Self.spokenDate(from: day.dateKey))
+            )
+            guard breakdown.hasActivity else { return nil }
+            return (day: day, score: breakdown.totalScore, spokenDate: Self.spokenDate(from: day.dateKey))
         }
 
         ScrollView {
@@ -48,12 +49,15 @@ struct StatsDashboardView: View {
                             .stroke(DesignTokens.controlTrack, lineWidth: 12)
                             .decorativeAccessibilityHidden()
                         Circle()
-                            .trim(from: 0, to: CGFloat(score.totalScore) / 100.0)
-                            .stroke(DesignTokens.scoreColor(for: score.totalScore), style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                            .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
+                            .stroke(
+                                score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : Color.secondary.opacity(0.25),
+                                style: StrokeStyle(lineWidth: 12, lineCap: .round)
+                            )
                             .rotationEffect(.degrees(-90))
                             .decorativeAccessibilityHidden()
                         VStack(spacing: 2) {
-                            Text("\(score.totalScore)")
+                            Text(score.hasActivity ? "\(score.totalScore)" : "--")
                                 .font(DesignTokens.Typography.scoreValue)
                                 .monospacedDigit()
                             Text(score.gradeLabel)
@@ -64,11 +68,11 @@ struct StatsDashboardView: View {
                     .frame(width: scoreGaugeSize, height: scoreGaugeSize)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Screen Score")
-                    .accessibilityValue("\(score.totalScore) out of 100, \(score.gradeLabel)")
+                    .accessibilityValue(score.hasActivity ? "\(score.totalScore) out of 100, \(score.gradeLabel)" : score.gradeLabel)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.textTeal)
-                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.textMint)
+                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.textTeal, hasActivity: score.hasActivity)
+                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.textMint, hasActivity: score.hasActivity)
                         Text("Advance skips deduct 4 points; regular skips deduct 6 points. Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -90,25 +94,40 @@ struct StatsDashboardView: View {
                     Text("7-Day Screen Score Trend")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Chart {
-                        ForEach(recentScores, id: \.day.id) { entry in
-                            BarMark(
-                                x: .value("Day", String(entry.day.dateKey.suffix(5))),
-                                y: .value("Score", entry.score)
-                            )
-                            .foregroundStyle(DesignTokens.scoreColor(for: entry.score).gradient)
-                            .cornerRadius(5)
-                            .accessibilityLabel(entry.spokenDate)
-                            .accessibilityValue("\(entry.score) out of 100")
+                    if activeDays.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "chart.bar")
+                                .font(.title2.weight(.light))
+                                .foregroundStyle(.secondary)
+                                .decorativeAccessibilityHidden()
+                            Text("No Screen Score history yet. Complete a focus session to start your 7-day trend.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
                         }
-                    }
-                    .chartYScale(domain: 0...100)
-                    .frame(minHeight: 170)
-                    .accessibilityChartDescriptor(
-                        SevenDayScoreChartDescriptor(
-                            entries: recentScores.map { ($0.spokenDate, $0.score) }
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .padding(.vertical, 12)
+                    } else {
+                        Chart {
+                            ForEach(activeDays, id: \.day.id) { entry in
+                                BarMark(
+                                    x: .value("Day", String(entry.day.dateKey.suffix(5))),
+                                    y: .value("Score", entry.score)
+                                )
+                                .foregroundStyle(DesignTokens.scoreColor(for: entry.score).gradient)
+                                .cornerRadius(5)
+                                .accessibilityLabel(entry.spokenDate)
+                                .accessibilityValue("\(entry.score) out of 100")
+                            }
+                        }
+                        .chartYScale(domain: 0...100)
+                        .frame(minHeight: 170)
+                        .accessibilityChartDescriptor(
+                            SevenDayScoreChartDescriptor(
+                                entries: activeDays.map { ($0.spokenDate, $0.score) }
+                            )
                         )
-                    )
+                    }
                 }
                 .glassCard(cornerRadius: 14, padding: 16)
 
@@ -153,19 +172,21 @@ struct StatsDashboardView: View {
         }
     }
 
-    private func scoreBar(title: String, value: Int, max: Int, color: Color) -> some View {
+    private func scoreBar(title: String, value: Int, max: Int, color: Color, hasActivity: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.subheadline.weight(.medium))
                 Spacer()
-                Text("\(value) / \(max)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text(hasActivity ? "\(value) / \(max)" : "-- / \(max)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
-            ProgressView(value: Double(value), total: Double(max))
-                .tint(color)
+            ProgressView(value: hasActivity ? Double(value) : 0, total: Double(max))
+                .tint(hasActivity ? color : .secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue("\(value) out of \(max)")
+        .accessibilityValue(hasActivity ? "\(value) out of \(max)" : "No activity yet")
     }
 
     private func metricCard(title: String, value: String, icon: String) -> some View {

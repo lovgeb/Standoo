@@ -8,9 +8,21 @@ struct WellnessSettingsView: View {
     var body: some View {
         Form {
             Section("Built-In Reminders") {
-                builtInRow(title: "Blink Reminder", symbol: "eye", config: $coordinator.settings.wellness.blink)
-                builtInRow(title: "Posture Check", symbol: "figure.seated.side", config: $coordinator.settings.wellness.posture)
-                builtInRow(title: "Stand-Up Nudge", symbol: "figure.stand", config: $coordinator.settings.wellness.standUp)
+                builtInRow(
+                    title: WellnessReminderKind.blink.defaultTitle,
+                    symbol: WellnessReminderKind.blink.defaultSymbolName,
+                    config: $coordinator.settings.wellness.blink
+                )
+                builtInRow(
+                    title: WellnessReminderKind.posture.defaultTitle,
+                    symbol: WellnessReminderKind.posture.defaultSymbolName,
+                    config: $coordinator.settings.wellness.posture
+                )
+                builtInRow(
+                    title: WellnessReminderKind.standUp.defaultTitle,
+                    symbol: WellnessReminderKind.standUp.defaultSymbolName,
+                    config: $coordinator.settings.wellness.standUp
+                )
             }
 
             Section("Behavior") {
@@ -23,7 +35,7 @@ struct WellnessSettingsView: View {
 
             Section("Custom Reminders (\(coordinator.settings.wellness.customReminders.count)/\(WellnessConfig.maxCustomReminders))") {
                 ForEach($coordinator.settings.wellness.customReminders) { $item in
-                    let displayTitle = item.title.isEmpty ? "Wellness Reminder" : item.title
+                    let displayTitle = item.displayTitle
                     HStack(spacing: 10) {
                         Image(systemName: item.symbolName)
                             .foregroundStyle(DesignTokens.textTeal)

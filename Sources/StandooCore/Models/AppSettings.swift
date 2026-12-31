@@ -315,6 +315,10 @@ public struct HotKeysConfig: Codable, Equatable {
     public var togglePause: HotKeyBinding
     public var restartCycle: HotKeyBinding
 
+    enum CodingKeys: String, CodingKey {
+        case toggleQuickLook, startNextBreak, startCustomBreak, togglePause, restartCycle
+    }
+
     public static let `default` = HotKeysConfig(
         toggleQuickLook: HotKeyBinding(keyCode: 37, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘L"),
         startNextBreak: HotKeyBinding(keyCode: 11, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘B"),
@@ -322,6 +326,18 @@ public struct HotKeysConfig: Codable, Equatable {
         togglePause: HotKeyBinding(keyCode: 35, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘P"),
         restartCycle: HotKeyBinding(keyCode: 15, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘R")
     )
+}
+
+extension HotKeysConfig {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let d = HotKeysConfig.default
+        self.toggleQuickLook = try container.decodeIfPresent(HotKeyBinding.self, forKey: .toggleQuickLook) ?? d.toggleQuickLook
+        self.startNextBreak = try container.decodeIfPresent(HotKeyBinding.self, forKey: .startNextBreak) ?? d.startNextBreak
+        self.startCustomBreak = try container.decodeIfPresent(HotKeyBinding.self, forKey: .startCustomBreak) ?? d.startCustomBreak
+        self.togglePause = try container.decodeIfPresent(HotKeyBinding.self, forKey: .togglePause) ?? d.togglePause
+        self.restartCycle = try container.decodeIfPresent(HotKeyBinding.self, forKey: .restartCycle) ?? d.restartCycle
+    }
 }
 
 public struct DaySchedule: Codable, Equatable, Identifiable {
@@ -371,6 +387,10 @@ public struct OfficeHoursConfig: Codable, Equatable {
     public var isEnabled: Bool
     public var schedules: [DaySchedule]
 
+    enum CodingKeys: String, CodingKey {
+        case isEnabled, schedules
+    }
+
     public init(isEnabled: Bool = false, schedules: [DaySchedule] = OfficeHoursConfig.defaultSchedules) {
         self.isEnabled = isEnabled
         self.schedules = schedules
@@ -391,6 +411,14 @@ public struct OfficeHoursConfig: Codable, Equatable {
     }
 }
 
+extension OfficeHoursConfig {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        self.schedules = try container.decodeIfPresent([DaySchedule].self, forKey: .schedules) ?? OfficeHoursConfig.defaultSchedules
+    }
+}
+
 public struct BuiltInWellnessConfig: Codable, Equatable {
     public var isEnabled: Bool
     public var intervalMinutes: Int
@@ -398,6 +426,10 @@ public struct BuiltInWellnessConfig: Codable, Equatable {
     public var position: ReminderPosition
     public var sound: SoundChoice
     public var message: String
+
+    enum CodingKeys: String, CodingKey {
+        case isEnabled, intervalMinutes, size, position, sound, message
+    }
 
     public init(
         isEnabled: Bool,
@@ -416,6 +448,18 @@ public struct BuiltInWellnessConfig: Codable, Equatable {
     }
 }
 
+extension BuiltInWellnessConfig {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        self.intervalMinutes = try container.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 20
+        self.size = try container.decodeIfPresent(ReminderSize.self, forKey: .size) ?? .medium
+        self.position = try container.decodeIfPresent(ReminderPosition.self, forKey: .position) ?? .topCenter
+        self.sound = try container.decodeIfPresent(SoundChoice.self, forKey: .sound) ?? .gentlePulse
+        self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+    }
+}
+
 public struct WellnessConfig: Codable, Equatable {
     public var blink: BuiltInWellnessConfig
     public var posture: BuiltInWellnessConfig
@@ -425,6 +469,11 @@ public struct WellnessConfig: Codable, Equatable {
     public var combineDueReminders: Bool
     public var rippleScreenOnReminder: Bool
     public var displayDurationSeconds: Int
+
+    enum CodingKeys: String, CodingKey {
+        case blink, posture, standUp, customReminders
+        case resetTimersAfterBreak, combineDueReminders, rippleScreenOnReminder, displayDurationSeconds
+    }
 
     public static let `default` = WellnessConfig(
         blink: BuiltInWellnessConfig(
@@ -461,6 +510,21 @@ public struct WellnessConfig: Codable, Equatable {
     public static let maxCustomReminders = 5
 }
 
+extension WellnessConfig {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WellnessConfig.default
+        self.blink = try container.decodeIfPresent(BuiltInWellnessConfig.self, forKey: .blink) ?? d.blink
+        self.posture = try container.decodeIfPresent(BuiltInWellnessConfig.self, forKey: .posture) ?? d.posture
+        self.standUp = try container.decodeIfPresent(BuiltInWellnessConfig.self, forKey: .standUp) ?? d.standUp
+        self.customReminders = try container.decodeIfPresent([CustomWellnessReminder].self, forKey: .customReminders) ?? d.customReminders
+        self.resetTimersAfterBreak = try container.decodeIfPresent(Bool.self, forKey: .resetTimersAfterBreak) ?? d.resetTimersAfterBreak
+        self.combineDueReminders = try container.decodeIfPresent(Bool.self, forKey: .combineDueReminders) ?? d.combineDueReminders
+        self.rippleScreenOnReminder = try container.decodeIfPresent(Bool.self, forKey: .rippleScreenOnReminder) ?? d.rippleScreenOnReminder
+        self.displayDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .displayDurationSeconds) ?? d.displayDurationSeconds
+    }
+}
+
 public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
     public var bundleIdentifier: String
     public var displayName: String
@@ -495,6 +559,10 @@ public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
 }
 
 public struct AppSettings: Codable, Equatable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int = AppSettings.currentSchemaVersion
+
     // General & Onboarding
     public var hasCompletedOnboarding: Bool
     public var launchAtLogin: Bool
@@ -585,6 +653,7 @@ public struct AppSettings: Codable, Equatable {
     public var hotKeys: HotKeysConfig
 
     public init(
+        schemaVersion: Int = AppSettings.currentSchemaVersion,
         hasCompletedOnboarding: Bool,
         launchAtLogin: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
@@ -653,6 +722,7 @@ public struct AppSettings: Codable, Equatable {
         automations: [AutomationRule],
         hotKeys: HotKeysConfig
     ) {
+        self.schemaVersion = schemaVersion
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.launchAtLogin = launchAtLogin
         self.menuBarDisplayMode = menuBarDisplayMode
@@ -722,76 +792,26 @@ public struct AppSettings: Codable, Equatable {
         self.hotKeys = hotKeys
     }
 
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = AppSettings.default
-        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? d.hasCompletedOnboarding
-        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
-        menuBarDisplayMode = try c.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? d.menuBarDisplayMode
-        showMenuBarIconOnAllDisplays = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIconOnAllDisplays) ?? d.showMenuBarIconOnAllDisplays
-        preferredLanguage = try c.decodeIfPresent(String.self, forKey: .preferredLanguage) ?? d.preferredLanguage
-        preset = try c.decodeIfPresent(BreakPreset.self, forKey: .preset) ?? d.preset
-        workIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .workIntervalMinutes) ?? d.workIntervalMinutes
-        shortBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .shortBreakSeconds) ?? d.shortBreakSeconds
-        longBreakEnabled = try c.decodeIfPresent(Bool.self, forKey: .longBreakEnabled) ?? d.longBreakEnabled
-        longBreakEveryNBreaks = try c.decodeIfPresent(Int.self, forKey: .longBreakEveryNBreaks) ?? d.longBreakEveryNBreaks
-        longBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .longBreakSeconds) ?? d.longBreakSeconds
-        standBreakEnabled = try c.decodeIfPresent(Bool.self, forKey: .standBreakEnabled) ?? d.standBreakEnabled
-        standBreakEveryNBreaks = try c.decodeIfPresent(Int.self, forKey: .standBreakEveryNBreaks) ?? d.standBreakEveryNBreaks
-        standBreakSeconds = try c.decodeIfPresent(Int.self, forKey: .standBreakSeconds) ?? d.standBreakSeconds
-        showPreBreakWarning = try c.decodeIfPresent(Bool.self, forKey: .showPreBreakWarning) ?? d.showPreBreakWarning
-        preBreakWarningSeconds = try c.decodeIfPresent(Int.self, forKey: .preBreakWarningSeconds) ?? d.preBreakWarningSeconds
-        preBreakVisibleSeconds = try c.decodeIfPresent(Int.self, forKey: .preBreakVisibleSeconds) ?? d.preBreakVisibleSeconds
-        showCursorCountdown = try c.decodeIfPresent(Bool.self, forKey: .showCursorCountdown) ?? d.showCursorCountdown
-        showOvertimeNudge = try c.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
-        overtimeNudgeMinutes = try c.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
-        skipDifficulty = try c.decodeIfPresent(SkipDifficulty.self, forKey: .skipDifficulty) ?? d.skipDifficulty
-        skipDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .skipDelaySeconds) ?? d.skipDelaySeconds
-        allowEndBreakEarly = try c.decodeIfPresent(Bool.self, forKey: .allowEndBreakEarly) ?? d.allowEndBreakEarly
-        endBreakEarlyRatio = try c.decodeIfPresent(Double.self, forKey: .endBreakEarlyRatio) ?? d.endBreakEarlyRatio
-        lockMacOnBreakStart = try c.decodeIfPresent(Bool.self, forKey: .lockMacOnBreakStart) ?? d.lockMacOnBreakStart
-        dailyPostponeLimit = try c.decodeIfPresent(Int.self, forKey: .dailyPostponeLimit) ?? d.dailyPostponeLimit
-        allowAdvanceSkip = try c.decodeIfPresent(Bool.self, forKey: .allowAdvanceSkip) ?? d.allowAdvanceSkip
-        dailyAdvanceSkipLimit = try c.decodeIfPresent(Int.self, forKey: .dailyAdvanceSkipLimit) ?? d.dailyAdvanceSkipLimit
-        holdWhileTypingOrDragging = try c.decodeIfPresent(Bool.self, forKey: .holdWhileTypingOrDragging) ?? d.holdWhileTypingOrDragging
-        pauseDuringMeetings = try c.decodeIfPresent(Bool.self, forKey: .pauseDuringMeetings) ?? d.pauseDuringMeetings
-        pauseOnCameraOnly = try c.decodeIfPresent(Bool.self, forKey: .pauseOnCameraOnly) ?? d.pauseOnCameraOnly
-        ignoredMicUIDs = try c.decodeIfPresent([String].self, forKey: .ignoredMicUIDs) ?? d.ignoredMicUIDs
-        excludedMeetingBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedMeetingBundleIDs) ?? d.excludedMeetingBundleIDs
-        pauseDuringVideo = try c.decodeIfPresent(Bool.self, forKey: .pauseDuringVideo) ?? d.pauseDuringVideo
-        videoDetectionMode = try c.decodeIfPresent(VideoDetectionMode.self, forKey: .videoDetectionMode) ?? d.videoDetectionMode
-        pauseDuringScreenRecording = try c.decodeIfPresent(Bool.self, forKey: .pauseDuringScreenRecording) ?? d.pauseDuringScreenRecording
-        excludedRecordingBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedRecordingBundleIDs) ?? d.excludedRecordingBundleIDs
-        pauseDuringFullscreenGames = try c.decodeIfPresent(Bool.self, forKey: .pauseDuringFullscreenGames) ?? d.pauseDuringFullscreenGames
-        pauseDuringCalendarEvents = try c.decodeIfPresent(Bool.self, forKey: .pauseDuringCalendarEvents) ?? d.pauseDuringCalendarEvents
-        deepFocusRules = try c.decodeIfPresent([DeepFocusAppRule].self, forKey: .deepFocusRules) ?? d.deepFocusRules
-        smartPauseCooldownSeconds = try c.decodeIfPresent(Int.self, forKey: .smartPauseCooldownSeconds) ?? d.smartPauseCooldownSeconds
-        idlePauseThresholdSeconds = try c.decodeIfPresent(Int.self, forKey: .idlePauseThresholdSeconds) ?? d.idlePauseThresholdSeconds
-        naturalBreakIdleThresholdSeconds = try c.decodeIfPresent(Int.self, forKey: .naturalBreakIdleThresholdSeconds) ?? d.naturalBreakIdleThresholdSeconds
-        naturalBreakRestartThresholdSeconds = try c.decodeIfPresent(Int.self, forKey: .naturalBreakRestartThresholdSeconds) ?? d.naturalBreakRestartThresholdSeconds
-        showNaturalBreakToast = try c.decodeIfPresent(Bool.self, forKey: .showNaturalBreakToast) ?? d.showNaturalBreakToast
-        officeHours = try c.decodeIfPresent(OfficeHoursConfig.self, forKey: .officeHours) ?? d.officeHours
-        plannedBreaks = try c.decodeIfPresent([PlannedBreak].self, forKey: .plannedBreaks) ?? d.plannedBreaks
-        breakScreenStyle = try c.decodeIfPresent(BreakScreenStyle.self, forKey: .breakScreenStyle) ?? d.breakScreenStyle
-        coverBackground = try c.decodeIfPresent(CoverBackgroundType.self, forKey: .coverBackground) ?? d.coverBackground
-        splitTexture = try c.decodeIfPresent(SplitTexturePreset.self, forKey: .splitTexture) ?? d.splitTexture
-        blurIntensity = try c.decodeIfPresent(Double.self, forKey: .blurIntensity) ?? d.blurIntensity
-        showClockDuringBreak = try c.decodeIfPresent(Bool.self, forKey: .showClockDuringBreak) ?? d.showClockDuringBreak
-        showMotivationalMessage = try c.decodeIfPresent(Bool.self, forKey: .showMotivationalMessage) ?? d.showMotivationalMessage
-        showBreathingRing = try c.decodeIfPresent(Bool.self, forKey: .showBreathingRing) ?? d.showBreathingRing
-        showSecondaryScreenTimer = try c.decodeIfPresent(Bool.self, forKey: .showSecondaryScreenTimer) ?? d.showSecondaryScreenTimer
-        pauseAnimations = try c.decodeIfPresent(Bool.self, forKey: .pauseAnimations) ?? false
-        customBreakMessages = try c.decodeIfPresent([String].self, forKey: .customBreakMessages) ?? d.customBreakMessages
-        standBreakMessages = try c.decodeIfPresent([String].self, forKey: .standBreakMessages) ?? d.standBreakMessages
-        wellness = try c.decodeIfPresent(WellnessConfig.self, forKey: .wellness) ?? d.wellness
-        breakStartSound = try c.decodeIfPresent(SoundChoice.self, forKey: .breakStartSound) ?? d.breakStartSound
-        breakEndSound = try c.decodeIfPresent(SoundChoice.self, forKey: .breakEndSound) ?? d.breakEndSound
-        preBreakSound = try c.decodeIfPresent(SoundChoice.self, forKey: .preBreakSound) ?? d.preBreakSound
-        soundVolume = try c.decodeIfPresent(Double.self, forKey: .soundVolume) ?? d.soundVolume
-        trackAppUsage = try c.decodeIfPresent(Bool.self, forKey: .trackAppUsage) ?? d.trackAppUsage
-        browserTracking = try c.decodeIfPresent([BrowserTrackingPreference].self, forKey: .browserTracking) ?? d.browserTracking
-        automations = try c.decodeIfPresent([AutomationRule].self, forKey: .automations) ?? d.automations
-        hotKeys = try c.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode, showMenuBarIconOnAllDisplays, preferredLanguage
+        case preset, workIntervalMinutes, shortBreakSeconds, longBreakEnabled, longBreakEveryNBreaks, longBreakSeconds
+        case standBreakEnabled, standBreakEveryNBreaks, standBreakSeconds
+        case showPreBreakWarning, preBreakWarningSeconds, preBreakVisibleSeconds, showCursorCountdown
+        case showOvertimeNudge, overtimeNudgeMinutes
+        case skipDifficulty, skipDelaySeconds, allowEndBreakEarly, endBreakEarlyRatio, lockMacOnBreakStart
+        case dailyPostponeLimit, allowAdvanceSkip, dailyAdvanceSkipLimit
+        case holdWhileTypingOrDragging, pauseDuringMeetings, pauseOnCameraOnly, ignoredMicUIDs, excludedMeetingBundleIDs
+        case pauseDuringVideo, videoDetectionMode, pauseDuringScreenRecording, excludedRecordingBundleIDs
+        case pauseDuringFullscreenGames, pauseDuringCalendarEvents, deepFocusRules, smartPauseCooldownSeconds
+        case idlePauseThresholdSeconds, naturalBreakIdleThresholdSeconds, naturalBreakRestartThresholdSeconds, showNaturalBreakToast
+        case officeHours, plannedBreaks
+        case breakScreenStyle, coverBackground, splitTexture, blurIntensity, showClockDuringBreak
+        case showMotivationalMessage, showBreathingRing, showSecondaryScreenTimer, pauseAnimations, customBreakMessages, standBreakMessages
+        case wellness
+        case breakStartSound, breakEndSound, preBreakSound, soundVolume
+        case trackAppUsage, browserTracking
+        case automations, hotKeys
     }
 
     public static let `default` = AppSettings(
@@ -873,4 +893,102 @@ public struct AppSettings: Codable, Equatable {
         automations: [],
         hotKeys: .default
     )
+}
+
+extension AppSettings {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings.default
+
+        self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+
+        // General & Onboarding
+        self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? d.hasCompletedOnboarding
+        self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
+        self.menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? d.menuBarDisplayMode
+        self.showMenuBarIconOnAllDisplays = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIconOnAllDisplays) ?? d.showMenuBarIconOnAllDisplays
+        self.preferredLanguage = try container.decodeIfPresent(String.self, forKey: .preferredLanguage) ?? d.preferredLanguage
+
+        // Break Engine
+        self.preset = try container.decodeIfPresent(BreakPreset.self, forKey: .preset) ?? d.preset
+        self.workIntervalMinutes = try container.decodeIfPresent(Int.self, forKey: .workIntervalMinutes) ?? d.workIntervalMinutes
+        self.shortBreakSeconds = try container.decodeIfPresent(Int.self, forKey: .shortBreakSeconds) ?? d.shortBreakSeconds
+        self.longBreakEnabled = try container.decodeIfPresent(Bool.self, forKey: .longBreakEnabled) ?? d.longBreakEnabled
+        self.longBreakEveryNBreaks = try container.decodeIfPresent(Int.self, forKey: .longBreakEveryNBreaks) ?? d.longBreakEveryNBreaks
+        self.longBreakSeconds = try container.decodeIfPresent(Int.self, forKey: .longBreakSeconds) ?? d.longBreakSeconds
+        self.standBreakEnabled = try container.decodeIfPresent(Bool.self, forKey: .standBreakEnabled) ?? d.standBreakEnabled
+        self.standBreakEveryNBreaks = try container.decodeIfPresent(Int.self, forKey: .standBreakEveryNBreaks) ?? d.standBreakEveryNBreaks
+        self.standBreakSeconds = try container.decodeIfPresent(Int.self, forKey: .standBreakSeconds) ?? d.standBreakSeconds
+
+        // Pre-break & Nudges
+        self.showPreBreakWarning = try container.decodeIfPresent(Bool.self, forKey: .showPreBreakWarning) ?? d.showPreBreakWarning
+        self.preBreakWarningSeconds = try container.decodeIfPresent(Int.self, forKey: .preBreakWarningSeconds) ?? d.preBreakWarningSeconds
+        self.preBreakVisibleSeconds = try container.decodeIfPresent(Int.self, forKey: .preBreakVisibleSeconds) ?? d.preBreakVisibleSeconds
+        self.showCursorCountdown = try container.decodeIfPresent(Bool.self, forKey: .showCursorCountdown) ?? d.showCursorCountdown
+        self.showOvertimeNudge = try container.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
+        self.overtimeNudgeMinutes = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
+
+        // Discipline & Enforcement
+        self.skipDifficulty = try container.decodeIfPresent(SkipDifficulty.self, forKey: .skipDifficulty) ?? d.skipDifficulty
+        self.skipDelaySeconds = try container.decodeIfPresent(Int.self, forKey: .skipDelaySeconds) ?? d.skipDelaySeconds
+        self.allowEndBreakEarly = try container.decodeIfPresent(Bool.self, forKey: .allowEndBreakEarly) ?? d.allowEndBreakEarly
+        self.endBreakEarlyRatio = try container.decodeIfPresent(Double.self, forKey: .endBreakEarlyRatio) ?? d.endBreakEarlyRatio
+        self.lockMacOnBreakStart = try container.decodeIfPresent(Bool.self, forKey: .lockMacOnBreakStart) ?? d.lockMacOnBreakStart
+        self.dailyPostponeLimit = try container.decodeIfPresent(Int.self, forKey: .dailyPostponeLimit) ?? d.dailyPostponeLimit
+        self.allowAdvanceSkip = try container.decodeIfPresent(Bool.self, forKey: .allowAdvanceSkip) ?? d.allowAdvanceSkip
+        self.dailyAdvanceSkipLimit = try container.decodeIfPresent(Int.self, forKey: .dailyAdvanceSkipLimit) ?? d.dailyAdvanceSkipLimit
+
+        // Smart Pause & Idle
+        self.holdWhileTypingOrDragging = try container.decodeIfPresent(Bool.self, forKey: .holdWhileTypingOrDragging) ?? d.holdWhileTypingOrDragging
+        self.pauseDuringMeetings = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringMeetings) ?? d.pauseDuringMeetings
+        self.pauseOnCameraOnly = try container.decodeIfPresent(Bool.self, forKey: .pauseOnCameraOnly) ?? d.pauseOnCameraOnly
+        self.ignoredMicUIDs = try container.decodeIfPresent([String].self, forKey: .ignoredMicUIDs) ?? d.ignoredMicUIDs
+        self.excludedMeetingBundleIDs = try container.decodeIfPresent([String].self, forKey: .excludedMeetingBundleIDs) ?? d.excludedMeetingBundleIDs
+        self.pauseDuringVideo = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringVideo) ?? d.pauseDuringVideo
+        self.videoDetectionMode = try container.decodeIfPresent(VideoDetectionMode.self, forKey: .videoDetectionMode) ?? d.videoDetectionMode
+        self.pauseDuringScreenRecording = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringScreenRecording) ?? d.pauseDuringScreenRecording
+        self.excludedRecordingBundleIDs = try container.decodeIfPresent([String].self, forKey: .excludedRecordingBundleIDs) ?? d.excludedRecordingBundleIDs
+        self.pauseDuringFullscreenGames = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringFullscreenGames) ?? d.pauseDuringFullscreenGames
+        self.pauseDuringCalendarEvents = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringCalendarEvents) ?? d.pauseDuringCalendarEvents
+        self.deepFocusRules = try container.decodeIfPresent([DeepFocusAppRule].self, forKey: .deepFocusRules) ?? d.deepFocusRules
+        self.smartPauseCooldownSeconds = try container.decodeIfPresent(Int.self, forKey: .smartPauseCooldownSeconds) ?? d.smartPauseCooldownSeconds
+        self.idlePauseThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .idlePauseThresholdSeconds) ?? d.idlePauseThresholdSeconds
+        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakIdleThresholdSeconds) ?? d.naturalBreakIdleThresholdSeconds
+        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakRestartThresholdSeconds) ?? d.naturalBreakRestartThresholdSeconds
+        self.showNaturalBreakToast = try container.decodeIfPresent(Bool.self, forKey: .showNaturalBreakToast) ?? d.showNaturalBreakToast
+
+        // Schedules
+        self.officeHours = try container.decodeIfPresent(OfficeHoursConfig.self, forKey: .officeHours) ?? d.officeHours
+        self.plannedBreaks = try container.decodeIfPresent([PlannedBreak].self, forKey: .plannedBreaks) ?? d.plannedBreaks
+
+        // Break Screen Customization
+        self.breakScreenStyle = try container.decodeIfPresent(BreakScreenStyle.self, forKey: .breakScreenStyle) ?? d.breakScreenStyle
+        self.coverBackground = try container.decodeIfPresent(CoverBackgroundType.self, forKey: .coverBackground) ?? d.coverBackground
+        self.splitTexture = try container.decodeIfPresent(SplitTexturePreset.self, forKey: .splitTexture) ?? d.splitTexture
+        self.blurIntensity = try container.decodeIfPresent(Double.self, forKey: .blurIntensity) ?? d.blurIntensity
+        self.showClockDuringBreak = try container.decodeIfPresent(Bool.self, forKey: .showClockDuringBreak) ?? d.showClockDuringBreak
+        self.showMotivationalMessage = try container.decodeIfPresent(Bool.self, forKey: .showMotivationalMessage) ?? d.showMotivationalMessage
+        self.showBreathingRing = try container.decodeIfPresent(Bool.self, forKey: .showBreathingRing) ?? d.showBreathingRing
+        self.showSecondaryScreenTimer = try container.decodeIfPresent(Bool.self, forKey: .showSecondaryScreenTimer) ?? d.showSecondaryScreenTimer
+        self.pauseAnimations = try container.decodeIfPresent(Bool.self, forKey: .pauseAnimations) ?? d.pauseAnimations
+        self.customBreakMessages = try container.decodeIfPresent([String].self, forKey: .customBreakMessages) ?? d.customBreakMessages
+        self.standBreakMessages = try container.decodeIfPresent([String].self, forKey: .standBreakMessages) ?? d.standBreakMessages
+
+        // Wellness Reminders
+        self.wellness = try container.decodeIfPresent(WellnessConfig.self, forKey: .wellness) ?? d.wellness
+
+        // Sounds
+        self.breakStartSound = try container.decodeIfPresent(SoundChoice.self, forKey: .breakStartSound) ?? d.breakStartSound
+        self.breakEndSound = try container.decodeIfPresent(SoundChoice.self, forKey: .breakEndSound) ?? d.breakEndSound
+        self.preBreakSound = try container.decodeIfPresent(SoundChoice.self, forKey: .preBreakSound) ?? d.preBreakSound
+        self.soundVolume = try container.decodeIfPresent(Double.self, forKey: .soundVolume) ?? d.soundVolume
+
+        // Stats & Browsers
+        self.trackAppUsage = try container.decodeIfPresent(Bool.self, forKey: .trackAppUsage) ?? d.trackAppUsage
+        self.browserTracking = try container.decodeIfPresent([BrowserTrackingPreference].self, forKey: .browserTracking) ?? d.browserTracking
+
+        // Automations & Shortcuts
+        self.automations = try container.decodeIfPresent([AutomationRule].self, forKey: .automations) ?? d.automations
+        self.hotKeys = try container.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
+    }
 }

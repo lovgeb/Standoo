@@ -10,7 +10,7 @@ public final class AppCoordinator: ObservableObject {
 
     @Published public var settings: AppSettings {
         didSet {
-            scheduleSettingsSave()
+            settingsStore.save(settings)
             engine.settings = settings
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
@@ -18,7 +18,6 @@ public final class AppCoordinator: ObservableObject {
             if oldValue.menuBarDisplayMode != settings.menuBarDisplayMode {
                 statusBarController?.updateDisplay()
             }
-            objectWillChange.send()
         }
     }
 
@@ -43,7 +42,6 @@ public final class AppCoordinator: ObservableObject {
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
     private var tickTimer: Timer?
-    private var settingsSaveWorkItem: DispatchWorkItem?
     private var isFocusFilterPaused: Bool = false
     private var statsDirtyTicks: Int = 0
     private var cachedRecentStats: [DailyStats] = []
@@ -121,18 +119,7 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func previewWellnessReminder(_ custom: CustomWellnessReminder) {
-        let due = DueWellnessReminder(
-            sourceId: "preview.\(custom.id.uuidString)",
-            kind: .custom,
-            title: custom.title.isEmpty ? "Wellness Reminder" : custom.title,
-            message: custom.message,
-            symbolName: custom.symbolName,
-            sound: custom.sound,
-            size: custom.size,
-            position: custom.position,
-            staysUntilCheckedOff: custom.staysUntilCheckedOff,
-            triggeredAt: Date()
-        )
+        let due = custom.toDueReminder(sourceId: "preview.\(custom.id.uuidString)", triggeredAt: Date())
         wellnessOverlayController.show(reminders: [due], config: settings.wellness, pauseAnimations: settings.pauseAnimations)
         if custom.sound != .none {
             SoundEngine.shared.play(custom.sound, volume: settings.soundVolume)
@@ -160,6 +147,11 @@ public final class AppCoordinator: ObservableObject {
 
     public func postponeBreak(by seconds: Int) {
         applyEffects(engine.postponeBreak(by: seconds))
+        syncPublishedState()
+    }
+
+    public func postponeActiveBreak(by seconds: Int) {
+        applyEffects(engine.postponeActiveBreak(by: seconds))
         syncPublishedState()
     }
 
@@ -226,20 +218,10 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func flushStatsBeforeTerminate() {
-        settingsSaveWorkItem?.cancel()
-        settingsSaveWorkItem = nil
         settingsStore.save(settings)
+        settingsStore.flush()
         statsStore.save(engine.dailyStats)
-    }
-
-    private func scheduleSettingsSave() {
-        settingsSaveWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.settingsStore.save(self.settings)
-        }
-        settingsSaveWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        statsStore.flush()
     }
 
     public func handleURL(_ url: URL) {
@@ -260,11 +242,13 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func statusJSONString() -> String {
+        let score = engine.screenScore
         let payload: [String: Any] = [
             "state": engine.state.statusLabel,
             "secondsUntilNextBreak": engine.secondsUntilNextBreak,
             "nextBreakKind": engine.nextBreakKind.kindKey,
-            "screenScore": engine.screenScore.totalScore,
+            "screenScore": score.hasActivity ? score.totalScore : NSNull(),
+            "screenScoreGrade": score.gradeLabel,
             "completedBreaksToday": engine.dailyStats.completedBreaks,
             "standBreaksToday": engine.dailyStats.standBreaksCompleted,
             "totalActiveSecondsToday": engine.dailyStats.totalActiveSeconds
@@ -280,7 +264,7 @@ public final class AppCoordinator: ObservableObject {
         overlayController.onSkip = { [weak self] in self?.skipOrAdvanceSkip() }
         overlayController.onEndEarly = { [weak self] in self?.endBreakEarly() }
         overlayController.onPostponeFive = { [weak self] in
-            self?.endOrSkipForPostpone()
+            self?.postponeActiveBreak(by: 300)
         }
         overlayController.onLockScreen = { [weak self] in self?.lockMacScreen() }
 
@@ -295,14 +279,6 @@ public final class AppCoordinator: ObservableObject {
         naturalBreakToastController.onUndo = { [weak self] in
             self?.undoNaturalBreakDecision()
         }
-    }
-
-    private func endOrSkipForPostpone() {
-        if engine.isOnBreak {
-            applyEffects(engine.skipCurrentBreak())
-        }
-        applyEffects(engine.postponeBreak(by: 300))
-        syncPublishedState()
     }
 
     private func registerHotKeys() {
@@ -401,9 +377,9 @@ public final class AppCoordinator: ObservableObject {
                     pauseAnimations: settings.pauseAnimations
                 )
             case .startBreakOverlay(let session):
-                overlayController.show(session: session, settings: settings, canPostpone: engine.canPostponeToday)
+                overlayController.show(session: session, settings: settings, canPostpone: session.canPostpone)
             case .updateBreakOverlay(let session):
-                overlayController.update(session: session, settings: settings, canPostpone: engine.canPostponeToday)
+                overlayController.update(session: session, settings: settings, canPostpone: session.canPostpone)
             case .endBreakOverlay:
                 overlayController.hide(settings: settings)
             case .playSound(let sound):
@@ -431,8 +407,6 @@ public final class AppCoordinator: ObservableObject {
                     overtimeSeconds: overtimeSeconds,
                     pauseAnimations: settings.pauseAnimations
                 )
-            case .showPlannedBreakPrompt(let item, let remaining):
-                startPlannedBreakNow(item, remainingSeconds: remaining)
             case .lockScreen:
                 lockMacScreen()
             case .statsUpdated:

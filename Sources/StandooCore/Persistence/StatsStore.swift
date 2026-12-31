@@ -4,6 +4,8 @@ public final class StatsStore {
     public let statsDirectory: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private let ioQueue = DispatchQueue(label: "com.lovgeb.Standoo.StatsStore", qos: .utility)
+    private var directoryCreated: Bool = false
     private var cache: [String: DailyStats] = [:]
 
     public init(baseDirectory: URL? = nil) {
@@ -11,7 +13,7 @@ public final class StatsStore {
         self.statsDirectory = dir.appendingPathComponent("stats", isDirectory: true)
 
         let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.outputFormatting = []
         enc.dateEncodingStrategy = .iso8601
         self.encoder = enc
 
@@ -36,10 +38,14 @@ public final class StatsStore {
         }
         do {
             let data = try Data(contentsOf: url)
-            let decoded = try decoder.decode(DailyStats.self, from: data)
+            var decoded = try decoder.decode(DailyStats.self, from: data)
+            if decoded.dateKey.isEmpty {
+                decoded.dateKey = dateKey
+            }
             cache[dateKey] = decoded
             return decoded
         } catch {
+            backupCorruptFile(at: url, dateKey: dateKey, error: error)
             let empty = DailyStats(dateKey: dateKey)
             cache[dateKey] = empty
             return empty
@@ -52,13 +58,13 @@ public final class StatsStore {
 
     public func save(_ stats: DailyStats) {
         cache[stats.dateKey] = stats
-        do {
-            try FileManager.default.createDirectory(at: statsDirectory, withIntermediateDirectories: true)
-            let data = try encoder.encode(stats)
-            try data.write(to: fileURL(for: stats.dateKey), options: [.atomic])
-        } catch {
-            // Preserve in-memory stats even if disk write fails.
+        ioQueue.async { [weak self] in
+            self?.writeSync(stats)
         }
+    }
+
+    public func flush() {
+        ioQueue.sync {}
     }
 
     /// Lazily loads only the most recent N days without scanning historical archive files.
@@ -72,5 +78,44 @@ public final class StatsStore {
             }
         }
         return results
+    }
+
+    private func writeSync(_ stats: DailyStats) {
+        let targetURL = fileURL(for: stats.dateKey)
+        do {
+            if !directoryCreated {
+                try FileManager.default.createDirectory(at: statsDirectory, withIntermediateDirectories: true)
+                directoryCreated = true
+            }
+            let data = try encoder.encode(stats)
+            do {
+                try data.write(to: targetURL, options: [.atomic])
+            } catch {
+                try FileManager.default.createDirectory(at: statsDirectory, withIntermediateDirectories: true)
+                directoryCreated = true
+                try data.write(to: targetURL, options: [.atomic])
+            }
+        } catch {
+            // Preserve in-memory stats even if disk write fails.
+        }
+    }
+
+    private func backupCorruptFile(at url: URL, dateKey: String, error: Error) {
+        let stamp = Self.backupTimestamp()
+        let backupURL = statsDirectory.appendingPathComponent("\(dateKey)-\(stamp).corrupt")
+        do {
+            try FileManager.default.copyItem(at: url, to: backupURL)
+            NSLog("Standoo StatsStore: backed up corrupt %@.json to %@ (error: %@)", dateKey, backupURL.lastPathComponent, error.localizedDescription)
+        } catch {
+            NSLog("Standoo StatsStore: failed to back up corrupt %@.json (error: %@)", dateKey, error.localizedDescription)
+        }
+    }
+
+    private static func backupTimestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        return formatter.string(from: Date())
     }
 }

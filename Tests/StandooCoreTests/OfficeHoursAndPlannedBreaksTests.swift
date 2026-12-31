@@ -63,4 +63,74 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         )
         XCTAssertEqual(autoDone, .autoCompleted(lunch))
     }
+
+    func testClosedLidSleepOverPlannedBreakAutoCompletesQuietly() {
+        let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 1800, weekdays: [4], isEnabled: true)
+        var settings = AppSettings.default
+        settings.plannedBreaks = [lunch]
+
+        let t1225 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 25)
+        let engine = BreakSchedulerEngine(settings: settings, calendar: calendar, now: t1225)
+        // Work 1 tick at 12:25
+        _ = engine.tick(now: t1225.addingTimeInterval(1), snapshot: ActivitySnapshot())
+
+        // Lid closed from 12:25 to 13:05 (40 min gap overlapping full 30 min lunch 12:30-13:00)
+        let t1305 = date(year: 2026, month: 12, day: 30, hour: 13, minute: 5)
+        let effects = engine.tick(now: t1305, snapshot: ActivitySnapshot())
+
+        XCTAssertFalse(engine.isOnBreak)
+        XCTAssertFalse(effects.contains(where: { if case .startBreakOverlay = $0 { return true }; return false }))
+        XCTAssertEqual(engine.lastNaturalBreakDecision?.action, .restartedSession)
+        XCTAssertEqual(engine.elapsedWorkSeconds, 0)
+    }
+
+    func testPartialSleepOverlapCreditsOnlyWindowAfterTarget() {
+        let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 1800, weekdays: [4], isEnabled: true)
+        var settings = AppSettings.default
+        settings.plannedBreaks = [lunch]
+
+        let t1200 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 0)
+        let engine = BreakSchedulerEngine(settings: settings, calendar: calendar, now: t1200)
+
+        // Sleep from 12:00 to 12:40 -> only 10 minutes (600s) overlaps [12:30, 12:40], leaving 1200s remaining
+        let t1240 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 40)
+        _ = engine.tick(now: t1240, snapshot: ActivitySnapshot())
+
+        if case .onBreak(let session) = engine.state {
+            XCTAssertEqual(session.totalDuration, 1200)
+            XCTAssertEqual(session.remainingSeconds, 1200)
+        } else {
+            XCTFail("Expected planned break to start with remaining 1200s, got \(engine.state)")
+        }
+    }
+
+    func testDeferredPlannedBreakWaitsForSmartPauseCooldown() {
+        let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4], isEnabled: true)
+        var settings = AppSettings.default
+        settings.plannedBreaks = [lunch]
+        settings.pauseDuringMeetings = true
+        settings.smartPauseCooldownSeconds = 60
+
+        let t1231 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 31)
+        let engine = BreakSchedulerEngine(settings: settings, calendar: calendar, now: t1231)
+
+        // Meeting active at 12:31 -> Lunch deferred with .meeting reason
+        _ = engine.tick(now: t1231.addingTimeInterval(1), snapshot: ActivitySnapshot(isCameraActive: true))
+        XCTAssertFalse(engine.isOnBreak)
+        XCTAssertEqual(engine.plannedBreakScheduler.currentDeferredBreak?.reasons, [.meeting])
+
+        // Meeting ends at 12:31:02 -> enters 60s cooldown, Lunch must STAY deferred with cooldownRemaining
+        _ = engine.tick(now: t1231.addingTimeInterval(2), snapshot: ActivitySnapshot())
+        XCTAssertFalse(engine.isOnBreak)
+        XCTAssertTrue(engine.plannedBreakScheduler.currentDeferredBreak?.reasons.isEmpty == true)
+        XCTAssertGreaterThan(engine.plannedBreakScheduler.currentDeferredBreak?.cooldownRemaining ?? 0, 0)
+
+        // Advance through remaining cooldown -> Lunch starts once cooldown expires
+        var t = t1231.addingTimeInterval(2)
+        for _ in 0..<60 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        XCTAssertTrue(engine.isOnBreak)
+    }
 }
