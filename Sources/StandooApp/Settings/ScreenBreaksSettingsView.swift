@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct ScreenBreaksSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
 
     var body: some View {
         Form {

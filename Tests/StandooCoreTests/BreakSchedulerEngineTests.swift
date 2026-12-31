@@ -457,4 +457,62 @@ final class BreakSchedulerEngineTests: XCTestCase {
         XCTAssertEqual(engine.elapsedWorkSeconds, 0)
         XCTAssertEqual(engine.dailyStats.totalActiveSeconds, 0)
     }
+
+    func testExternalURLBreakSuppressesSideEffectsUnlessConfirmed() {
+        var settings = AppSettings.default
+        settings.lockMacOnBreakStart = true
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        // Unconfirmed external URL break must suppress .triggerAutomation and .lockScreen
+        let unconfirmedEffects = engine.startNextBreakNow(
+            now: baseDate,
+            isExternalURL: true,
+            allowExternalSideEffects: false
+        )
+        XCTAssertTrue(engine.isOnBreak)
+        if case .onBreak(let session) = engine.state {
+            XCTAssertTrue(session.isTriggeredByURL)
+        } else {
+            XCTFail("Expected onBreak state")
+        }
+        XCTAssertFalse(unconfirmedEffects.contains { effect in
+            if case .triggerAutomation = effect { return true }
+            if case .lockScreen = effect { return true }
+            return false
+        })
+
+        // Confirmed external URL break allows .triggerAutomation and .lockScreen
+        let confirmedEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
+        let confirmedEffects = confirmedEngine.startNextBreakNow(
+            now: baseDate,
+            isExternalURL: true,
+            allowExternalSideEffects: true
+        )
+        XCTAssertTrue(confirmedEffects.contains { effect in
+            if case .triggerAutomation = effect { return true }
+            return false
+        })
+        XCTAssertTrue(confirmedEffects.contains(.lockScreen))
+
+        // Unconfirmed external URL custom break marks session as URL-triggered and suppresses automations
+        let customEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
+        let customEffects = customEngine.startCustomBreak(
+            seconds: 60,
+            message: "Stretch",
+            now: baseDate,
+            isExternalURL: true,
+            allowExternalSideEffects: false
+        )
+        if case .onBreak(let session) = customEngine.state {
+            XCTAssertTrue(session.isTriggeredByURL)
+            XCTAssertTrue(session.isCustom)
+        } else {
+            XCTFail("Expected onBreak state for custom break")
+        }
+        XCTAssertFalse(customEffects.contains { effect in
+            if case .triggerAutomation = effect { return true }
+            if case .lockScreen = effect { return true }
+            return false
+        })
+    }
 }

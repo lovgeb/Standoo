@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct OfficeHoursSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
 
     @ScaledMetric(relativeTo: .body) private var weekdayMinWidth: CGFloat = 120
     @ScaledMetric(relativeTo: .body) private var timePickerMinWidth: CGFloat = 58

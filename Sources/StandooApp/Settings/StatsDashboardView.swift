@@ -4,22 +4,23 @@ import StandooCore
 import SwiftUI
 
 struct StatsDashboardView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
+    @State private var scoreCache = SevenDayScoreCache()
+    @State private var usageCache = UsageRankingCache()
 
     @ScaledMetric(relativeTo: .title) private var scoreGaugeSize: CGFloat = 118
 
     var body: some View {
         let stats = coordinator.todayStats
         let score = coordinator.currentScore
-        let recent = coordinator.recentSevenDaysStats()
-        let activeDays: [(day: DailyStats, score: Int, spokenDate: String)] = recent.compactMap { day in
-            let breakdown = ScreenScoreCalculator.calculate(
-                stats: day,
-                targetIntervalMinutes: coordinator.settings.workIntervalMinutes
-            )
-            guard breakdown.hasActivity else { return nil }
-            return (day: day, score: breakdown.totalScore, spokenDate: Self.spokenDate(from: day.dateKey))
-        }
+        let recentScores = scoreCache.scores(
+            recentStats: coordinator.cachedRecentStats,
+            todayDateKey: stats.dateKey,
+            todayScore: score.totalScore,
+            targetIntervalMinutes: coordinator.settings.workIntervalMinutes
+        )
+        let apps = usageCache.topApps(from: stats)
+        let websites = usageCache.topWebsites(from: stats)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -94,6 +95,9 @@ struct StatsDashboardView: View {
                     Text("7-Day Screen Score Trend")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
+                    let activeDays = recentScores.filter { entry in
+                        entry.totalScore > 0 || (entry.dateKey == stats.dateKey && score.hasActivity)
+                    }
                     if activeDays.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "chart.bar")
@@ -109,22 +113,22 @@ struct StatsDashboardView: View {
                         .padding(.vertical, 12)
                     } else {
                         Chart {
-                            ForEach(activeDays, id: \.day.id) { entry in
+                            ForEach(activeDays) { entry in
                                 BarMark(
-                                    x: .value("Day", String(entry.day.dateKey.suffix(5))),
-                                    y: .value("Score", entry.score)
+                                    x: .value("Day", entry.shortLabel),
+                                    y: .value("Score", entry.totalScore)
                                 )
-                                .foregroundStyle(DesignTokens.scoreColor(for: entry.score).gradient)
+                                .foregroundStyle(DesignTokens.scoreColor(for: entry.totalScore).gradient)
                                 .cornerRadius(5)
-                                .accessibilityLabel(entry.spokenDate)
-                                .accessibilityValue("\(entry.score) out of 100")
+                                .accessibilityLabel(Self.spokenDate(from: entry.dateKey))
+                                .accessibilityValue("\(entry.totalScore) out of 100")
                             }
                         }
                         .chartYScale(domain: 0...100)
                         .frame(minHeight: 170)
                         .accessibilityChartDescriptor(
                             SevenDayScoreChartDescriptor(
-                                entries: activeDays.map { ($0.spokenDate, $0.score) }
+                                entries: activeDays.map { (Self.spokenDate(from: $0.dateKey), $0.totalScore) }
                             )
                         )
                     }
@@ -135,12 +139,12 @@ struct StatsDashboardView: View {
                 HStack(alignment: .top, spacing: 14) {
                     usageListCard(
                         title: "Active Apps",
-                        items: topApps(from: stats),
+                        items: apps,
                         emptyText: "App usage appears as you focus."
                     )
                     usageListCard(
                         title: "Website Domains",
-                        items: topWebsites(from: stats),
+                        items: websites,
                         emptyText: "Enable browsers below to track domains only."
                     )
                 }
@@ -208,7 +212,7 @@ struct StatsDashboardView: View {
         .accessibilityLabel("\(title): \(value)")
     }
 
-    private func usageListCard(title: String, items: [(name: String, seconds: Int)], emptyText: String) -> some View {
+    private func usageListCard(title: String, items: [UsageRankingItem], emptyText: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.headline)
@@ -242,19 +246,6 @@ struct StatsDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .glassCard(cornerRadius: 14, padding: 14)
     }
-
-    private func topApps(from stats: DailyStats) -> [(name: String, seconds: Int)] {
-        stats.appUsageSeconds
-            .map { (key, secs) in (name: stats.appDisplayNames[key] ?? key, seconds: secs) }
-            .sorted { $0.seconds > $1.seconds }
-    }
-
-    private func topWebsites(from stats: DailyStats) -> [(name: String, seconds: Int)] {
-        stats.websiteUsageSeconds
-            .map { (key, secs) in (name: key, seconds: secs) }
-            .sorted { $0.seconds > $1.seconds }
-    }
-
     private static let keyParser: DateFormatter = {
         let df = DateFormatter()
         df.calendar = Calendar(identifier: .gregorian)

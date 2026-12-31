@@ -3,11 +3,14 @@ import StandooCore
 import SwiftUI
 
 @MainActor
-public final class StatusBarController: NSObject {
+public final class StatusBarController: NSObject, NSPopoverDelegate {
     private var statusItem: NSStatusItem
     private let popover = NSPopover()
     private unowned let coordinator: AppCoordinator
-    private var lastSymbolName: String?
+    private var lastDisplayState: StatusBarDisplayState?
+    private var lastAccessibilityLabel: String?
+    private var lastAccessibilityValue: String?
+    private var imageCache: [String: NSImage] = [:]
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -29,9 +32,8 @@ public final class StatusBarController: NSObject {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
-        let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
-        popover.contentViewController = hostingController
-        updatePopoverSize()
+        popover.contentSize = NSSize(width: 332, height: 420)
+        popover.delegate = self
     }
 
     private func updatePopoverSize() {
@@ -48,6 +50,9 @@ public final class StatusBarController: NSObject {
             popover.performClose(nil)
         } else {
             popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
+            if popover.contentViewController == nil {
+                popover.contentViewController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+            }
             updatePopoverSize()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
@@ -60,65 +65,59 @@ public final class StatusBarController: NSObject {
         }
     }
 
+    public func popoverDidClose(_ notification: Notification) {
+        popover.contentViewController = nil
+    }
+
     public func updateDisplay() {
         guard let button = statusItem.button else { return }
-        let mode = coordinator.settings.menuBarDisplayMode
         let state = coordinator.engineState
         let seconds = coordinator.secondsUntilNextBreak
+        let newState = StatusBarDisplayState.compute(
+            mode: coordinator.settings.menuBarDisplayMode,
+            state: state,
+            secondsUntilNextBreak: seconds
+        )
 
-        let symbolName: String
-        switch state {
-        case .stopped:
-            symbolName = "eye.slash"
-        case .manualPaused:
-            symbolName = "pause.circle"
-        case .smartPaused:
-            symbolName = "moon.zzz"
-        case .onBreak(let session):
-            symbolName = session.kind.symbolName
-        case .idleAway, .outsideOfficeHours:
-            symbolName = "eye.circle"
-        case .preBreakWarning:
-            symbolName = "eye.trianglebadge.exclamationmark"
-        case .running, .holdingForInput:
-            symbolName = "eye"
-        }
-
-        if mode == .timeOnly {
-            button.image = nil
-            lastSymbolName = nil
-            button.title = TimeFormatting.formatCompactMenuBar(seconds)
-        } else {
-            if lastSymbolName != symbolName {
-                let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
-                img?.isTemplate = true
-                button.image = img
-                lastSymbolName = symbolName
-            }
-            if mode == .iconAndTime {
-                switch state {
-                case .running, .preBreakWarning, .holdingForInput, .onBreak:
-                    button.title = " " + TimeFormatting.formatCompactMenuBar(seconds)
-                case .manualPaused:
-                    button.title = " Paused"
-                case .stopped:
-                    button.title = ""
-                case .smartPaused:
-                    button.title = " Smart"
-                case .idleAway:
-                    button.title = " Away"
-                case .outsideOfficeHours:
-                    button.title = ""
+        if newState != lastDisplayState {
+            let previous = lastDisplayState
+            if previous == nil || newState.symbolName != previous?.symbolName {
+                if let symbolName = newState.symbolName {
+                    button.image = cachedSymbolImage(named: symbolName)
+                } else {
+                    button.image = nil
                 }
-            } else {
-                button.title = ""
             }
+            if previous == nil || newState.title != previous?.title {
+                button.title = newState.title
+            }
+            if previous == nil || newState.appearsDisabled != previous?.appearsDisabled {
+                button.appearsDisabled = newState.appearsDisabled
+            }
+            lastDisplayState = newState
         }
-        button.appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
 
         let a11y = StatusBarAccessibilityFormatter.format(state: state, secondsUntilNextBreak: seconds)
-        button.setAccessibilityLabel(a11y.label)
-        button.setAccessibilityValue(a11y.value)
+        if a11y.label != lastAccessibilityLabel {
+            button.setAccessibilityLabel(a11y.label)
+            lastAccessibilityLabel = a11y.label
+        }
+        if a11y.value != lastAccessibilityValue {
+            button.setAccessibilityValue(a11y.value)
+            lastAccessibilityValue = a11y.value
+        }
+    }
+
+    private func cachedSymbolImage(named symbolName: String) -> NSImage? {
+        if let cached = imageCache[symbolName] {
+            return cached
+        }
+        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) else {
+            return nil
+        }
+        image.isTemplate = true
+        imageCache[symbolName] = image
+        return image
     }
 
     @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {

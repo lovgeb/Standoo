@@ -65,13 +65,14 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
 }
 
 @MainActor
-public final class SettingsWindowController {
+public final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private unowned let coordinator: AppCoordinator
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
+        super.init()
     }
 
     public func showSettings(tab: SettingsTab = .screenBreaks) {
@@ -92,6 +93,7 @@ public final class SettingsWindowController {
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 780, height: 540)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         window.contentView = NSHostingView(rootView: SettingsRootView(coordinator: coordinator))
         settingsWindow = window
@@ -116,13 +118,26 @@ public final class SettingsWindowController {
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 640, height: 480)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         window.contentView = NSHostingView(rootView: OnboardingView(coordinator: coordinator) { [weak self] in
             self?.onboardingWindow?.close()
-            self?.onboardingWindow = nil
         })
         onboardingWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard let closedWindow = notification.object as? NSWindow else { return }
+        if closedWindow === settingsWindow {
+            closedWindow.contentView = nil
+            closedWindow.delegate = nil
+            settingsWindow = nil
+        } else if closedWindow === onboardingWindow {
+            closedWindow.contentView = nil
+            closedWindow.delegate = nil
+            onboardingWindow = nil
+        }
     }
 }

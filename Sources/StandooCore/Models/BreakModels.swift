@@ -63,6 +63,7 @@ public struct ActiveBreakSession: Equatable {
     public var canPostpone: Bool
     public var savedWorkSecondsBeforeCustom: Int?
     public var isPreview: Bool
+    public var isTriggeredByURL: Bool
 
     public init(
         id: UUID = UUID(),
@@ -78,7 +79,8 @@ public struct ActiveBreakSession: Equatable {
         canEndEarly: Bool = false,
         canPostpone: Bool = false,
         savedWorkSecondsBeforeCustom: Int? = nil,
-        isPreview: Bool = false
+        isPreview: Bool = false,
+        isTriggeredByURL: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -94,6 +96,7 @@ public struct ActiveBreakSession: Equatable {
         self.canPostpone = canPostpone
         self.savedWorkSecondsBeforeCustom = savedWorkSecondsBeforeCustom
         self.isPreview = isPreview
+        self.isTriggeredByURL = isTriggeredByURL
     }
 
     public var progress: Double {

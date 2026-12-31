@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct SoundsAndShortcutsSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
 
     @ScaledMetric(relativeTo: .caption) private var volumeLabelMinWidth: CGFloat = 36
 

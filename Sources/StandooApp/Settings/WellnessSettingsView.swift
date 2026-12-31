@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct WellnessSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @State private var showingNewCustomSheet = false
 
     var body: some View {

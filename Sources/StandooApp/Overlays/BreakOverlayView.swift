@@ -271,6 +271,14 @@ struct BreakOverlayView: View {
                             .padding(.vertical, 4)
                             .background(Capsule().fill(DesignTokens.overlayPillScrim))
                             .overlay(Capsule().strokeBorder(DesignTokens.overlayAmber.opacity(0.55), lineWidth: 1))
+                    } else if session.isTriggeredByURL && session.isCustom {
+                        Label("Triggered via URL", systemImage: "link")
+                            .font(DesignTokens.Typography.caption2Emphasis)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(DesignTokens.overlayPillScrim))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.30), lineWidth: 1))
                     }
                     Text(session.title)
                         .font(DesignTokens.Typography.scaledFont(size: isCompact ? compactTitleSize : primaryTitleSize, weight: .semibold, design: .rounded))

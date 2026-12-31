@@ -79,4 +79,78 @@ final class WellnessAndURLCommandTests: XCTestCase {
         let blinkOnly = engine.tick(now: now.addingTimeInterval(5), elapsedSeconds: 5, config: config, isSuppressed: false)
         XCTAssertEqual(blinkOnly.map(\.kind), [.blink])
     }
+
+    func testURLCommandParserBoundsAndMessageSanitization() {
+        // Upper and lower clamping for custom break seconds (10...3600)
+        XCTAssertEqual(
+            URLCommandParser.parse(URL(string: "standoo://start-custom-break?seconds=999999999")!),
+            .startCustomBreak(seconds: 3600, message: nil)
+        )
+        XCTAssertEqual(
+            URLCommandParser.parse(URL(string: "standoo://start-custom-break?seconds=1")!),
+            .startCustomBreak(seconds: 10, message: nil)
+        )
+
+        // Upper and lower clamping for pause seconds (60...28800)
+        XCTAssertEqual(
+            URLCommandParser.parse(URL(string: "standoo://pause?seconds=10")!),
+            .pause(seconds: 60)
+        )
+        XCTAssertEqual(
+            URLCommandParser.parse(URL(string: "standoo://pause?seconds=999999")!),
+            .pause(seconds: 28800)
+        )
+
+        // Upper and lower clamping for postpone seconds (60...3600)
+        XCTAssertEqual(
+            URLCommandParser.parse(URL(string: "standoo://postpone?seconds=10")!),
+            .postpone(seconds: 60)
+        )
+        XCTAssertEqual(
+            URLCommandParser.parse(URL(string: "standoo://postpone?seconds=999999")!),
+            .postpone(seconds: 3600)
+        )
+
+        // Control characters stripped and message truncated to 140 characters
+        let longRaw = String(repeating: "A", count: 200)
+        var components = URLComponents(string: "standoo://start-custom-break")!
+        components.queryItems = [
+            URLQueryItem(name: "seconds", value: "120"),
+            URLQueryItem(name: "message", value: "Hello\u{0000}\u{001B}\n\tWorld " + longRaw)
+        ]
+        if case .startCustomBreak(let secs, let msg) = URLCommandParser.parse(components.url!) {
+            XCTAssertEqual(secs, 120)
+            XCTAssertEqual(msg?.count, 140)
+            XCTAssertTrue(msg?.hasPrefix("HelloWorld ") ?? false)
+        } else {
+            XCTFail("Expected startCustomBreak command")
+        }
+
+        // Control-only message becomes nil
+        var ctrlComponents = URLComponents(string: "standoo://start-custom-break")!
+        ctrlComponents.queryItems = [
+            URLQueryItem(name: "seconds", value: "60"),
+            URLQueryItem(name: "message", value: "\u{0000}\n\r\t ")
+        ]
+        XCTAssertEqual(
+            URLCommandParser.parse(ctrlComponents.url!),
+            .startCustomBreak(seconds: 60, message: nil)
+        )
+    }
+
+    func testAppSettingsBackwardCompatibleDecoding() throws {
+        // Legacy JSON payload omitting enableURLSchemeControl and confirmPrivilegedURLActions
+        let legacyJSON = """
+        {
+            "workIntervalMinutes": 25,
+            "shortBreakSeconds": 30
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyJSON)
+        XCTAssertEqual(decoded.workIntervalMinutes, 25)
+        XCTAssertEqual(decoded.shortBreakSeconds, 30)
+        XCTAssertFalse(decoded.enableURLSchemeControl)
+        XCTAssertTrue(decoded.confirmPrivilegedURLActions)
+    }
 }
