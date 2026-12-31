@@ -86,11 +86,17 @@ public enum AcousticCue: String, CaseIterable, Sendable {
 }
 
 /// Organic procedural synthesizer using a lazy, auto-stopping stereo 48kHz AVAudioEngine.
-/// Replaces harsh sine beeps with warm filtered marimba, glass bell, singing-bowl, and harmonic synthesis.
-public final class SoundEngine {
+/// Replaces harsh sine beeps with warm filtered marimba, glass bell, singing-bowl, and harmonic synthesis,
+/// and recovers cleanly from hardware/audio-route configuration changes.
+public final class SoundEngine: @unchecked Sendable {
     public static let shared = SoundEngine()
 
-    private let audioQueue = DispatchQueue(label: "com.standoo.audio-engine", qos: .userInteractive)
+    private struct BufferCacheKey: Hashable {
+        let key: String
+        let sampleRate: Double
+    }
+
+    private let audioQueue = DispatchQueue(label: "com.lovgeb.Standoo.soundEngine", qos: .userInteractive)
     private let stateLock = NSLock()
 
     private let engine = AVAudioEngine()
@@ -98,15 +104,18 @@ public final class SoundEngine {
     private var voices: [AVAudioPlayerNode] = []
     private var nextVoiceIndex: Int = 0
     private var activeVoicePlayCount: Int = 0
-    private var isGraphConfigured = false
+    private var isNodesAttached = false
+    private var needsGraphReconnect = false
 
     private let sampleRate: Double = 48_000
+    private let idleStopDelaySeconds: TimeInterval = 30.0
     private let format: AVAudioFormat
-    private var bufferCache: [String: AVAudioPCMBuffer] = [:]
+    private var bufferCache: [BufferCacheKey: AVAudioPCMBuffer] = [:]
 
     private var stopWorkItem: DispatchWorkItem?
     private var scheduledWorkItems: [DispatchWorkItem] = []
     private var playbackToken: Int = 0
+    private var configObserver: NSObjectProtocol?
 
     private var _muteNonCriticalDuringScreenRecording: Bool = true
     private var _manualScreenCaptureActive: Bool = false
@@ -151,6 +160,22 @@ public final class SoundEngine {
         let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
             ?? AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false)!
         self.format = stereoFormat
+
+        self.configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.audioQueue.async {
+                self?.handleConfigurationChange()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = configObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public func setScreenCaptureActive(_ active: Bool) {
@@ -196,7 +221,7 @@ public final class SoundEngine {
             guard let self = self else { return }
             guard !self.shouldMute(choice, isWellnessCue: isWellnessCue) else { return }
             let buffer = self.cachedOrSynthesize(key: cacheKey) {
-                self.synthesizeChoice(choice)
+                SoundSynthesizer.synthesizeChoice(choice, format: self.format, sampleRate: self.sampleRate)
             }
             guard let buffer else { return }
             self.scheduleOnVoice(buffer: buffer, volume: clampedVol, token: token, onComplete: nil)
@@ -252,7 +277,7 @@ public final class SoundEngine {
                 return
             }
             let buffer = self.cachedOrSynthesize(key: cacheKey) {
-                self.synthesizeCue(cue)
+                SoundSynthesizer.synthesizeCue(cue, format: self.format, sampleRate: self.sampleRate)
             }
             guard let buffer else {
                 if let onComplete {
@@ -303,7 +328,7 @@ public final class SoundEngine {
         }
     }
 
-    // MARK: - Scheduling & Lazy Lifecycle
+    // MARK: - Scheduling & Hardened Lazy Lifecycle
 
     private func currentToken() -> Int {
         stateLock.lock()
@@ -331,25 +356,72 @@ public final class SoundEngine {
     }
 
     private func cachedOrSynthesize(key: String, builder: () -> AVAudioPCMBuffer?) -> AVAudioPCMBuffer? {
-        if let existing = bufferCache[key] {
+        let cacheKey = BufferCacheKey(key: key, sampleRate: sampleRate)
+        if let existing = bufferCache[cacheKey] {
             return existing
         }
         guard let created = builder() else { return nil }
-        bufferCache[key] = created
+        bufferCache[cacheKey] = created
         return created
     }
 
-    private func ensureEngineRunning() {
-        if !isGraphConfigured {
+    private func handleConfigurationChange() {
+        stateLock.lock()
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
+        stateLock.unlock()
+
+        for voice in voices where voice.isPlaying {
+            voice.stop()
+        }
+        activeVoicePlayCount = 0
+        if engine.isRunning {
+            engine.stop()
+        }
+        needsGraphReconnect = true
+    }
+
+    private func connectGraphIfNeeded() {
+        if !isNodesAttached {
             voices = (0..<voiceCount).map { _ in AVAudioPlayerNode() }
             for voice in voices {
                 engine.attach(voice)
+            }
+            isNodesAttached = true
+            needsGraphReconnect = true
+        }
+        if needsGraphReconnect {
+            for voice in voices {
+                engine.disconnectNodeOutput(voice)
                 engine.connect(voice, to: engine.mainMixerNode, format: format)
             }
-            isGraphConfigured = true
+            needsGraphReconnect = false
         }
-        if !engine.isRunning {
-            try? engine.start()
+    }
+
+    private func ensureEngineRunning() -> Bool {
+        connectGraphIfNeeded()
+        if engine.isRunning {
+            return true
+        }
+        do {
+            try engine.start()
+            return true
+        } catch {
+            for voice in voices where voice.isPlaying {
+                voice.stop()
+            }
+            activeVoicePlayCount = 0
+            engine.stop()
+            engine.reset()
+            needsGraphReconnect = true
+            connectGraphIfNeeded()
+            do {
+                try engine.start()
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
@@ -366,8 +438,12 @@ public final class SoundEngine {
         stopWorkItem = nil
         stateLock.unlock()
 
-        ensureEngineRunning()
-        guard !voices.isEmpty else { return }
+        guard ensureEngineRunning(), !voices.isEmpty else {
+            if let onComplete, token == currentToken() {
+                DispatchQueue.main.async(execute: onComplete)
+            }
+            return
+        }
 
         let voice = voices[nextVoiceIndex]
         nextVoiceIndex = (nextVoiceIndex + 1) % voices.count
@@ -378,7 +454,12 @@ public final class SoundEngine {
         }
 
         activeVoicePlayCount += 1
-        voice.scheduleBuffer(buffer, at: nil, options: []) { [weak self] in
+        voice.scheduleBuffer(
+            buffer,
+            at: nil,
+            options: [],
+            completionCallbackType: .dataPlayedBack
+        ) { [weak self] _ in
             guard let self = self else { return }
             self.audioQueue.async {
                 self.activeVoicePlayCount = max(0, self.activeVoicePlayCount - 1)
@@ -398,12 +479,10 @@ public final class SoundEngine {
 
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, token == self.currentToken() else { return }
-            self.audioQueue.async {
-                guard self.activeVoicePlayCount == 0, self.engine.isRunning else { return }
-                let anyPlaying = self.voices.contains { $0.isPlaying }
-                if !anyPlaying {
-                    self.engine.stop()
-                }
+            guard self.activeVoicePlayCount == 0, self.engine.isRunning else { return }
+            let anyPlaying = self.voices.contains { $0.isPlaying }
+            if !anyPlaying {
+                self.engine.stop()
             }
         }
 
@@ -412,25 +491,14 @@ public final class SoundEngine {
         stopWorkItem = work
         stateLock.unlock()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+        audioQueue.asyncAfter(deadline: .now() + idleStopDelaySeconds, execute: work)
     }
+}
 
-    // MARK: - Stereo Buffer DSP Helpers
+// MARK: - Stereo 48kHz Organic DSP Synthesizer
 
-    private func makeStereoBuffer(duration: Double) -> AVAudioPCMBuffer? {
-        let frames = AVAudioFrameCount(max(1, Int(duration * sampleRate)))
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
-            return nil
-        }
-        buffer.frameLength = frames
-        if let ch0 = buffer.floatChannelData?[0], let ch1 = buffer.floatChannelData?[1] {
-            ch0.initialize(repeating: 0, count: Int(frames))
-            ch1.initialize(repeating: 0, count: Int(frames))
-        }
-        return buffer
-    }
-
-    private struct StereoFilterState {
+private enum SoundSynthesizer {
+    struct StereoFilterState {
         var lpL: Double = 0
         var lp2L: Double = 0
         var lpR: Double = 0
@@ -447,7 +515,7 @@ public final class SoundEngine {
         }
     }
 
-    private struct DeterministicNoise {
+    struct DeterministicNoise {
         private var state: UInt64 = 0x51A7_D00C_1234_5678
 
         mutating func nextSigned() -> Double {
@@ -457,7 +525,7 @@ public final class SoundEngine {
         }
     }
 
-    private enum Timbre {
+    enum Timbre {
         case marimba
         case glassBell
         case warmPad
@@ -465,120 +533,112 @@ public final class SoundEngine {
         case harpPluck
     }
 
-    private func addNote(
-        to buffer: AVAudioPCMBuffer,
-        start: Double,
-        duration: Double,
-        frequency: Double,
-        amplitude: Double,
-        pan: Double = 0.0,
-        attack: Double = 0.008,
-        decayRate: Double = 3.2,
-        cutoffHz: Double = 2800.0,
-        detuneHz: Double = 0.45,
-        timbre: Timbre
-    ) {
+    struct NoteSpec {
+        let start: Double
+        let duration: Double
+        let frequency: Double
+        let amplitude: Double
+        var pan: Double = 0.0
+        var attack: Double = 0.008
+        var decayRate: Double = 3.2
+        var cutoffHz: Double = 2800.0
+        var detuneHz: Double = 0.45
+        let timbre: Timbre
+    }
+
+    static func makeStereoBuffer(duration: Double, format: AVAudioFormat, sampleRate: Double) -> AVAudioPCMBuffer? {
+        let frames = AVAudioFrameCount(max(1, Int(duration * sampleRate)))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+            return nil
+        }
+        buffer.frameLength = frames
+        if let ch0 = buffer.floatChannelData?[0], let ch1 = buffer.floatChannelData?[1] {
+            ch0.initialize(repeating: 0, count: Int(frames))
+            ch1.initialize(repeating: 0, count: Int(frames))
+        }
+        return buffer
+    }
+
+    static func addNote(to buffer: AVAudioPCMBuffer, _ spec: NoteSpec, sampleRate: Double) {
         guard let left = buffer.floatChannelData?[0],
               let right = buffer.floatChannelData?[1] else { return }
 
         let totalFrames = Int(buffer.frameLength)
-        let startFrame = max(0, Int(start * sampleRate))
-        let noteFrames = max(1, Int(duration * sampleRate))
+        let startFrame = max(0, Int(spec.start * sampleRate))
+        let noteFrames = max(1, Int(spec.duration * sampleRate))
         let endFrame = min(totalFrames, startFrame + noteFrames)
         guard startFrame < endFrame else { return }
 
         let twoPi = 2.0 * Double.pi
-        let panAngle = (max(-1.0, min(1.0, pan)) + 1.0) * (Double.pi * 0.25)
+        let panAngle = (max(-1.0, min(1.0, spec.pan)) + 1.0) * (Double.pi * 0.25)
         let gainL = cos(panAngle)
         let gainR = sin(panAngle)
         let releaseFrames = max(1, min(noteFrames / 4, Int(0.06 * sampleRate)))
-
         var filter = StereoFilterState()
         var noise = DeterministicNoise()
 
         for frame in startFrame..<endFrame {
-            let localFrame = frame - startFrame
-            let t = Double(localFrame) / sampleRate
-            let attackEnv = attack > 0 ? min(1.0, 0.5 - 0.5 * cos(Double.pi * min(1.0, t / attack))) : 1.0
-            let releaseEnv: Double
+            let t = Double(frame - startFrame) / sampleRate
+            let attackEnv = spec.attack > 0
+                ? min(1.0, 0.5 - 0.5 * cos(Double.pi * min(1.0, t / spec.attack)))
+                : 1.0
             let framesLeft = endFrame - frame
-            if framesLeft < releaseFrames {
-                releaseEnv = Double(framesLeft) / Double(releaseFrames)
-            } else {
-                releaseEnv = 1.0
-            }
-
+            let releaseEnv = framesLeft < releaseFrames ? Double(framesLeft) / Double(releaseFrames) : 1.0
+            let fL = spec.frequency - spec.detuneHz * 0.5
+            let fR = spec.frequency + spec.detuneHz * 0.5
             let env: Double
-            var sampleL = 0.0
-            var sampleR = 0.0
-            let fL = frequency - detuneHz * 0.5
-            let fR = frequency + detuneHz * 0.5
+            let sampleL: Double
+            let sampleR: Double
 
-            switch timbre {
+            switch spec.timbre {
             case .marimba:
-                env = attackEnv * exp(-t * decayRate) * releaseEnv
-                let overEnv = exp(-t * (decayRate * 3.1))
-                let bodyL = sin(twoPi * fL * t) * 0.72 + sin(twoPi * fL * 3.98 * t) * 0.20 * overEnv + sin(twoPi * fL * 9.2 * t) * 0.05 * exp(-t * 24.0)
-                let bodyR = sin(twoPi * fR * t) * 0.72 + sin(twoPi * fR * 3.98 * t) * 0.20 * overEnv + sin(twoPi * fR * 9.2 * t) * 0.05 * exp(-t * 24.0)
+                env = attackEnv * exp(-t * spec.decayRate) * releaseEnv
+                let overEnv = exp(-t * (spec.decayRate * 3.1))
+                let sparkle = exp(-t * 24.0)
                 let mallet = noise.nextSigned() * 0.14 * exp(-t * 85.0)
-                sampleL = bodyL + mallet
-                sampleR = bodyR + mallet * 0.85
-
+                sampleL = sin(twoPi * fL * t) * 0.72 + sin(twoPi * fL * 3.98 * t) * 0.20 * overEnv + sin(twoPi * fL * 9.2 * t) * 0.05 * sparkle + mallet
+                sampleR = sin(twoPi * fR * t) * 0.72 + sin(twoPi * fR * 3.98 * t) * 0.20 * overEnv + sin(twoPi * fR * 9.2 * t) * 0.05 * sparkle + mallet * 0.85
             case .glassBell:
-                env = attackEnv * exp(-t * decayRate) * releaseEnv
-                let shimmerEnv = exp(-t * (decayRate * 1.45))
-                let highEnv = exp(-t * (decayRate * 2.7))
-                sampleL = sin(twoPi * fL * t) * 0.62
-                    + sin(twoPi * fL * 2.756 * t) * 0.22 * shimmerEnv
-                    + sin(twoPi * fL * 5.404 * t) * 0.09 * highEnv
-                sampleR = sin(twoPi * fR * t) * 0.62
-                    + sin(twoPi * fR * 2.756 * t) * 0.22 * shimmerEnv
-                    + sin(twoPi * fR * 5.404 * t) * 0.09 * highEnv
-
+                env = attackEnv * exp(-t * spec.decayRate) * releaseEnv
+                let sEnv = exp(-t * (spec.decayRate * 1.45))
+                let hEnv = exp(-t * (spec.decayRate * 2.7))
+                sampleL = sin(twoPi * fL * t) * 0.62 + sin(twoPi * fL * 2.756 * t) * 0.22 * sEnv + sin(twoPi * fL * 5.404 * t) * 0.09 * hEnv
+                sampleR = sin(twoPi * fR * t) * 0.62 + sin(twoPi * fR * 2.756 * t) * 0.22 * sEnv + sin(twoPi * fR * 5.404 * t) * 0.09 * hEnv
             case .warmPad:
-                let norm = min(1.0, t / max(0.05, duration))
-                env = sin(Double.pi * norm) * releaseEnv
+                env = sin(Double.pi * min(1.0, t / max(0.05, spec.duration))) * releaseEnv
                 let drift = 1.0 + 0.0022 * sin(twoPi * 0.65 * t)
-                sampleL = sin(twoPi * fL * drift * t) * 0.66
-                    + sin(twoPi * fL * 2.0 * drift * t) * 0.20
-                    + sin(twoPi * fL * 3.0 * t) * 0.06
-                sampleR = sin(twoPi * fR * drift * t) * 0.66
-                    + sin(twoPi * fR * 2.0 * drift * t) * 0.20
-                    + sin(twoPi * fR * 3.0 * t) * 0.06
-
+                sampleL = sin(twoPi * fL * drift * t) * 0.66 + sin(twoPi * fL * 2.0 * drift * t) * 0.20 + sin(twoPi * fL * 3.0 * t) * 0.06
+                sampleR = sin(twoPi * fR * drift * t) * 0.66 + sin(twoPi * fR * 2.0 * drift * t) * 0.20 + sin(twoPi * fR * 3.0 * t) * 0.06
             case .singingBowl:
-                env = attackEnv * exp(-t * decayRate) * releaseEnv
+                env = attackEnv * exp(-t * spec.decayRate) * releaseEnv
                 let wobble = 1.0 + 0.06 * sin(twoPi * 3.6 * t)
-                sampleL = (sin(twoPi * fL * t) * 0.58
-                    + sin(twoPi * (fL * 2.012) * t) * 0.25 * exp(-t * decayRate * 0.7)
-                    + sin(twoPi * (fL * 2.985) * t) * 0.11 * exp(-t * decayRate * 1.4)) * wobble
-                sampleR = (sin(twoPi * fR * t) * 0.58
-                    + sin(twoPi * (fR * 2.012) * t) * 0.25 * exp(-t * decayRate * 0.7)
-                    + sin(twoPi * (fR * 2.985) * t) * 0.11 * exp(-t * decayRate * 1.4)) * wobble
-
+                let h2 = exp(-t * spec.decayRate * 0.7)
+                let h3 = exp(-t * spec.decayRate * 1.4)
+                sampleL = (sin(twoPi * fL * t) * 0.58 + sin(twoPi * fL * 2.012 * t) * 0.25 * h2 + sin(twoPi * fL * 2.985 * t) * 0.11 * h3) * wobble
+                sampleR = (sin(twoPi * fR * t) * 0.58 + sin(twoPi * fR * 2.012 * t) * 0.25 * h2 + sin(twoPi * fR * 2.985 * t) * 0.11 * h3) * wobble
             case .harpPluck:
-                env = attackEnv * exp(-t * decayRate) * releaseEnv
-                let h2 = exp(-t * decayRate * 1.6)
-                let h3 = exp(-t * decayRate * 2.8)
+                env = attackEnv * exp(-t * spec.decayRate) * releaseEnv
+                let h2 = exp(-t * spec.decayRate * 1.6)
+                let h3 = exp(-t * spec.decayRate * 2.8)
                 let pluck = noise.nextSigned() * 0.09 * exp(-t * 110.0)
                 sampleL = sin(twoPi * fL * t) * 0.64 + sin(twoPi * fL * 2.0 * t) * 0.22 * h2 + sin(twoPi * fL * 3.0 * t) * 0.08 * h3 + pluck
                 sampleR = sin(twoPi * fR * t) * 0.64 + sin(twoPi * fR * 2.0 * t) * 0.22 * h2 + sin(twoPi * fR * 3.0 * t) * 0.08 * h3 + pluck * 0.9
             }
 
-            let dynamicCutoff = cutoffHz * (0.42 + 0.58 * exp(-t * decayRate * 0.85))
-            let (filteredL, filteredR) = filter.lowPass(left: sampleL, right: sampleR, cutoffHz: dynamicCutoff, sampleRate: sampleRate)
-
-            left[frame] += Float(filteredL * env * amplitude * gainL)
-            right[frame] += Float(filteredR * env * amplitude * gainR)
+            let cutoff = spec.cutoffHz * (0.42 + 0.58 * exp(-t * spec.decayRate * 0.85))
+            let (filteredL, filteredR) = filter.lowPass(left: sampleL, right: sampleR, cutoffHz: cutoff, sampleRate: sampleRate)
+            left[frame] += Float(filteredL * env * spec.amplitude * gainL)
+            right[frame] += Float(filteredR * env * spec.amplitude * gainR)
         }
     }
 
-    private func addSoftAirBurst(
+    static func addSoftAirBurst(
         to buffer: AVAudioPCMBuffer,
         start: Double,
         duration: Double,
         amplitude: Double,
         cutoffHz: Double,
+        sampleRate: Double,
         pan: Double = 0.0
     ) {
         guard let left = buffer.floatChannelData?[0],
@@ -600,15 +660,18 @@ public final class SoundEngine {
             let t = Double(frame - startFrame) / sampleRate
             let p = t / max(0.001, duration)
             let env = sin(Double.pi * min(1.0, p)) * exp(-t * 2.2)
-            let rawL = noise.nextSigned()
-            let rawR = noise.nextSigned()
-            let (fL, fR) = filter.lowPass(left: rawL, right: rawR, cutoffHz: cutoffHz * (0.6 + 0.4 * (1.0 - p)), sampleRate: sampleRate)
+            let (fL, fR) = filter.lowPass(
+                left: noise.nextSigned(),
+                right: noise.nextSigned(),
+                cutoffHz: cutoffHz * (0.6 + 0.4 * (1.0 - p)),
+                sampleRate: sampleRate
+            )
             left[frame] += Float(fL * env * amplitude * gainL)
             right[frame] += Float(fR * env * amplitude * gainR)
         }
     }
 
-    private func finalizeBuffer(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+    static func finalizeBuffer(_ buffer: AVAudioPCMBuffer, sampleRate: Double) -> AVAudioPCMBuffer {
         guard let left = buffer.floatChannelData?[0],
               let right = buffer.floatChannelData?[1] else { return buffer }
 
@@ -630,260 +693,265 @@ public final class SoundEngine {
         return buffer
     }
 
-    // MARK: - Cue Synthesis
+    struct AirBurstSpec {
+        let start: Double
+        let duration: Double
+        let amplitude: Double
+        let cutoffHz: Double
+        var pan: Double = 0.0
+    }
 
-    private func synthesizeCue(_ cue: AcousticCue) -> AVAudioPCMBuffer? {
+    struct ChordTone {
+        let start: Double
+        let frequency: Double
+        let amplitude: Double
+        let pan: Double
+        let timbre: Timbre
+    }
+
+    private static func render(
+        duration: Double,
+        notes: [NoteSpec],
+        airBurst: AirBurstSpec? = nil,
+        format: AVAudioFormat,
+        sampleRate: Double
+    ) -> AVAudioPCMBuffer? {
+        guard let buf = makeStereoBuffer(duration: duration, format: format, sampleRate: sampleRate) else { return nil }
+        if let burst = airBurst {
+            addSoftAirBurst(
+                to: buf, start: burst.start, duration: burst.duration,
+                amplitude: burst.amplitude, cutoffHz: burst.cutoffHz, sampleRate: sampleRate, pan: burst.pan
+            )
+        }
+        for spec in notes {
+            addNote(to: buf, spec, sampleRate: sampleRate)
+        }
+        return finalizeBuffer(buf, sampleRate: sampleRate)
+    }
+
+    static func synthesizeCue(_ cue: AcousticCue, format: AVAudioFormat, sampleRate: Double) -> AVAudioPCMBuffer? {
         switch cue {
         case .blink:
-            // Soft organic eye-blink double-tap: delicate marimba-water pair matching close/open rhythm.
-            guard let buf = makeStereoBuffer(duration: 0.95) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.42, frequency: 659.25, amplitude: 0.44, pan: -0.14, attack: 0.005, decayRate: 11.5, cutoffHz: 2100, detuneHz: 0.25, timbre: .marimba)
-            addNote(to: buf, start: 0.115, duration: 0.56, frequency: 783.99, amplitude: 0.52, pan: 0.14, attack: 0.005, decayRate: 9.2, cutoffHz: 2400, detuneHz: 0.30, timbre: .marimba)
-            addNote(to: buf, start: 0.115, duration: 0.72, frequency: 1046.50, amplitude: 0.14, pan: 0.0, attack: 0.012, decayRate: 5.5, cutoffHz: 3200, detuneHz: 0.60, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 0.95, notes: [
+                NoteSpec(start: 0.00, duration: 0.42, frequency: 659.25, amplitude: 0.44, pan: -0.14,
+                         attack: 0.005, decayRate: 11.5, cutoffHz: 2100, detuneHz: 0.25, timbre: .marimba),
+                NoteSpec(start: 0.115, duration: 0.56, frequency: 783.99, amplitude: 0.52, pan: 0.14,
+                         attack: 0.005, decayRate: 9.2, cutoffHz: 2400, detuneHz: 0.30, timbre: .marimba),
+                NoteSpec(start: 0.115, duration: 0.72, frequency: 1046.50, amplitude: 0.14,
+                         attack: 0.012, decayRate: 5.5, cutoffHz: 3200, detuneHz: 0.60, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .posture:
-            // Rising harmonic fifth chime aligned with the vertical arrow lift.
-            guard let buf = makeStereoBuffer(duration: 1.65) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.90, frequency: 293.66, amplitude: 0.38, pan: -0.18, attack: 0.008, decayRate: 4.5, cutoffHz: 1850, timbre: .marimba)
-            addNote(to: buf, start: 0.11, duration: 1.10, frequency: 440.00, amplitude: 0.36, pan: 0.0, attack: 0.008, decayRate: 3.6, cutoffHz: 2300, timbre: .marimba)
-            addNote(to: buf, start: 0.23, duration: 1.35, frequency: 587.33, amplitude: 0.34, pan: 0.18, attack: 0.010, decayRate: 2.5, cutoffHz: 3100, detuneHz: 0.65, timbre: .glassBell)
-            addNote(to: buf, start: 0.28, duration: 1.25, frequency: 880.00, amplitude: 0.14, pan: 0.22, attack: 0.016, decayRate: 2.8, cutoffHz: 3800, detuneHz: 0.80, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 1.65, notes: [
+                NoteSpec(start: 0.00, duration: 0.90, frequency: 293.66, amplitude: 0.38, pan: -0.18, decayRate: 4.5, cutoffHz: 1850, timbre: .marimba),
+                NoteSpec(start: 0.11, duration: 1.10, frequency: 440.00, amplitude: 0.36, decayRate: 3.6, cutoffHz: 2300, timbre: .marimba),
+                NoteSpec(start: 0.23, duration: 1.35, frequency: 587.33, amplitude: 0.34, pan: 0.18,
+                         attack: 0.010, decayRate: 2.5, cutoffHz: 3100, detuneHz: 0.65, timbre: .glassBell),
+                NoteSpec(start: 0.28, duration: 1.25, frequency: 880.00, amplitude: 0.14, pan: 0.22,
+                         attack: 0.016, decayRate: 2.8, cutoffHz: 3800, detuneHz: 0.80, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .standUp:
-            // Uplifting ergonomic Fmaj9 chord rolled gently to invite standing and resetting posture.
-            guard let buf = makeStereoBuffer(duration: 2.35) else { return nil }
-            let chord: [(t: Double, f: Double, a: Double, pan: Double, timbre: Timbre)] = [
-                (0.00, 349.23, 0.34, -0.30, .marimba),
-                (0.09, 440.00, 0.30, -0.12, .harpPluck),
-                (0.18, 523.25, 0.30, 0.05, .harpPluck),
-                (0.28, 659.25, 0.26, 0.22, .glassBell),
-                (0.39, 783.99, 0.22, 0.34, .glassBell)
+            let chord: [ChordTone] = [
+                ChordTone(start: 0.00, frequency: 349.23, amplitude: 0.34, pan: -0.30, timbre: .marimba),
+                ChordTone(start: 0.09, frequency: 440.00, amplitude: 0.30, pan: -0.12, timbre: .harpPluck),
+                ChordTone(start: 0.18, frequency: 523.25, amplitude: 0.30, pan: 0.05, timbre: .harpPluck),
+                ChordTone(start: 0.28, frequency: 659.25, amplitude: 0.26, pan: 0.22, timbre: .glassBell),
+                ChordTone(start: 0.39, frequency: 783.99, amplitude: 0.22, pan: 0.34, timbre: .glassBell)
             ]
-            for note in chord {
-                addNote(to: buf, start: note.t, duration: 1.90 - note.t * 0.4, frequency: note.f, amplitude: note.a, pan: note.pan, attack: 0.010, decayRate: 2.0, cutoffHz: 3200, detuneHz: 0.55, timbre: note.timbre)
+            var notes = chord.map {
+                NoteSpec(start: $0.start, duration: 1.90 - $0.start * 0.4, frequency: $0.frequency, amplitude: $0.amplitude, pan: $0.pan,
+                         attack: 0.010, decayRate: 2.0, cutoffHz: 3200, detuneHz: 0.55, timbre: $0.timbre)
             }
-            addNote(to: buf, start: 0.05, duration: 2.15, frequency: 174.61, amplitude: 0.24, pan: 0.0, attack: 0.12, decayRate: 1.2, cutoffHz: 900, timbre: .warmPad)
-            return finalizeBuffer(buf)
-
+            notes.append(NoteSpec(start: 0.05, duration: 2.15, frequency: 174.61, amplitude: 0.24,
+                                  attack: 0.12, decayRate: 1.2, cutoffHz: 900, timbre: .warmPad))
+            return render(duration: 2.35, notes: notes, format: format, sampleRate: sampleRate)
         case .customUnfold:
-            // Crystalline upward unfold shimmer aligned with t=0.545s expansion climax.
-            guard let buf = makeStereoBuffer(duration: 1.35) else { return nil }
-            addSoftAirBurst(to: buf, start: 0.0, duration: 0.26, amplitude: 0.09, cutoffHz: 1800, pan: 0.0)
-            addNote(to: buf, start: 0.00, duration: 0.95, frequency: 659.25, amplitude: 0.32, pan: -0.20, attack: 0.008, decayRate: 3.4, cutoffHz: 3400, timbre: .glassBell)
-            addNote(to: buf, start: 0.08, duration: 1.05, frequency: 987.77, amplitude: 0.28, pan: 0.08, attack: 0.008, decayRate: 3.0, cutoffHz: 4200, timbre: .glassBell)
-            addNote(to: buf, start: 0.17, duration: 1.15, frequency: 1318.51, amplitude: 0.18, pan: 0.25, attack: 0.010, decayRate: 2.6, cutoffHz: 4600, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 1.35, notes: [
+                NoteSpec(start: 0.00, duration: 0.95, frequency: 659.25, amplitude: 0.32, pan: -0.20, decayRate: 3.4, cutoffHz: 3400, timbre: .glassBell),
+                NoteSpec(start: 0.08, duration: 1.05, frequency: 987.77, amplitude: 0.28, pan: 0.08, decayRate: 3.0, cutoffHz: 4200, timbre: .glassBell),
+                NoteSpec(start: 0.17, duration: 1.15, frequency: 1318.51, amplitude: 0.18, pan: 0.25,
+                         attack: 0.010, decayRate: 2.6, cutoffHz: 4600, timbre: .glassBell)
+            ], airBurst: AirBurstSpec(start: 0.0, duration: 0.26, amplitude: 0.09, cutoffHz: 1800), format: format, sampleRate: sampleRate)
         case .customFold:
-            // Delicate settling descending glass interval when folding back into a compact orb.
-            guard let buf = makeStereoBuffer(duration: 0.85) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.48, frequency: 987.77, amplitude: 0.26, pan: 0.14, attack: 0.006, decayRate: 6.2, cutoffHz: 2900, timbre: .glassBell)
-            addNote(to: buf, start: 0.09, duration: 0.65, frequency: 659.25, amplitude: 0.28, pan: -0.14, attack: 0.008, decayRate: 5.0, cutoffHz: 2300, timbre: .marimba)
-            return finalizeBuffer(buf)
-
+            return render(duration: 0.85, notes: [
+                NoteSpec(start: 0.00, duration: 0.48, frequency: 987.77, amplitude: 0.26, pan: 0.14,
+                         attack: 0.006, decayRate: 6.2, cutoffHz: 2900, timbre: .glassBell),
+                NoteSpec(start: 0.09, duration: 0.65, frequency: 659.25, amplitude: 0.28, pan: -0.14, decayRate: 5.0, cutoffHz: 2300, timbre: .marimba)
+            ], format: format, sampleRate: sampleRate)
         case .reminderTicked:
-            // Crisp satisfying crystalline check-off chime (G5 -> D6 with gentle sparkle).
-            guard let buf = makeStereoBuffer(duration: 1.20) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.65, frequency: 783.99, amplitude: 0.36, pan: -0.12, attack: 0.004, decayRate: 5.2, cutoffHz: 3900, timbre: .glassBell)
-            addNote(to: buf, start: 0.085, duration: 1.05, frequency: 1174.66, amplitude: 0.34, pan: 0.15, attack: 0.005, decayRate: 3.1, cutoffHz: 4600, detuneHz: 0.70, timbre: .glassBell)
-            addNote(to: buf, start: 0.12, duration: 0.90, frequency: 1567.98, amplitude: 0.12, pan: 0.28, attack: 0.010, decayRate: 3.8, cutoffHz: 5000, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 1.20, notes: [
+                NoteSpec(start: 0.00, duration: 0.65, frequency: 783.99, amplitude: 0.36, pan: -0.12,
+                         attack: 0.004, decayRate: 5.2, cutoffHz: 3900, timbre: .glassBell),
+                NoteSpec(start: 0.085, duration: 1.05, frequency: 1174.66, amplitude: 0.34, pan: 0.15,
+                         attack: 0.005, decayRate: 3.1, cutoffHz: 4600, detuneHz: 0.70, timbre: .glassBell),
+                NoteSpec(start: 0.12, duration: 0.90, frequency: 1567.98, amplitude: 0.12, pan: 0.28,
+                         attack: 0.010, decayRate: 3.8, cutoffHz: 5000, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .holdOrbTap:
-            // Tactile frosted-glass orb tap: tiny crystalline ping over a soft muted wood body.
-            guard let buf = makeStereoBuffer(duration: 0.34) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.18, frequency: 420.0, amplitude: 0.30, pan: 0.0, attack: 0.003, decayRate: 24.0, cutoffHz: 1400, timbre: .marimba)
-            addNote(to: buf, start: 0.00, duration: 0.28, frequency: 1180.0, amplitude: 0.24, pan: 0.06, attack: 0.002, decayRate: 14.5, cutoffHz: 3600, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 0.34, notes: [
+                NoteSpec(start: 0.00, duration: 0.18, frequency: 420.0, amplitude: 0.30, attack: 0.003, decayRate: 24.0, cutoffHz: 1400, timbre: .marimba),
+                NoteSpec(start: 0.00, duration: 0.28, frequency: 1180.0, amplitude: 0.24, pan: 0.06,
+                         attack: 0.002, decayRate: 14.5, cutoffHz: 3600, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .preBreakWarning:
-            // Warm slow breathing swell signaling an approaching break without startling.
-            guard let buf = makeStereoBuffer(duration: 1.50) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 1.45, frequency: 261.63, amplitude: 0.26, pan: -0.15, attack: 0.22, decayRate: 1.5, cutoffHz: 1200, timbre: .warmPad)
-            addNote(to: buf, start: 0.08, duration: 1.38, frequency: 392.00, amplitude: 0.24, pan: 0.15, attack: 0.25, decayRate: 1.5, cutoffHz: 1650, timbre: .warmPad)
-            addNote(to: buf, start: 0.18, duration: 1.25, frequency: 523.25, amplitude: 0.14, pan: 0.0, attack: 0.15, decayRate: 2.2, cutoffHz: 2200, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 1.50, notes: [
+                NoteSpec(start: 0.00, duration: 1.45, frequency: 261.63, amplitude: 0.26, pan: -0.15,
+                         attack: 0.22, decayRate: 1.5, cutoffHz: 1200, timbre: .warmPad),
+                NoteSpec(start: 0.08, duration: 1.38, frequency: 392.00, amplitude: 0.24, pan: 0.15,
+                         attack: 0.25, decayRate: 1.5, cutoffHz: 1650, timbre: .warmPad),
+                NoteSpec(start: 0.18, duration: 1.25, frequency: 523.25, amplitude: 0.14, attack: 0.15, decayRate: 2.2, cutoffHz: 2200, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .breakStart:
-            // Warm sanctuary chord (Cmaj9 resonance + subtle singing-bowl warmth).
-            guard let buf = makeStereoBuffer(duration: 2.75) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 2.65, frequency: 196.00, amplitude: 0.34, pan: -0.10, attack: 0.04, decayRate: 1.15, cutoffHz: 1250, timbre: .singingBowl)
-            addNote(to: buf, start: 0.05, duration: 2.55, frequency: 261.63, amplitude: 0.30, pan: 0.10, attack: 0.03, decayRate: 1.35, cutoffHz: 1600, timbre: .singingBowl)
-            addNote(to: buf, start: 0.14, duration: 2.30, frequency: 392.00, amplitude: 0.22, pan: -0.22, attack: 0.015, decayRate: 1.85, cutoffHz: 2400, timbre: .harpPluck)
-            addNote(to: buf, start: 0.26, duration: 2.15, frequency: 493.88, amplitude: 0.18, pan: 0.20, attack: 0.015, decayRate: 2.0, cutoffHz: 2900, timbre: .glassBell)
-            addNote(to: buf, start: 0.40, duration: 2.05, frequency: 587.33, amplitude: 0.14, pan: 0.28, attack: 0.02, decayRate: 2.1, cutoffHz: 3200, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 2.75, notes: [
+                NoteSpec(start: 0.00, duration: 2.65, frequency: 196.00, amplitude: 0.34, pan: -0.10,
+                         attack: 0.04, decayRate: 1.15, cutoffHz: 1250, timbre: .singingBowl),
+                NoteSpec(start: 0.05, duration: 2.55, frequency: 261.63, amplitude: 0.30, pan: 0.10,
+                         attack: 0.03, decayRate: 1.35, cutoffHz: 1600, timbre: .singingBowl),
+                NoteSpec(start: 0.14, duration: 2.30, frequency: 392.00, amplitude: 0.22, pan: -0.22,
+                         attack: 0.015, decayRate: 1.85, cutoffHz: 2400, timbre: .harpPluck),
+                NoteSpec(start: 0.26, duration: 2.15, frequency: 493.88, amplitude: 0.18, pan: 0.20,
+                         attack: 0.015, decayRate: 2.0, cutoffHz: 2900, timbre: .glassBell),
+                NoteSpec(start: 0.40, duration: 2.05, frequency: 587.33, amplitude: 0.14, pan: 0.28,
+                         attack: 0.02, decayRate: 2.1, cutoffHz: 3200, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .breakEnd:
-            // Clear luminous return progression inviting calm focus back.
-            guard let buf = makeStereoBuffer(duration: 2.00) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 1.40, frequency: 392.00, amplitude: 0.30, pan: -0.24, attack: 0.008, decayRate: 2.6, cutoffHz: 2600, timbre: .harpPluck)
-            addNote(to: buf, start: 0.11, duration: 1.50, frequency: 523.25, amplitude: 0.32, pan: -0.04, attack: 0.008, decayRate: 2.3, cutoffHz: 3100, timbre: .glassBell)
-            addNote(to: buf, start: 0.22, duration: 1.65, frequency: 587.33, amplitude: 0.26, pan: 0.14, attack: 0.010, decayRate: 2.1, cutoffHz: 3500, timbre: .glassBell)
-            addNote(to: buf, start: 0.35, duration: 1.60, frequency: 783.99, amplitude: 0.24, pan: 0.28, attack: 0.010, decayRate: 1.85, cutoffHz: 4000, detuneHz: 0.75, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 2.00, notes: [
+                NoteSpec(start: 0.00, duration: 1.40, frequency: 392.00, amplitude: 0.30, pan: -0.24, decayRate: 2.6, cutoffHz: 2600, timbre: .harpPluck),
+                NoteSpec(start: 0.11, duration: 1.50, frequency: 523.25, amplitude: 0.32, pan: -0.04, decayRate: 2.3, cutoffHz: 3100, timbre: .glassBell),
+                NoteSpec(start: 0.22, duration: 1.65, frequency: 587.33, amplitude: 0.26, pan: 0.14,
+                         attack: 0.010, decayRate: 2.1, cutoffHz: 3500, timbre: .glassBell),
+                NoteSpec(start: 0.35, duration: 1.60, frequency: 783.99, amplitude: 0.24, pan: 0.28,
+                         attack: 0.010, decayRate: 1.85, cutoffHz: 4000, detuneHz: 0.75, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .onboarding1:
-            return synthesizeOnboardingBeatSequence(
-                beats: cue.rawBeatTimestamps,
-                notes: [392.00, 440.00, 523.25, 587.33, 659.25, 783.99, 1046.50],
-                padFreq: 196.00,
-                timbre: .marimba
-            )
-
+            let notes = [392.00, 440.00, 523.25, 587.33, 659.25, 783.99, 1046.50]
+            return synthesizeBeats(cue.rawBeatTimestamps, notes, 196.00, .marimba, format, sampleRate)
         case .onboarding2:
-            return synthesizeOnboardingBeatSequence(
-                beats: cue.rawBeatTimestamps,
-                notes: [349.23, 440.00, 493.88, 523.25, 659.25, 698.46, 783.99, 987.77, 1046.50],
-                padFreq: 174.61,
-                timbre: .glassBell
-            )
-
+            let notes = [349.23, 440.00, 493.88, 523.25, 659.25, 698.46, 783.99, 987.77, 1046.50]
+            return synthesizeBeats(cue.rawBeatTimestamps, notes, 174.61, .glassBell, format, sampleRate)
         case .onboarding3:
-            return synthesizeOnboardingBeatSequence(
-                beats: cue.rawBeatTimestamps,
-                notes: [392.00, 493.88, 587.33, 659.25, 739.99, 783.99, 987.77, 1174.66, 987.77],
-                padFreq: 246.94,
-                timbre: .harpPluck
-            )
-
+            let notes = [392.00, 493.88, 587.33, 659.25, 739.99, 783.99, 987.77, 1174.66, 987.77]
+            return synthesizeBeats(cue.rawBeatTimestamps, notes, 246.94, .harpPluck, format, sampleRate)
         case .onboarding4:
-            return synthesizeOnboardingBeatSequence(
-                beats: cue.rawBeatTimestamps,
-                notes: [523.25, 587.33, 659.25, 783.99, 987.77, 1046.50, 1174.66, 1318.51, 1567.98],
-                padFreq: 261.63,
-                timbre: .glassBell
-            )
-
+            let notes = [523.25, 587.33, 659.25, 783.99, 987.77, 1046.50, 1174.66, 1318.51, 1567.98]
+            return synthesizeBeats(cue.rawBeatTimestamps, notes, 261.63, .glassBell, format, sampleRate)
         case .poof:
-            guard let buf = makeStereoBuffer(duration: 0.36) else { return nil }
-            addSoftAirBurst(to: buf, start: 0.0, duration: 0.30, amplitude: 0.36, cutoffHz: 2400, pan: 0.0)
-            addNote(to: buf, start: 0.0, duration: 0.22, frequency: 260.0, amplitude: 0.14, pan: 0.0, attack: 0.004, decayRate: 18.0, cutoffHz: 1100, timbre: .marimba)
-            return finalizeBuffer(buf)
+            return render(duration: 0.36, notes: [
+                NoteSpec(start: 0.0, duration: 0.22, frequency: 260.0, amplitude: 0.14, attack: 0.004, decayRate: 18.0, cutoffHz: 1100, timbre: .marimba)
+            ], airBurst: AirBurstSpec(start: 0.0, duration: 0.30, amplitude: 0.36, cutoffHz: 2400), format: format, sampleRate: sampleRate)
         }
     }
 
-    private func synthesizeOnboardingBeatSequence(
-        beats: [TimeInterval],
-        notes: [Double],
-        padFreq: Double,
-        timbre: Timbre
+    private static func synthesizeBeats(
+        _ beats: [TimeInterval],
+        _ notes: [Double],
+        _ padFreq: Double,
+        _ timbre: Timbre,
+        _ format: AVAudioFormat,
+        _ sampleRate: Double
     ) -> AVAudioPCMBuffer? {
         let totalDuration = (beats.last ?? 1.5) + 0.85
-        guard let buf = makeStereoBuffer(duration: totalDuration) else { return nil }
-
-        addNote(to: buf, start: 0.0, duration: totalDuration - 0.1, frequency: padFreq, amplitude: 0.18, pan: 0.0, attack: 0.18, decayRate: 0.9, cutoffHz: 950, timbre: .warmPad)
-
+        var specs: [NoteSpec] = [
+            NoteSpec(start: 0.0, duration: totalDuration - 0.1, frequency: padFreq, amplitude: 0.18,
+                     attack: 0.18, decayRate: 0.9, cutoffHz: 950, timbre: .warmPad)
+        ]
         for (index, time) in beats.enumerated() {
-            let freq = notes[index % notes.count]
-            let pan = Double(index % 5 - 2) * 0.16
-            let accent = (index == 0 || index == beats.count - 1) ? 0.34 : 0.22
-            addNote(
-                to: buf,
-                start: time,
-                duration: 0.72,
-                frequency: freq,
-                amplitude: accent,
-                pan: pan,
-                attack: 0.006,
+            specs.append(NoteSpec(
+                start: time, duration: 0.72, frequency: notes[index % notes.count],
+                amplitude: (index == 0 || index == beats.count - 1) ? 0.34 : 0.22,
+                pan: Double(index % 5 - 2) * 0.16, attack: 0.006,
                 decayRate: index == beats.count - 1 ? 2.4 : 4.8,
-                cutoffHz: 3400,
-                detuneHz: 0.50,
-                timbre: timbre
-            )
+                cutoffHz: 3400, detuneHz: 0.50, timbre: timbre
+            ))
         }
-        return finalizeBuffer(buf)
+        return render(duration: totalDuration, notes: specs, format: format, sampleRate: sampleRate)
     }
 
-    // MARK: - SoundChoice Organic Synthesis
-
-    private func synthesizeChoice(_ choice: SoundChoice) -> AVAudioPCMBuffer? {
+    static func synthesizeChoice(_ choice: SoundChoice, format: AVAudioFormat, sampleRate: Double) -> AVAudioPCMBuffer? {
         switch choice {
         case .none:
             return nil
-
         case .softChime:
-            guard let buf = makeStereoBuffer(duration: 1.85) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 1.70, frequency: 523.25, amplitude: 0.36, pan: -0.14, attack: 0.010, decayRate: 2.3, cutoffHz: 2600, timbre: .glassBell)
-            addNote(to: buf, start: 0.07, duration: 1.65, frequency: 659.25, amplitude: 0.28, pan: 0.14, attack: 0.012, decayRate: 2.2, cutoffHz: 2900, timbre: .glassBell)
-            addNote(to: buf, start: 0.14, duration: 1.50, frequency: 1046.50, amplitude: 0.14, pan: 0.22, attack: 0.015, decayRate: 2.8, cutoffHz: 3600, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 1.85, notes: [
+                NoteSpec(start: 0.00, duration: 1.70, frequency: 523.25, amplitude: 0.36, pan: -0.14,
+                         attack: 0.010, decayRate: 2.3, cutoffHz: 2600, timbre: .glassBell),
+                NoteSpec(start: 0.07, duration: 1.65, frequency: 659.25, amplitude: 0.28, pan: 0.14,
+                         attack: 0.012, decayRate: 2.2, cutoffHz: 2900, timbre: .glassBell),
+                NoteSpec(start: 0.14, duration: 1.50, frequency: 1046.50, amplitude: 0.14, pan: 0.22,
+                         attack: 0.015, decayRate: 2.8, cutoffHz: 3600, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .crystalReturn:
-            return synthesizeCue(.breakEnd)
-
+            return synthesizeCue(.breakEnd, format: format, sampleRate: sampleRate)
         case .singingBowl:
-            guard let buf = makeStereoBuffer(duration: 2.80) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 2.75, frequency: 256.00, amplitude: 0.48, pan: -0.08, attack: 0.055, decayRate: 1.05, cutoffHz: 1550, detuneHz: 0.90, timbre: .singingBowl)
-            addNote(to: buf, start: 0.02, duration: 2.65, frequency: 384.00, amplitude: 0.20, pan: 0.16, attack: 0.075, decayRate: 1.25, cutoffHz: 2100, detuneHz: 0.65, timbre: .singingBowl)
-            return finalizeBuffer(buf)
-
+            return render(duration: 2.80, notes: [
+                NoteSpec(start: 0.00, duration: 2.75, frequency: 256.00, amplitude: 0.48, pan: -0.08,
+                         attack: 0.055, decayRate: 1.05, cutoffHz: 1550, detuneHz: 0.90, timbre: .singingBowl),
+                NoteSpec(start: 0.02, duration: 2.65, frequency: 384.00, amplitude: 0.20, pan: 0.16,
+                         attack: 0.075, decayRate: 1.25, cutoffHz: 2100, detuneHz: 0.65, timbre: .singingBowl)
+            ], format: format, sampleRate: sampleRate)
         case .waterDrop:
-            guard let buf = makeStereoBuffer(duration: 0.78) else { return nil }
-            guard let left = buf.floatChannelData?[0], let right = buf.floatChannelData?[1] else { return nil }
-            let frames = Int(buf.frameLength)
+            guard let buf = makeStereoBuffer(duration: 0.78, format: format, sampleRate: sampleRate),
+                  let left = buf.floatChannelData?[0], let right = buf.floatChannelData?[1] else { return nil }
             let twoPi = 2.0 * Double.pi
             var phase = 0.0
             var filter = StereoFilterState()
-            for i in 0..<frames {
+            for i in 0..<Int(buf.frameLength) {
                 let t = Double(i) / sampleRate
-                let attack = min(1.0, t / 0.006)
-                let env = attack * exp(-t * 7.8)
-                let freq = 420.0 + 540.0 * (1.0 - exp(-t * 14.5))
-                phase += twoPi * freq / sampleRate
+                let env = min(1.0, t / 0.006) * exp(-t * 7.8)
+                phase += twoPi * (420.0 + 540.0 * (1.0 - exp(-t * 14.5))) / sampleRate
                 let raw = sin(phase) * 0.56 + sin(phase * 2.0) * 0.10 * exp(-t * 18.0)
                 let (l, r) = filter.lowPass(left: raw, right: raw, cutoffHz: 2400, sampleRate: sampleRate)
                 left[i] = Float(l * env * 0.85)
                 right[i] = Float(r * env * 0.85)
             }
-            return finalizeBuffer(buf)
-
+            return finalizeBuffer(buf, sampleRate: sampleRate)
         case .woodTap:
-            guard let buf = makeStereoBuffer(duration: 0.50) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.36, frequency: 360.0, amplitude: 0.56, pan: -0.06, attack: 0.003, decayRate: 15.0, cutoffHz: 1650, timbre: .marimba)
-            addNote(to: buf, start: 0.08, duration: 0.32, frequency: 480.0, amplitude: 0.24, pan: 0.08, attack: 0.003, decayRate: 18.0, cutoffHz: 1800, timbre: .marimba)
-            return finalizeBuffer(buf)
-
+            return render(duration: 0.50, notes: [
+                NoteSpec(start: 0.00, duration: 0.36, frequency: 360.0, amplitude: 0.56, pan: -0.06,
+                         attack: 0.003, decayRate: 15.0, cutoffHz: 1650, timbre: .marimba),
+                NoteSpec(start: 0.08, duration: 0.32, frequency: 480.0, amplitude: 0.24, pan: 0.08,
+                         attack: 0.003, decayRate: 18.0, cutoffHz: 1800, timbre: .marimba)
+            ], format: format, sampleRate: sampleRate)
         case .windBreeze:
-            guard let buf = makeStereoBuffer(duration: 2.15) else { return nil }
-            addSoftAirBurst(to: buf, start: 0.0, duration: 2.0, amplitude: 0.20, cutoffHz: 1150, pan: -0.10)
-            addNote(to: buf, start: 0.05, duration: 2.0, frequency: 329.63, amplitude: 0.22, pan: -0.22, attack: 0.30, decayRate: 1.0, cutoffHz: 1500, timbre: .warmPad)
-            addNote(to: buf, start: 0.20, duration: 1.85, frequency: 493.88, amplitude: 0.18, pan: 0.22, attack: 0.35, decayRate: 1.1, cutoffHz: 1800, timbre: .warmPad)
-            return finalizeBuffer(buf)
-
+            return render(duration: 2.15, notes: [
+                NoteSpec(start: 0.05, duration: 2.0, frequency: 329.63, amplitude: 0.22, pan: -0.22,
+                         attack: 0.30, decayRate: 1.0, cutoffHz: 1500, timbre: .warmPad),
+                NoteSpec(start: 0.20, duration: 1.85, frequency: 493.88, amplitude: 0.18, pan: 0.22,
+                         attack: 0.35, decayRate: 1.1, cutoffHz: 1800, timbre: .warmPad)
+            ], airBurst: AirBurstSpec(start: 0.0, duration: 2.0, amplitude: 0.20, cutoffHz: 1150, pan: -0.10), format: format, sampleRate: sampleRate)
         case .morningHarp:
-            guard let buf = makeStereoBuffer(duration: 2.05) else { return nil }
-            let arp: [(Double, Double, Double)] = [
-                (0.00, 392.00, -0.32),
-                (0.11, 493.88, -0.12),
-                (0.22, 587.33, 0.10),
-                (0.34, 783.99, 0.30)
+            let arp: [ChordTone] = [
+                ChordTone(start: 0.00, frequency: 392.00, amplitude: 0.32, pan: -0.32, timbre: .harpPluck),
+                ChordTone(start: 0.11, frequency: 493.88, amplitude: 0.32, pan: -0.12, timbre: .harpPluck),
+                ChordTone(start: 0.22, frequency: 587.33, amplitude: 0.32, pan: 0.10, timbre: .harpPluck),
+                ChordTone(start: 0.34, frequency: 783.99, amplitude: 0.32, pan: 0.30, timbre: .harpPluck)
             ]
-            for (t, f, pan) in arp {
-                addNote(to: buf, start: t, duration: 1.55, frequency: f, amplitude: 0.32, pan: pan, attack: 0.008, decayRate: 2.2, cutoffHz: 3200, timbre: .harpPluck)
-            }
-            return finalizeBuffer(buf)
-
+            return render(duration: 2.05, notes: arp.map {
+                NoteSpec(start: $0.start, duration: 1.55, frequency: $0.frequency, amplitude: $0.amplitude, pan: $0.pan,
+                         decayRate: 2.2, cutoffHz: 3200, timbre: $0.timbre)
+            }, format: format, sampleRate: sampleRate)
         case .zenGong:
-            guard let buf = makeStereoBuffer(duration: 2.90) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 2.85, frequency: 174.61, amplitude: 0.48, pan: 0.0, attack: 0.035, decayRate: 0.95, cutoffHz: 1100, detuneHz: 0.70, timbre: .singingBowl)
-            addNote(to: buf, start: 0.04, duration: 2.60, frequency: 261.63, amplitude: 0.24, pan: -0.16, attack: 0.05, decayRate: 1.15, cutoffHz: 1450, timbre: .singingBowl)
-            addNote(to: buf, start: 0.08, duration: 2.40, frequency: 392.00, amplitude: 0.14, pan: 0.16, attack: 0.06, decayRate: 1.4, cutoffHz: 1950, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 2.90, notes: [
+                NoteSpec(start: 0.00, duration: 2.85, frequency: 174.61, amplitude: 0.48,
+                         attack: 0.035, decayRate: 0.95, cutoffHz: 1100, detuneHz: 0.70, timbre: .singingBowl),
+                NoteSpec(start: 0.04, duration: 2.60, frequency: 261.63, amplitude: 0.24, pan: -0.16,
+                         attack: 0.05, decayRate: 1.15, cutoffHz: 1450, timbre: .singingBowl),
+                NoteSpec(start: 0.08, duration: 2.40, frequency: 392.00, amplitude: 0.14, pan: 0.16,
+                         attack: 0.06, decayRate: 1.4, cutoffHz: 1950, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .glassPing:
-            guard let buf = makeStereoBuffer(duration: 0.90) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 0.85, frequency: 1046.50, amplitude: 0.34, pan: 0.06, attack: 0.004, decayRate: 6.0, cutoffHz: 3900, timbre: .glassBell)
-            addNote(to: buf, start: 0.01, duration: 0.65, frequency: 1567.98, amplitude: 0.12, pan: -0.10, attack: 0.006, decayRate: 8.5, cutoffHz: 4400, timbre: .glassBell)
-            return finalizeBuffer(buf)
-
+            return render(duration: 0.90, notes: [
+                NoteSpec(start: 0.00, duration: 0.85, frequency: 1046.50, amplitude: 0.34, pan: 0.06,
+                         attack: 0.004, decayRate: 6.0, cutoffHz: 3900, timbre: .glassBell),
+                NoteSpec(start: 0.01, duration: 0.65, frequency: 1567.98, amplitude: 0.12, pan: -0.10,
+                         attack: 0.006, decayRate: 8.5, cutoffHz: 4400, timbre: .glassBell)
+            ], format: format, sampleRate: sampleRate)
         case .gentlePulse:
-            guard let buf = makeStereoBuffer(duration: 1.15) else { return nil }
-            addNote(to: buf, start: 0.00, duration: 1.10, frequency: 440.00, amplitude: 0.26, pan: -0.12, attack: 0.18, decayRate: 1.6, cutoffHz: 1500, timbre: .warmPad)
-            addNote(to: buf, start: 0.06, duration: 1.04, frequency: 659.25, amplitude: 0.16, pan: 0.12, attack: 0.20, decayRate: 1.8, cutoffHz: 1900, timbre: .warmPad)
-            return finalizeBuffer(buf)
+            return render(duration: 1.15, notes: [
+                NoteSpec(start: 0.00, duration: 1.10, frequency: 440.00, amplitude: 0.26, pan: -0.12,
+                         attack: 0.18, decayRate: 1.6, cutoffHz: 1500, timbre: .warmPad),
+                NoteSpec(start: 0.06, duration: 1.04, frequency: 659.25, amplitude: 0.16, pan: 0.12,
+                         attack: 0.20, decayRate: 1.8, cutoffHz: 1900, timbre: .warmPad)
+            ], format: format, sampleRate: sampleRate)
         }
     }
 }

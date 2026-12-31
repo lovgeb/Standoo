@@ -1,109 +1,95 @@
 import Foundation
-import StandooCore
 
 // Objective-C class names match <cocoa class="..."/> in Resources/Standoo.sdef 1:1.
 
-@objc(StandooStartNextBreakCommand)
-final class StandooStartNextBreakCommand: NSScriptCommand {
+class MainActorScriptCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         DispatchQueue.main.async {
-            AppCoordinator.shared.startNextBreakNow()
+            MainActor.assumeIsolated {
+                self.execute(on: .shared)
+            }
         }
         return nil
+    }
+
+    @MainActor
+    func execute(on coordinator: AppCoordinator) {}
+
+    func secondsArgument(default defaultValue: Int, minimum: Int) -> Int {
+        let value = (evaluatedArguments?["seconds"] as? NSNumber)?.intValue ?? defaultValue
+        return max(minimum, value)
+    }
+}
+
+@objc(StandooStartNextBreakCommand)
+final class StandooStartNextBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.startNextBreakNow()
     }
 }
 
 @objc(StandooStartLongBreakCommand)
-final class StandooStartLongBreakCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        DispatchQueue.main.async {
-            AppCoordinator.shared.startLongBreakNow()
-        }
-        return nil
+final class StandooStartLongBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.startLongBreakNow()
     }
 }
 
 @objc(StandooStartStandBreakCommand)
-final class StandooStartStandBreakCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        DispatchQueue.main.async {
-            AppCoordinator.shared.startStandBreakNow()
-        }
-        return nil
+final class StandooStartStandBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.startStandBreakNow()
     }
 }
 
 @objc(StandooStartCustomBreakCommand)
-final class StandooStartCustomBreakCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        let secs = (evaluatedArguments?["seconds"] as? NSNumber)?.intValue ?? 120
+final class StandooStartCustomBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        let secs = secondsArgument(default: 120, minimum: 10)
         let msg = evaluatedArguments?["message"] as? String
-        DispatchQueue.main.async {
-            AppCoordinator.shared.startCustomBreak(seconds: max(10, secs), message: msg)
-        }
-        return nil
+        coordinator.startCustomBreak(seconds: secs, message: msg)
     }
 }
 
 @objc(StandooPauseCommand)
-final class StandooPauseCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        DispatchQueue.main.async {
-            AppCoordinator.shared.pauseManual(for: nil)
-        }
-        return nil
+final class StandooPauseCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.pauseManual(for: nil)
     }
 }
 
 @objc(StandooPauseTemporarilyCommand)
-final class StandooPauseTemporarilyCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        let secs = (evaluatedArguments?["seconds"] as? NSNumber)?.intValue ?? 600
-        DispatchQueue.main.async {
-            AppCoordinator.shared.pauseManual(for: max(30, secs))
-        }
-        return nil
+final class StandooPauseTemporarilyCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.pauseManual(for: secondsArgument(default: 600, minimum: 30))
     }
 }
 
 @objc(StandooPostponeBreakCommand)
-final class StandooPostponeBreakCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        let secs = (evaluatedArguments?["seconds"] as? NSNumber)?.intValue ?? 300
-        DispatchQueue.main.async {
-            AppCoordinator.shared.postponeBreak(by: max(60, secs))
-        }
-        return nil
+final class StandooPostponeBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.postponeBreak(by: secondsArgument(default: 300, minimum: 60))
     }
 }
 
 @objc(StandooResumeCommand)
-final class StandooResumeCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        DispatchQueue.main.async {
-            AppCoordinator.shared.resumeManual()
-        }
-        return nil
+final class StandooResumeCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.resumeManual()
     }
 }
 
 @objc(StandooRestartCommand)
-final class StandooRestartCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        DispatchQueue.main.async {
-            AppCoordinator.shared.restartCycle()
-        }
-        return nil
+final class StandooRestartCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.restartCycle()
     }
 }
 
 @objc(StandooOpenSettingsCommand)
-final class StandooOpenSettingsCommand: NSScriptCommand {
-    override func performDefaultImplementation() -> Any? {
-        DispatchQueue.main.async {
-            AppCoordinator.shared.openSettings()
-        }
-        return nil
+final class StandooOpenSettingsCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.openSettings()
     }
 }
 

@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct SettingsRootView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
 
@@ -13,23 +13,24 @@ struct SettingsRootView: View {
             VStack(spacing: 0) {
                 sidebarHeader
                     .padding(.horizontal, 14)
-                    .padding(.top, 10)
-                    .padding(.bottom, 10)
+                    .padding(.top, 22)
+                    .padding(.bottom, 6)
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
                         sidebarSection("OVERVIEW", tabs: [.stats])
                         sidebarSection("BREAKS & WELLNESS", tabs: [.screenBreaks, .plannedBreaks, .breakScreen, .wellness])
                         sidebarSection("SMART TIMING", tabs: [.smartPause, .officeHours])
                         sidebarSection("SYSTEM", tabs: [.soundsAndShortcuts, .automations, .general])
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.top, 2)
+                    .padding(.bottom, 8)
                 }
 
                 sidebarFooter
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
             }
             .background(sidebarBackdrop)
             .navigationSplitViewColumnWidth(min: 214, ideal: 232, max: 262)
@@ -103,7 +104,6 @@ struct SettingsRootView: View {
 
             Spacer()
         }
-        .padding(.top, 28)
     }
 
     private var sidebarFooter: some View {
@@ -151,13 +151,16 @@ struct SettingsRootView: View {
             )
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Screen Score \(score), \(coordinator.todayStats.completedBreaks) breaks today")
+        .accessibilityAddTraits(.isButton)
     }
 
     private func sidebarSection(_ title: String, tabs: [SettingsTab]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             sectionLabel(title)
                 .padding(.horizontal, 8)
-                .padding(.bottom, 2)
+                .padding(.bottom, 1)
             ForEach(tabs) { tab in
                 sidebarRow(for: tab)
             }
@@ -179,11 +182,11 @@ struct SettingsRootView: View {
                 coordinator.selectedSettingsTab = tab
             }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 SettingsIconBadge(
                     symbol: tab.symbolName,
                     color: tab.accentColor,
-                    size: 24,
+                    size: 22,
                     isActive: isSelected || isHovered
                 )
                 Text(tab.title)
@@ -192,14 +195,14 @@ struct SettingsRootView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4.5)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
                         isSelected
                             ? (colorScheme == .dark
-                                ? Color.white.opacity(0.11)
+                                ? Color.white.opacity(0.10)
                                 : Color.white.opacity(0.76))
                             : (isHovered
                                 ? (colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
@@ -212,18 +215,20 @@ struct SettingsRootView: View {
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    tab.accentColor.opacity(colorScheme == .dark ? 0.36 : 0.28),
-                                    Color.white.opacity(colorScheme == .dark ? 0.10 : 0.55)
+                                    tab.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.22),
+                                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.42)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
-                            lineWidth: 0.85
+                            lineWidth: 0.65
                         )
                 }
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in
             hoveredSidebarTab = hovering ? tab : (hoveredSidebarTab == tab ? nil : hoveredSidebarTab)
         }
@@ -237,9 +242,12 @@ struct SettingsRootView: View {
         } else {
             VisualEffectBlur(material: .sidebar, blendingMode: .behindWindow, state: .followsWindowActiveState)
                 .overlay(
+                    colorScheme == .dark ? Color.black.opacity(0.28) : Color.clear
+                )
+                .overlay(
                     LinearGradient(
                         colors: [
-                            DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.08 : 0.04),
+                            DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.06 : 0.04),
                             Color.clear
                         ],
                         startPoint: .topLeading,
@@ -483,8 +491,8 @@ struct SettingsRowDivider: View {
 
 struct SettingsRow<Control: View>: View {
     let title: String
-    var subtitle: String? = nil
-    var icon: String? = nil
+    var subtitle: String?
+    var icon: String?
     var iconColor: Color = DesignTokens.accentTeal
     @ViewBuilder let control: () -> Control
 
@@ -515,15 +523,14 @@ struct SettingsRow<Control: View>: View {
 
 struct SettingsToggleRow: View {
     let title: String
-    var subtitle: String? = nil
-    var icon: String? = nil
+    var subtitle: String?
+    var icon: String?
     var iconColor: Color = DesignTokens.accentTeal
     @Binding var isOn: Bool
 
     var body: some View {
         SettingsRow(title: title, subtitle: subtitle, icon: icon, iconColor: iconColor) {
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
+            HiddenLabelToggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .tint(DesignTokens.accentTeal)
@@ -533,7 +540,7 @@ struct SettingsToggleRow: View {
 
 struct SettingsStepperRow: View {
     let title: String
-    var subtitle: String? = nil
+    var subtitle: String?
     @Binding var value: Int
     let range: ClosedRange<Int>
     var step: Int = 1
@@ -556,6 +563,7 @@ struct SettingsStepperRow: View {
                 .buttonStyle(.pressShrink(scale: 0.88, reduceMotion: a11y.isReduceMotionEnabled))
                 .disabled(value <= range.lowerBound)
                 .opacity(value <= range.lowerBound ? 0.35 : 1.0)
+                .accessibilityLabel("Decrease \(title)")
 
                 Text(formatValue(value))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -575,6 +583,7 @@ struct SettingsStepperRow: View {
                 .buttonStyle(.pressShrink(scale: 0.88, reduceMotion: a11y.isReduceMotionEnabled))
                 .disabled(value >= range.upperBound)
                 .opacity(value >= range.upperBound ? 0.35 : 1.0)
+                .accessibilityLabel("Increase \(title)")
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 3)
@@ -593,7 +602,7 @@ struct SettingsStepperRow: View {
 struct SettingsPillBadge: View {
     let text: String
     var color: Color = DesignTokens.accentTeal
-    var icon: String? = nil
+    var icon: String?
 
     var body: some View {
         HStack(spacing: 4) {

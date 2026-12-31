@@ -62,7 +62,7 @@ enum MotionTokens {
     // MARK: - All 21 Exact LookAway v2.5.2 Spring Presets
 
     enum Specs {
-        static let wellnessSchedulerMaster = SpringSpec(response: 0.6, dampingFraction: 1.0, blendDuration: 0.0)
+        static let wellnessSchedulerPrimary = SpringSpec(response: 0.6, dampingFraction: 1.0, blendDuration: 0.0)
         static let parentBackdropAnchor = SpringSpec(response: 0.55, dampingFraction: 1.0, blendDuration: 0.0)
         static let blinkPostureCapsuleEnter = SpringSpec(response: 0.5, dampingFraction: 1.0, blendDuration: 1.0)
         static let blinkPostureInnerOvershoot = SpringSpec(response: 0.5, dampingFraction: 0.6, blendDuration: 1.0)
@@ -87,7 +87,7 @@ enum MotionTokens {
 
     // MARK: - SwiftUI Animation Shorthands (21 LookAway Presets)
 
-    static let wellnessSchedulerMaster = Specs.wellnessSchedulerMaster.swiftUI
+    static let wellnessSchedulerPrimary = Specs.wellnessSchedulerPrimary.swiftUI
     static let parentBackdropAnchor = Specs.parentBackdropAnchor.swiftUI
     static let blinkPostureCapsuleEnter = Specs.blinkPostureCapsuleEnter.swiftUI
     static let blinkPostureInnerOvershoot = Specs.blinkPostureInnerOvershoot.swiftUI

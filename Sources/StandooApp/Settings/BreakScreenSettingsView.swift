@@ -5,9 +5,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @State private var eyeMessagesText: String = ""
+    @State private var standMessagesText: String = ""
+    @State private var hasLoadedBuffers = false
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     var body: some View {
         SettingsPageContainer(tab: .breakScreen) {
@@ -26,7 +35,7 @@ struct BreakScreenSettingsView: View {
                 .background(
                     Capsule(style: .continuous)
                         .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.35), radius: 10, x: 0, y: 4)
+                        .shadow(color: DesignTokens.accentMint.opacity(0.22), radius: 7, x: 0, y: 3)
                 )
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
@@ -35,7 +44,8 @@ struct BreakScreenSettingsView: View {
             SettingsSectionCard(
                 "Presentation Mode",
                 footer: coordinator.settings.breakScreenStyle == .splitScreen
-                    ? "Split the Screen slides your live desktop apart top & bottom. If Screen Recording isn't granted, Standoo smoothly falls back to your blurred wallpaper."
+                    ? "Split the Screen slides your live desktop apart top & bottom. "
+                        + "If Screen Recording isn't granted, Standoo smoothly falls back to your blurred wallpaper."
                     : "Cover Screen smoothly veils all displays with GPU-accelerated atmospheric shaders, blurred desktop glass, or your chosen image."
             ) {
                 HStack(spacing: 14) {
@@ -85,6 +95,14 @@ struct BreakScreenSettingsView: View {
                     iconColor: DesignTokens.accentOrchid,
                     isOn: $coordinator.settings.showSecondaryScreenTimer
                 )
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Pause Animations",
+                    subtitle: "Freezes shader and ambient break motion for calm, low-power rendering.",
+                    icon: "pause.circle",
+                    iconColor: DesignTokens.accentAmber,
+                    isOn: $coordinator.settings.pauseAnimations
+                )
             }
 
             // Messages Editors
@@ -93,14 +111,44 @@ struct BreakScreenSettingsView: View {
                     title: "Eye Break Messages",
                     icon: "eye",
                     color: DesignTokens.accentTeal,
-                    messages: $coordinator.settings.customBreakMessages
-                )
+                    text: $eyeMessagesText,
+                    accessibilityLabel: "Eye break messages, one per line"
+                ) { newText in
+                    guard hasLoadedBuffers else { return }
+                    let parsed = Self.parseMessages(newText)
+                    if coordinator.settings.customBreakMessages != parsed {
+                        coordinator.settings.customBreakMessages = parsed
+                    }
+                }
                 messageEditorCard(
                     title: "Stand-Up Messages",
                     icon: "figure.stand",
                     color: DesignTokens.accentWarmAmber,
-                    messages: $coordinator.settings.standBreakMessages
-                )
+                    text: $standMessagesText,
+                    accessibilityLabel: "Stand-up break messages, one per line"
+                ) { newText in
+                    guard hasLoadedBuffers else { return }
+                    let parsed = Self.parseMessages(newText)
+                    if coordinator.settings.standBreakMessages != parsed {
+                        coordinator.settings.standBreakMessages = parsed
+                    }
+                }
+            }
+        }
+        .onAppear {
+            eyeMessagesText = coordinator.settings.customBreakMessages.joined(separator: "\n")
+            standMessagesText = coordinator.settings.standBreakMessages.joined(separator: "\n")
+            hasLoadedBuffers = true
+            permissions.refreshSyncStatuses()
+        }
+        .onChange(of: coordinator.settings.customBreakMessages) { _, newValue in
+            if Self.parseMessages(eyeMessagesText) != newValue {
+                eyeMessagesText = newValue.joined(separator: "\n")
+            }
+        }
+        .onChange(of: coordinator.settings.standBreakMessages) { _, newValue in
+            if Self.parseMessages(standMessagesText) != newValue {
+                standMessagesText = newValue.joined(separator: "\n")
             }
         }
     }
@@ -130,24 +178,38 @@ struct BreakScreenSettingsView: View {
                     } else {
                         SplitTextureSurfaceView(texture: coordinator.settings.splitTexture)
                         VStack(spacing: 0) {
-                            Rectangle()
-                                .fill(colorScheme == .dark ? Color(white: 0.22) : Color(white: 0.88))
-                                .frame(height: 22)
-                                .overlay(alignment: .bottom) {
-                                    Rectangle().fill(Color.black.opacity(0.35)).frame(height: 1)
-                                }
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color(red: 0.14, green: 0.17, blue: 0.24), Color(red: 0.08, green: 0.11, blue: 0.16)]
+                                    : [Color(red: 0.80, green: 0.85, blue: 0.91), Color(red: 0.72, green: 0.78, blue: 0.86)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            .frame(height: 22)
+                            .overlay(alignment: .bottom) {
+                                Rectangle().fill(Color.black.opacity(0.45)).frame(height: 1)
+                            }
+                            .shadow(color: .black.opacity(0.45), radius: 5, x: 0, y: 2)
+
                             Spacer()
                             HStack(spacing: 4) {
                                 Circle().fill(Color.white.opacity(0.85)).frame(width: 6, height: 6)
                                 Capsule().fill(Color.white.opacity(0.80)).frame(width: 38, height: 4)
                             }
                             Spacer()
-                            Rectangle()
-                                .fill(colorScheme == .dark ? Color(white: 0.22) : Color(white: 0.88))
-                                .frame(height: 22)
-                                .overlay(alignment: .top) {
-                                    Rectangle().fill(Color.black.opacity(0.35)).frame(height: 1)
-                                }
+
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color(red: 0.09, green: 0.12, blue: 0.17), Color(red: 0.15, green: 0.18, blue: 0.25)]
+                                    : [Color(red: 0.73, green: 0.79, blue: 0.87), Color(red: 0.82, green: 0.86, blue: 0.92)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            .frame(height: 22)
+                            .overlay(alignment: .top) {
+                                Rectangle().fill(Color.black.opacity(0.45)).frame(height: 1)
+                            }
+                            .shadow(color: .black.opacity(0.45), radius: 5, x: 0, y: -2)
                         }
                     }
                 }
@@ -181,6 +243,8 @@ struct BreakScreenSettingsView: View {
             .selectableTile(isSelected: isSelected, cornerRadius: 14, accentColor: DesignTokens.accentTeal)
         }
         .buttonStyle(.pressShrink(scale: 0.97, reduceMotion: a11y.isReduceMotionEnabled))
+        .accessibilityLabel("\(style.displayName) presentation mode")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Cover Background Gallery
@@ -240,6 +304,8 @@ struct BreakScreenSettingsView: View {
                         Slider(value: $coordinator.settings.blurIntensity, in: 0.1...1.0)
                             .frame(width: 190)
                             .tint(DesignTokens.accentTeal)
+                            .accessibilityLabel("Veil blur intensity")
+                            .accessibilityValue("\(Int(round(coordinator.settings.blurIntensity * 100))) percent")
                         Text("\(Int(round(coordinator.settings.blurIntensity * 100)))%")
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .monospacedDigit()
@@ -260,13 +326,15 @@ struct BreakScreenSettingsView: View {
                     Text("Tactile Band Textures")
                         .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                     Spacer()
-                    let hasScreenRecording = CGPreflightScreenCaptureAccess()
+                    let hasScreenRecording = permissions.screenRecordingGranted
                     SettingsPillBadge(
                         text: hasScreenRecording ? "Live Split Ready" : "Wallpaper Fallback",
                         color: hasScreenRecording ? DesignTokens.accentMint : DesignTokens.accentAmber,
                         icon: hasScreenRecording ? "checkmark.shield.fill" : "sparkles"
                     )
                 }
+
+                screenRecordingPermissionCard
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(SplitTexturePreset.allCases) { texture in
@@ -284,6 +352,7 @@ struct BreakScreenSettingsView: View {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
                                     )
+                                    .decorativeAccessibilityHidden()
                                 HStack {
                                     Text(texture.displayName)
                                         .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -305,11 +374,57 @@ struct BreakScreenSettingsView: View {
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
                         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                        .accessibilityLabel("\(texture.displayName) texture")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
             }
             .padding(.vertical, 8)
         }
+    }
+
+    private static func parseMessages(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var screenRecordingPermissionCard: some View {
+        let granted = permissions.screenRecordingGranted
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(granted ? DesignTokens.accentMint : DesignTokens.accentAmber)
+                .decorativeAccessibilityHidden()
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(granted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
+                    .font(.subheadline.weight(.semibold))
+                Text(
+                    granted
+                        ? "Live Retina desktop curtains are active on all displays."
+                        : "Grant access to split your live desktop. macOS may require relaunching Standoo after enabling."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            if !granted {
+                Button("Request Access") {
+                    permissions.requestScreenRecordingAccess()
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(DesignTokens.accentTeal)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(DesignTokens.subtleSurface(for: colorScheme))
+        )
     }
 
     // MARK: - Helpers
@@ -340,39 +455,39 @@ struct BreakScreenSettingsView: View {
         title: String,
         icon: String,
         color: Color,
-        messages: Binding<[String]>
+        text: Binding<String>,
+        accessibilityLabel: String,
+        onChange: @escaping (String) -> Void
     ) -> some View {
-        SettingsSectionCard(title, footer: "One gentle prompt per line.") {
+        let count = Self.parseMessages(text.wrappedValue).count
+        return SettingsSectionCard(title, footer: "One gentle prompt per line.") {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     SettingsIconBadge(symbol: icon, color: color, size: 22, isActive: true)
-                    Text("\(messages.wrappedValue.count) prompts")
+                    Text("\(count) prompts")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(.top, 6)
 
-                TextEditor(text: Binding(
-                    get: { messages.wrappedValue.joined(separator: "\n") },
-                    set: {
-                        messages.wrappedValue = $0
-                            .components(separatedBy: "\n")
-                            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                TextEditor(text: text)
+                    .font(.system(size: 12))
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(height: 108)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(DesignTokens.subtleSurface(for: colorScheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                    )
+                    .accessibilityLabel(accessibilityLabel)
+                    .onChange(of: text.wrappedValue) { _, newValue in
+                        onChange(newValue)
                     }
-                ))
-                .font(.system(size: 12))
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .frame(height: 108)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(DesignTokens.subtleSurface(for: colorScheme))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-                )
             }
             .padding(.bottom, 8)
         }

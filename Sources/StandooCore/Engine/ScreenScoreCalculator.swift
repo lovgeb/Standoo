@@ -1,5 +1,3 @@
-import Foundation
-
 public enum ScreenScoreCalculator {
     public static let maxSessionDiscipline = 60
     public static let maxBreakAdherence = 40
@@ -12,6 +10,25 @@ public enum ScreenScoreCalculator {
         stats: DailyStats,
         targetIntervalMinutes: Int
     ) -> ScreenScoreBreakdown {
+        let hasActivity = stats.totalActiveSeconds > 0 ||
+            stats.currentSessionSeconds > 0 ||
+            !stats.completedSessionLengths.isEmpty ||
+            stats.completedBreaks > 0 ||
+            stats.skippedBreaks > 0 ||
+            stats.advanceSkipsUsed > 0 ||
+            stats.postponesUsed > 0
+
+        guard hasActivity else {
+            return ScreenScoreBreakdown(
+                totalScore: 0,
+                sessionDisciplineScore: 0,
+                breakAdherenceScore: 0,
+                longestSessionSeconds: 0,
+                medianSessionSeconds: 0,
+                hasActivity: false
+            )
+        }
+
         let targetSeconds = max(60, targetIntervalMinutes * 60)
 
         var sessions = stats.completedSessionLengths.filter { $0 > 0 }

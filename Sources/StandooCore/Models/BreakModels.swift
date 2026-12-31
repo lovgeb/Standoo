@@ -41,6 +41,11 @@ public enum BreakKind: Codable, Equatable {
         if case .custom = self { return true }
         return false
     }
+
+    public var isPlanned: Bool {
+        if case .planned = self { return true }
+        return false
+    }
 }
 
 public struct ActiveBreakSession: Equatable {
@@ -55,8 +60,10 @@ public struct ActiveBreakSession: Equatable {
     public var canSkip: Bool
     public var skipUnlockRemaining: Int
     public var canEndEarly: Bool
+    public var canPostpone: Bool
     public var savedWorkSecondsBeforeCustom: Int?
     public var isPreview: Bool
+    public var isTriggeredByURL: Bool
 
     public init(
         id: UUID = UUID(),
@@ -70,8 +77,10 @@ public struct ActiveBreakSession: Equatable {
         canSkip: Bool = true,
         skipUnlockRemaining: Int = 0,
         canEndEarly: Bool = false,
+        canPostpone: Bool = false,
         savedWorkSecondsBeforeCustom: Int? = nil,
-        isPreview: Bool = false
+        isPreview: Bool = false,
+        isTriggeredByURL: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -84,8 +93,10 @@ public struct ActiveBreakSession: Equatable {
         self.canSkip = canSkip
         self.skipUnlockRemaining = max(0, skipUnlockRemaining)
         self.canEndEarly = canEndEarly
+        self.canPostpone = canPostpone
         self.savedWorkSecondsBeforeCustom = savedWorkSecondsBeforeCustom
         self.isPreview = isPreview
+        self.isTriggeredByURL = isTriggeredByURL
     }
 
     public var progress: Double {
@@ -203,6 +214,24 @@ public enum WellnessReminderKind: String, Codable, Equatable, Sendable {
     case posture
     case standUp
     case custom
+
+    public var defaultTitle: String {
+        switch self {
+        case .blink: return "Blink Reminder"
+        case .posture: return "Posture Check"
+        case .standUp: return "Stand Up Nudge"
+        case .custom: return "Wellness Reminder"
+        }
+    }
+
+    public var defaultSymbolName: String {
+        switch self {
+        case .blink: return "eye"
+        case .posture: return "figure.seated.side"
+        case .standUp: return "figure.stand"
+        case .custom: return "sparkles"
+        }
+    }
 
     /// Audio-visual phase-lock delay aligned to the visual climax frame (LookAway v2.5.2 `0x10050cc10`).
     public var syncDelaySeconds: Double {
@@ -385,6 +414,10 @@ public struct CustomWellnessReminder: Codable, Equatable, Identifiable {
     public var staysUntilCheckedOff: Bool
     public var isEnabled: Bool
 
+    public var displayTitle: String {
+        title.isEmpty ? WellnessReminderKind.custom.defaultTitle : title
+    }
+
     public init(
         id: UUID = UUID(),
         title: String,
@@ -416,7 +449,7 @@ public struct CustomWellnessReminder: Codable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? "Wellness Reminder"
+        self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? WellnessReminderKind.custom.defaultTitle
         self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
         self.symbolName = try container.decodeIfPresent(String.self, forKey: .symbolName) ?? "drop.fill"
         self.intervalMinutes = max(1, try container.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 45)
@@ -425,6 +458,21 @@ public struct CustomWellnessReminder: Codable, Equatable, Identifiable {
         self.sound = try container.decodeIfPresent(SoundChoice.self, forKey: .sound) ?? .waterDrop
         self.staysUntilCheckedOff = try container.decodeIfPresent(Bool.self, forKey: .staysUntilCheckedOff) ?? false
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+    }
+
+    public func toDueReminder(sourceId: String, triggeredAt: Date) -> DueWellnessReminder {
+        DueWellnessReminder(
+            sourceId: sourceId,
+            kind: .custom,
+            title: displayTitle,
+            message: message,
+            symbolName: symbolName,
+            sound: sound,
+            size: size,
+            position: position,
+            staysUntilCheckedOff: staysUntilCheckedOff,
+            triggeredAt: triggeredAt
+        )
     }
 }
 
@@ -528,6 +576,19 @@ public struct DeferredPlannedBreakInfo: Equatable {
     public var plannedBreak: PlannedBreak
     public var reasons: Set<SmartPauseReason>
     public var remainingSeconds: Int
+    public var cooldownRemaining: Int?
+
+    public init(
+        plannedBreak: PlannedBreak,
+        reasons: Set<SmartPauseReason>,
+        remainingSeconds: Int,
+        cooldownRemaining: Int? = nil
+    ) {
+        self.plannedBreak = plannedBreak
+        self.reasons = reasons
+        self.remainingSeconds = remainingSeconds
+        self.cooldownRemaining = cooldownRemaining
+    }
 }
 
 public enum EngineEffect: Equatable {
@@ -542,7 +603,6 @@ public enum EngineEffect: Equatable {
     case showWellnessReminders([DueWellnessReminder])
     case showNaturalBreakToast(NaturalBreakDecision)
     case showOvertimeNudge(overtimeSeconds: Int)
-    case showPlannedBreakPrompt(PlannedBreak, remainingSeconds: Int)
     case lockScreen
     case statsUpdated
 }

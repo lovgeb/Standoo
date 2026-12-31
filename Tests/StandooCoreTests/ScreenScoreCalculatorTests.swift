@@ -46,4 +46,14 @@ final class ScreenScoreCalculatorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(breakdown.totalScore, 0)
         XCTAssertEqual(breakdown.longestSessionSeconds, 7200)
     }
+
+    func testZeroActivityDayIsUnscoredWithNoDataGrade() {
+        let empty = DailyStats(dateKey: "2026-12-30")
+        let breakdown = ScreenScoreCalculator.calculate(stats: empty, targetIntervalMinutes: 20)
+        XCTAssertFalse(breakdown.hasActivity)
+        XCTAssertEqual(breakdown.gradeLabel, "No Data")
+        XCTAssertEqual(breakdown.totalScore, 0)
+        XCTAssertEqual(breakdown.sessionDisciplineScore, 0)
+        XCTAssertEqual(breakdown.breakAdherenceScore, 0)
+    }
 }

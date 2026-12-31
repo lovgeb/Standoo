@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import StandooCore
 import SwiftUI
@@ -5,42 +6,90 @@ import SwiftUI
 /// Renders all 6 calm animated break backgrounds using GPU-accelerated runtime-compiled
 /// Metal FBM shaders (zero banding via TPDF dithering), falling back seamlessly to silky
 /// SwiftUI Canvas rendering when Metal is unavailable.
+/// Respects macOS Reduce Motion and in-app Pause Animations, rendering a static frame at t = 0 when reduced/paused.
 struct AnimatedBackgroundView: View {
     let preset: AnimatedBackgroundPreset
     var isAnimating: Bool = true
+    var isPaused: Binding<Bool>?
+    var isPausedValue: Bool = false
+    var showsPauseControl: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var envReduceMotion
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
 
-    var body: some View {
-        let active = isAnimating && !a11y.isReduceMotionEnabled
-        Group {
-            if MetalShaderLibrary.shared.isAvailable {
-                AtmosphericGradientMetalView(preset: preset, isAnimating: active)
-            } else {
-                canvasFallback(active: active)
-            }
-        }
-        .ignoresSafeArea()
+    private var effectivePaused: Bool {
+        !isAnimating || (isPaused?.wrappedValue ?? isPausedValue)
     }
 
-    private func canvasFallback(active: Bool) -> some View {
-        TimelineView(.animation(minimumInterval: active ? 1.0 / 30.0 : 60.0, paused: !active)) { timeline in
-            let t = active ? timeline.date.timeIntervalSinceReferenceDate : 0.0
-            Canvas { context, size in
-                switch preset {
-                case .aurora:
-                    drawAurora(context: &context, size: size, t: t)
-                case .vortex:
-                    drawVortex(context: &context, size: size, t: t)
-                case .nebula:
-                    drawNebula(context: &context, size: size, t: t)
-                case .galaxy:
-                    drawGalaxy(context: &context, size: size, t: t)
-                case .oceanDrift:
-                    drawOceanDrift(context: &context, size: size, t: t)
-                case .warmDusk:
-                    drawWarmDusk(context: &context, size: size, t: t)
+    private var shouldFreeze: Bool {
+        motionPolicy.shouldReduceMotion(
+            environmentReduceMotion: envReduceMotion,
+            pauseAnimations: effectivePaused
+        ) || a11y.isReduceMotionEnabled
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if shouldFreeze {
+                    Canvas { context, size in
+                        drawPreset(context: &context, size: size, t: 0)
+                    }
+                } else if MetalShaderLibrary.shared.isAvailable {
+                    AtmosphericGradientMetalView(preset: preset, isAnimating: true)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        Canvas { context, size in
+                            drawPreset(context: &context, size: size, t: t)
+                        }
+                    }
                 }
             }
+            .ignoresSafeArea()
+            .decorativeAccessibilityHidden()
+
+            if showsPauseControl, let pauseBinding = isPaused {
+                let paused = pauseBinding.wrappedValue
+                Button {
+                    pauseBinding.wrappedValue.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: paused ? "play.fill" : "pause.fill")
+                            .font(.caption2.weight(.semibold))
+                            .decorativeAccessibilityHidden()
+                        Text(paused ? "Resume Motion" : "Pause Motion")
+                            .font(DesignTokens.Typography.caption2Emphasis)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                    .minimumHitTarget(minSize: 24)
+                }
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
+                .accessibilityLabel(paused ? "Resume background animation" : "Pause background animation")
+                .padding(8)
+            }
+        }
+    }
+
+    private func drawPreset(context: inout GraphicsContext, size: CGSize, t: Double) {
+        switch preset {
+        case .aurora:
+            drawAurora(context: &context, size: size, t: t)
+        case .vortex:
+            drawVortex(context: &context, size: size, t: t)
+        case .nebula:
+            drawNebula(context: &context, size: size, t: t)
+        case .galaxy:
+            drawGalaxy(context: &context, size: size, t: t)
+        case .oceanDrift:
+            drawOceanDrift(context: &context, size: size, t: t)
+        case .warmDusk:
+            drawWarmDusk(context: &context, size: size, t: t)
         }
     }
 
@@ -236,123 +285,190 @@ struct AnimatedBackgroundView: View {
     }
 }
 
-/// Renders rich physical tactile textures for LookAway 2.5's Split-the-Screen band,
-/// featuring directional depth lighting, realistic seam bevel shadows, and micro-detail craft.
-struct SplitTextureSurfaceView: View {
-    let texture: SplitTexturePreset
+/// Bounded offscreen CGImage cache for tactile physical Split-the-Screen procedural textures,
+/// combining origin/main's `SplitTextureCacheKey` bounded NSCache with LookAway's directional
+/// lighting, recessed saddle stitching, cutting mat crosshairs, anisotropic brushed metal, and bevel seams.
+final class SplitTextureCache: @unchecked Sendable {
+    static let shared = SplitTextureCache()
 
-    var body: some View {
-        Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size)
-            context.fill(Path(rect), with: .color(baseColor))
-
-            // Subtle directional ambient key light across the split recess.
-            context.fill(
-                Path(rect),
-                with: .radialGradient(
-                    Gradient(colors: [
-                        Color.white.opacity(0.08),
-                        Color.clear,
-                        Color.black.opacity(0.22)
-                    ]),
-                    center: CGPoint(x: size.width * 0.38, y: size.height * 0.32),
-                    startRadius: 0,
-                    endRadius: max(size.width, size.height) * 0.72
-                )
-            )
-
-            switch texture {
-            case .linen:
-                drawLinen(context: &context, size: size)
-            case .leatherDark, .leatherSaddle, .leatherOlive:
-                drawLeather(context: &context, size: size)
-            case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
-                drawCuttingMat(context: &context, size: size)
-            case .brushedMetal:
-                drawBrushedMetal(context: &context, size: size)
-            }
-
-            // Deep physical recess shadows & specular edge lips where the desktop splits open.
-            let shadowHeight = min(44.0, max(16.0, size.height * 0.22))
-            context.fill(
-                Path(CGRect(x: 0, y: 0, width: size.width, height: shadowHeight)),
-                with: .linearGradient(
-                    Gradient(colors: [Color.black.opacity(0.58), Color.black.opacity(0.22), .clear]),
-                    startPoint: CGPoint(x: 0, y: 0),
-                    endPoint: CGPoint(x: 0, y: shadowHeight)
-                )
-            )
-            context.fill(
-                Path(CGRect(x: 0, y: size.height - shadowHeight, width: size.width, height: shadowHeight)),
-                with: .linearGradient(
-                    Gradient(colors: [.clear, Color.black.opacity(0.20), Color.black.opacity(0.54)]),
-                    startPoint: CGPoint(x: 0, y: size.height - shadowHeight),
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
-            // Razor-thin specular inner seam highlights
-            context.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: 1.0)), with: .color(.white.opacity(0.22)))
-            context.fill(Path(CGRect(x: 0, y: size.height - 1.0, width: size.width, height: 1.0)), with: .color(.white.opacity(0.14)))
+    private final class CachedImageBox {
+        let image: CGImage
+        init(_ image: CGImage) {
+            self.image = image
         }
     }
 
-    private var baseColor: Color {
-        switch texture {
-        case .linen: return Color(red: 0.23, green: 0.22, blue: 0.20)
-        case .leatherDark: return Color(red: 0.14, green: 0.105, blue: 0.09)
-        case .leatherSaddle: return Color(red: 0.30, green: 0.17, blue: 0.10)
-        case .leatherOlive: return Color(red: 0.16, green: 0.20, blue: 0.14)
-        case .cuttingMatGreen: return Color(red: 0.075, green: 0.245, blue: 0.205)
-        case .cuttingMatNavy: return Color(red: 0.085, green: 0.155, blue: 0.265)
-        case .cuttingMatCharcoal: return Color(red: 0.14, green: 0.15, blue: 0.17)
-        case .cuttingMatTerracotta: return Color(red: 0.34, green: 0.17, blue: 0.13)
-        case .cuttingMatSand: return Color(red: 0.32, green: 0.28, blue: 0.22)
-        case .brushedMetal: return Color(red: 0.21, green: 0.23, blue: 0.26)
+    private let cache: NSCache<NSString, CachedImageBox> = {
+        let c = NSCache<NSString, CachedImageBox>()
+        c.countLimit = 24
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    private init() {}
+
+    func image(for preset: SplitTexturePreset, size: CGSize, displayScale: CGFloat) -> CGImage? {
+        guard let key = SplitTextureCacheKey(
+            preset: preset,
+            logicalWidth: Double(size.width),
+            logicalHeight: Double(size.height),
+            displayScale: Double(displayScale)
+        ) else {
+            return nil
+        }
+
+        let cacheKey = key.cacheIdentifier as NSString
+        if let cached = cache.object(forKey: cacheKey) {
+            return cached.image
+        }
+
+        guard let rendered = renderTexture(key: key) else {
+            return nil
+        }
+        cache.setObject(CachedImageBox(rendered), forKey: cacheKey, cost: key.estimatedByteCost)
+        return rendered
+    }
+
+    private func renderTexture(key: SplitTextureCacheKey) -> CGImage? {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: key.pixelWidth,
+            height: key.pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        let scale = CGFloat(key.displayScale)
+        let size = CGSize(width: CGFloat(key.logicalWidth), height: CGFloat(key.logicalHeight))
+
+        // Flip coordinates so (0, 0) is top-left, matching SwiftUI Canvas geometry.
+        ctx.translateBy(x: 0, y: CGFloat(key.pixelHeight))
+        ctx.scaleBy(x: scale, y: -scale)
+
+        let base = Self.baseRGBA(for: key.preset)
+        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [base.r, base.g, base.b, 1.0])!)
+        ctx.fill(CGRect(origin: .zero, size: size))
+
+        // Subtle directional ambient key light across the split recess.
+        drawDirectionalKeyLight(ctx: ctx, size: size, colorSpace: colorSpace)
+
+        switch key.preset {
+        case .linen:
+            drawLinen(ctx: ctx, size: size, colorSpace: colorSpace)
+        case .leatherDark, .leatherSaddle, .leatherOlive:
+            drawLeather(ctx: ctx, size: size, preset: key.preset, colorSpace: colorSpace)
+        case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
+            drawCuttingMat(ctx: ctx, size: size, colorSpace: colorSpace)
+        case .brushedMetal:
+            drawBrushedMetal(ctx: ctx, size: size, colorSpace: colorSpace)
+        }
+
+        drawBevelShadows(ctx: ctx, size: size, colorSpace: colorSpace)
+        return ctx.makeImage()
+    }
+
+    struct RGBComponents {
+        let r: CGFloat
+        let g: CGFloat
+        let b: CGFloat
+    }
+
+    static func baseRGBA(for preset: SplitTexturePreset) -> RGBComponents {
+        switch preset {
+        case .linen: return RGBComponents(r: 0.24, g: 0.23, b: 0.21)
+        case .leatherDark: return RGBComponents(r: 0.16, g: 0.12, b: 0.10)
+        case .leatherSaddle: return RGBComponents(r: 0.30, g: 0.18, b: 0.11)
+        case .leatherOlive: return RGBComponents(r: 0.17, g: 0.21, b: 0.15)
+        case .cuttingMatGreen: return RGBComponents(r: 0.08, g: 0.25, b: 0.21)
+        case .cuttingMatNavy: return RGBComponents(r: 0.09, g: 0.16, b: 0.27)
+        case .cuttingMatCharcoal: return RGBComponents(r: 0.15, g: 0.16, b: 0.18)
+        case .cuttingMatTerracotta: return RGBComponents(r: 0.35, g: 0.18, b: 0.14)
+        case .cuttingMatSand: return RGBComponents(r: 0.33, g: 0.29, b: 0.23)
+        case .brushedMetal: return RGBComponents(r: 0.22, g: 0.24, b: 0.27)
         }
     }
 
     private func pseudoHash(_ x: Double, _ y: Double) -> Double {
-        let s = sin(x * 12.9898 + y * 78.233) * 43758.5453
+        let s = sin(x * 12.9898 + y * 78.233) * 43_758.5453
         return s - floor(s)
     }
 
-    private func drawLinen(context: inout GraphicsContext, size: CGSize) {
+    private func drawDirectionalKeyLight(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
+        let colors = [
+            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.08])!,
+            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.0])!,
+            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.22])!
+        ] as CFArray
+        guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 0.5, 1.0]) else {
+            return
+        }
+        let center = CGPoint(x: size.width * 0.38, y: size.height * 0.32)
+        let radius = max(size.width, size.height) * 0.72
+        ctx.saveGState()
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 0,
+            endCenter: center,
+            endRadius: radius,
+            options: [.drawsAfterEndLocation]
+        )
+        ctx.restoreGState()
+    }
+
+    private func drawLinen(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
         let step: CGFloat = 5
-        var warpLight = Path()
-        var warpDark = Path()
+        ctx.saveGState()
+
+        let warpLight = CGMutablePath()
+        let warpDark = CGMutablePath()
         var y: CGFloat = 0
         var row = 0
         while y < size.height {
-            let line = row % 2 == 0 ? CGPoint(x: 0, y: y) : CGPoint(x: 2, y: y)
-            if row % 2 == 0 {
-                warpLight.move(to: line)
-                warpLight.addLine(to: CGPoint(x: size.width, y: y))
-            } else {
-                warpDark.move(to: line)
-                warpDark.addLine(to: CGPoint(x: size.width, y: y))
-            }
+            let startX: CGFloat = row.isMultiple(of: 2) ? 0 : 2
+            let target = row.isMultiple(of: 2) ? warpLight : warpDark
+            target.move(to: CGPoint(x: startX, y: y))
+            target.addLine(to: CGPoint(x: size.width, y: y))
             y += step
             row += 1
         }
-        var weftLight = Path()
-        var weftDark = Path()
+
+        let weftLight = CGMutablePath()
+        let weftDark = CGMutablePath()
         var x: CGFloat = 0
         var col = 0
         while x < size.width {
-            if col % 2 == 0 {
-                weftDark.move(to: CGPoint(x: x, y: 0))
-                weftDark.addLine(to: CGPoint(x: x, y: size.height))
-            } else {
-                weftLight.move(to: CGPoint(x: x, y: 0))
-                weftLight.addLine(to: CGPoint(x: x, y: size.height))
-            }
+            let target = col.isMultiple(of: 2) ? weftDark : weftLight
+            target.move(to: CGPoint(x: x, y: 0))
+            target.addLine(to: CGPoint(x: x, y: size.height))
             x += step
             col += 1
         }
-        context.stroke(warpLight, with: .color(.white.opacity(0.065)), lineWidth: 1.1)
-        context.stroke(warpDark, with: .color(.black.opacity(0.11)), lineWidth: 1.0)
-        context.stroke(weftLight, with: .color(.white.opacity(0.04)), lineWidth: 0.9)
-        context.stroke(weftDark, with: .color(.black.opacity(0.14)), lineWidth: 1.1)
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.065])!)
+        ctx.setLineWidth(1.1)
+        ctx.addPath(warpLight)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.11])!)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(warpDark)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.04])!)
+        ctx.setLineWidth(0.9)
+        ctx.addPath(weftLight)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.14])!)
+        ctx.setLineWidth(1.1)
+        ctx.addPath(weftDark)
+        ctx.strokePath()
 
         // Subtle organic slub mottling
         let patchStep: CGFloat = 24
@@ -362,84 +478,109 @@ struct SplitTextureSurfaceView: View {
             while px < size.width {
                 let h = pseudoHash(Double(px), Double(py))
                 if h > 0.65 {
-                    context.fill(
-                        Path(CGRect(x: px, y: py, width: 14, height: 2)),
-                        with: .color(.white.opacity(0.03 * (h - 0.5)))
-                    )
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, CGFloat(0.03 * (h - 0.5))])!)
+                    ctx.fill(CGRect(x: px, y: py, width: 14, height: 2))
                 }
                 px += patchStep
             }
             py += patchStep
         }
+        ctx.restoreGState()
     }
 
-    private func drawLeather(context: inout GraphicsContext, size: CGSize) {
-        // Multi-scale pebbled full-grain texture with subtle light bevels
-        let step: CGFloat = 12
+    private func drawLeather(ctx: CGContext, size: CGSize, preset: SplitTexturePreset, colorSpace: CGColorSpace) {
+        ctx.saveGState()
+
+        // Subtle warm/cool tonal mottling so the hide reads organically rather than flat.
+        let mottleStep: CGFloat = 46
+        var my: CGFloat = 0
+        while my < size.height {
+            var mx: CGFloat = 0
+            while mx < size.width {
+                let h = pseudoHash(Double(mx) * 0.71, Double(my) * 1.13)
+                let radius: CGFloat = 28 + CGFloat(h) * 26
+                if h > 0.52 {
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0.95, 0.82, 0.68, CGFloat(0.018 + (h - 0.5) * 0.024)])!)
+                } else {
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0.06, 0.07, 0.10, CGFloat(0.020 + (0.5 - h) * 0.028)])!)
+                }
+                ctx.fillEllipse(in: CGRect(x: mx - radius * 0.5, y: my - radius * 0.5, width: radius, height: radius * 0.82))
+                mx += mottleStep
+            }
+            my += mottleStep * 0.85
+        }
+
+        // Jittered fine organic micro-pebbles (1.5-3pt, low alpha) replacing uniform oval grid.
+        let step: CGFloat = 6.0
         var row = 0
         var y: CGFloat = 0
         while y < size.height {
-            let offset: CGFloat = (row % 2 == 0) ? 0 : step * 0.5
-            var x: CGFloat = -offset
+            let rowOffset: CGFloat = row.isMultiple(of: 2) ? 0 : step * 0.45
+            var x: CGFloat = -rowOffset
             while x < size.width {
-                let frac = pseudoHash(Double(x), Double(y))
-                let w: CGFloat = 4.2 + CGFloat(frac) * 2.8
-                let h: CGFloat = 3.5 + CGFloat(1.0 - frac) * 2.2
-                // Tiny top highlight on each pebble + shadow groove underneath
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x, y: y + 0.8, width: w, height: h)),
-                    with: .color(.black.opacity(0.09 + (1.0 - frac) * 0.08))
-                )
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h)),
-                    with: .color(frac > 0.45 ? .white.opacity(0.03 + frac * 0.035) : .black.opacity(0.04))
-                )
+                let h1 = pseudoHash(Double(x), Double(y))
+                let h2 = pseudoHash(Double(x) + 17.3, Double(y) + 9.7)
+                let h3 = pseudoHash(Double(x) * 2.1, Double(y) * 1.7)
+                let jx = x + CGFloat((h1 - 0.5) * 4.2)
+                let jy = y + CGFloat((h2 - 0.5) * 4.2)
+                let w: CGFloat = 1.5 + CGFloat(h3) * 1.5
+                let h: CGFloat = 1.5 + CGFloat(1.0 - h3) * 1.3
+                let alpha = CGFloat(0.025 + h1 * 0.030)
+
+                if h2 > 0.48 {
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1.0, 0.94, 0.88, alpha])!)
+                } else {
+                    ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0.0, 0.0, 0.0, alpha * 1.15])!)
+                }
+                ctx.fillEllipse(in: CGRect(x: jx, y: jy, width: w, height: h))
                 x += step
             }
-            y += step * 0.82
+            y += step * 0.92
             row += 1
         }
 
-        // Authentic recessed saddle stitching along top & bottom seam borders
-        if size.height > 40 {
-            let insetY: CGFloat = 14
-            let stitchShadow = StrokeStyle(lineWidth: 2.2, lineCap: .round, dash: [7, 7])
-            let stitchThread = StrokeStyle(lineWidth: 1.4, lineCap: .round, dash: [7, 7])
-            let threadColor: Color = texture == .leatherSaddle
-                ? Color(red: 0.96, green: 0.82, blue: 0.62).opacity(0.45)
-                : Color(red: 0.92, green: 0.88, blue: 0.82).opacity(0.32)
+        // Tighter recessed saddle stitching along top & bottom seam borders.
+        if size.height > 36 {
+            let insetY: CGFloat = 10
+            let threadComponents: [CGFloat] = preset == .leatherSaddle
+                ? [0.96, 0.82, 0.62, 0.40]
+                : [0.92, 0.88, 0.82, 0.28]
 
+            ctx.setLineCap(.round)
+            ctx.setLineDash(phase: 0, lengths: [4, 4])
             for seamY in [insetY, size.height - insetY] {
-                var groove = Path()
-                groove.move(to: CGPoint(x: 0, y: seamY + 1.0))
-                groove.addLine(to: CGPoint(x: size.width, y: seamY + 1.0))
-                context.stroke(groove, with: .color(.black.opacity(0.42)), style: stitchShadow)
+                ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.36])!)
+                ctx.setLineWidth(1.6)
+                ctx.move(to: CGPoint(x: 0, y: seamY + 0.8))
+                ctx.addLine(to: CGPoint(x: size.width, y: seamY + 0.8))
+                ctx.strokePath()
 
-                var thread = Path()
-                thread.move(to: CGPoint(x: 0, y: seamY))
-                thread.addLine(to: CGPoint(x: size.width, y: seamY))
-                context.stroke(thread, with: .color(threadColor), style: stitchThread)
+                ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: threadComponents)!)
+                ctx.setLineWidth(1.1)
+                ctx.move(to: CGPoint(x: 0, y: seamY))
+                ctx.addLine(to: CGPoint(x: size.width, y: seamY))
+                ctx.strokePath()
             }
         }
+        ctx.restoreGState()
     }
 
-    private func drawCuttingMat(context: inout GraphicsContext, size: CGSize) {
+    private func drawCuttingMat(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
         let minor: CGFloat = 20
         let major: CGFloat = 100
-        var minorPath = Path()
-        var majorPath = Path()
-        var tickPath = Path()
+
+        ctx.saveGState()
+        let minorPath = CGMutablePath()
+        let majorPath = CGMutablePath()
+        let tickPath = CGMutablePath()
 
         var x: CGFloat = 0
         while x <= size.width {
-            if Int(x) % Int(major) == 0 {
-                majorPath.move(to: CGPoint(x: x, y: 0))
-                majorPath.addLine(to: CGPoint(x: x, y: size.height))
-            } else {
-                minorPath.move(to: CGPoint(x: x, y: 0))
-                minorPath.addLine(to: CGPoint(x: x, y: size.height))
-            }
-            if Int(x) % Int(minor) == 0 && size.height > 60 {
+            let isMajor = Int(x).isMultiple(of: Int(major))
+            let target = isMajor ? majorPath : minorPath
+            target.move(to: CGPoint(x: x, y: 0))
+            target.addLine(to: CGPoint(x: x, y: size.height))
+            if Int(x).isMultiple(of: Int(minor)) && size.height > 60 {
                 tickPath.move(to: CGPoint(x: x, y: 4))
                 tickPath.addLine(to: CGPoint(x: x, y: 10))
                 tickPath.move(to: CGPoint(x: x, y: size.height - 10))
@@ -449,61 +590,140 @@ struct SplitTextureSurfaceView: View {
         }
         var y: CGFloat = 0
         while y <= size.height {
-            if Int(y) % Int(major) == 0 {
-                majorPath.move(to: CGPoint(x: 0, y: y))
-                majorPath.addLine(to: CGPoint(x: size.width, y: y))
-            } else {
-                minorPath.move(to: CGPoint(x: 0, y: y))
-                minorPath.addLine(to: CGPoint(x: size.width, y: y))
-            }
+            let target = Int(y).isMultiple(of: Int(major)) ? majorPath : minorPath
+            target.move(to: CGPoint(x: 0, y: y))
+            target.addLine(to: CGPoint(x: size.width, y: y))
             y += minor
         }
 
-        context.stroke(minorPath, with: .color(.white.opacity(0.075)), lineWidth: 0.7)
-        context.stroke(majorPath, with: .color(.white.opacity(0.20)), lineWidth: 1.2)
-        context.stroke(tickPath, with: .color(.white.opacity(0.32)), lineWidth: 1.0)
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.05])!)
+        ctx.setLineWidth(0.7)
+        ctx.addPath(minorPath)
+        ctx.strokePath()
 
-        // Precision center crosshair accents at major intersections
-        if size.width > 120 && size.height > 120 {
-            var cross = Path()
-            let midX = (floor(size.width / (major * 2)) * major)
-            let midY = size.height * 0.5
-            cross.move(to: CGPoint(x: midX - 8, y: midY))
-            cross.addLine(to: CGPoint(x: midX + 8, y: midY))
-            cross.move(to: CGPoint(x: midX, y: midY - 8))
-            cross.addLine(to: CGPoint(x: midX, y: midY + 8))
-            context.stroke(cross, with: .color(.white.opacity(0.35)), lineWidth: 1.1)
-        }
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.12])!)
+        ctx.setLineWidth(1.1)
+        ctx.addPath(majorPath)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.22])!)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(tickPath)
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
-    private func drawBrushedMetal(context: inout GraphicsContext, size: CGSize) {
+    private func drawBrushedMetal(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
+        ctx.saveGState()
         // Anisotropic specular metallic sheen sweep
-        context.fill(
-            Path(CGRect(origin: .zero, size: size)),
-            with: .linearGradient(
-                Gradient(colors: [
-                    .black.opacity(0.18),
-                    .white.opacity(0.06),
-                    .white.opacity(0.14),
-                    .black.opacity(0.08),
-                    .white.opacity(0.05),
-                    .black.opacity(0.20)
-                ]),
-                startPoint: .zero,
-                endPoint: CGPoint(x: size.width, y: size.height * 0.35)
+        let sheenColors = [
+            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.18])!,
+            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.06])!,
+            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.14])!,
+            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.08])!,
+            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.05])!,
+            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.20])!
+        ] as CFArray
+        let locations: [CGFloat] = [0.0, 0.22, 0.38, 0.58, 0.78, 1.0]
+        if let sheen = CGGradient(colorsSpace: colorSpace, colors: sheenColors, locations: locations) {
+            ctx.drawLinearGradient(
+                sheen,
+                start: .zero,
+                end: CGPoint(x: size.width, y: size.height * 0.35),
+                options: []
             )
-        )
+        }
 
         // Fine brushed aluminum grain striations
         var y: CGFloat = 0
         while y < size.height {
             let frac = pseudoHash(Double(y), 19.19)
-            let line = Path(CGRect(x: 0, y: y, width: size.width, height: 1.0))
-            context.fill(
-                line,
-                with: .color(frac > 0.5 ? .white.opacity(0.025 + frac * 0.045) : .black.opacity(0.05 + (1.0 - frac) * 0.03))
-            )
+            if frac > 0.5 {
+                ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, CGFloat(0.025 + frac * 0.045)])!)
+            } else {
+                ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [0, 0, 0, CGFloat(0.05 + (1.0 - frac) * 0.03)])!)
+            }
+            ctx.fill(CGRect(x: 0, y: y, width: size.width, height: 1.0))
             y += 1.9
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawBevelShadows(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
+        let shadowHeight = min(44.0, max(16.0, size.height * 0.22))
+        guard shadowHeight > 0 else { return }
+
+        let topDark = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.58])!
+        let midDark = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.22])!
+        let botDark = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.54])!
+        let botMid = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.20])!
+        let clear = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.0])!
+
+        if let topGradient = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [topDark, midDark, clear] as CFArray,
+            locations: [0.0, 0.45, 1.0]
+        ) {
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: 0, width: size.width, height: shadowHeight))
+            ctx.drawLinearGradient(
+                topGradient,
+                start: CGPoint(x: 0, y: 0),
+                end: CGPoint(x: 0, y: shadowHeight),
+                options: []
+            )
+            ctx.restoreGState()
+        }
+
+        if let bottomGradient = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [clear, botMid, botDark] as CFArray,
+            locations: [0.0, 0.55, 1.0]
+        ) {
+            let startY = max(0, size.height - shadowHeight)
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: startY, width: size.width, height: shadowHeight))
+            ctx.drawLinearGradient(
+                bottomGradient,
+                start: CGPoint(x: 0, y: startY),
+                end: CGPoint(x: 0, y: size.height),
+                options: []
+            )
+            ctx.restoreGState()
+        }
+
+        // Razor-thin specular inner seam highlights
+        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.22])!)
+        ctx.fill(CGRect(x: 0, y: 0, width: size.width, height: 1.0))
+        ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.14])!)
+        ctx.fill(CGRect(x: 0, y: max(0, size.height - 1.0), width: size.width, height: 1.0))
+    }
+}
+
+/// Renders pre-cached tactile procedural textures for LookAway 2.5's Split-the-Screen center band.
+struct SplitTextureSurfaceView: View {
+    let texture: SplitTexturePreset
+    @Environment(\.displayScale) private var displayScale
+
+    static func baseColor(for texture: SplitTexturePreset) -> Color {
+        let rgba = SplitTextureCache.baseRGBA(for: texture)
+        return Color(red: rgba.r, green: rgba.g, blue: rgba.b)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            if geo.size.width > 0, geo.size.height > 0,
+               let cgImage = SplitTextureCache.shared.image(
+                   for: texture,
+                   size: geo.size,
+                   displayScale: displayScale
+               ) {
+                Image(decorative: cgImage, scale: displayScale)
+                    .resizable()
+                    .frame(width: geo.size.width, height: geo.size.height)
+            } else {
+                Self.baseColor(for: texture)
+            }
         }
     }
 }

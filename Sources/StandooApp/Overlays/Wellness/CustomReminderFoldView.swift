@@ -1,3 +1,4 @@
+import AppKit
 import StandooCore
 import SwiftUI
 
@@ -22,12 +23,12 @@ struct CustomReminderFoldView: View {
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
-    var hold: ReminderHold? = nil
-    var heroNamespace: Namespace.ID? = nil
-    var heroID: String? = nil
-    var onCheckOff: (() -> Void)? = nil
-    var onDismiss: (() -> Void)? = nil
-    var onCapsuleWidth: ((CGFloat) -> Void)? = nil
+    var hold: ReminderHold?
+    var heroNamespace: Namespace.ID?
+    var heroID: String?
+    var onCheckOff: (() -> Void)?
+    var onDismiss: (() -> Void)?
+    var onCapsuleWidth: ((CGFloat) -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -63,13 +64,46 @@ struct CustomReminderFoldView: View {
         isHoveringExternal || isHoveringLocal
     }
 
+    private var maxAllowedBannerWidth: CGFloat {
+        let screenWidth = NSScreen.main?.visibleFrame.width ?? 1440.0
+        return max(280.0 * scale, min(500.0, screenWidth * scale - 200.0))
+    }
+
+    private var estimatedTitleWidth: CGFloat {
+        let text = title.isEmpty ? "Wellness Reminder" : title
+        return (text as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: 13.5 * scale, weight: .semibold)
+        ]).width
+    }
+
+    private var estimatedMessageWidth: CGFloat {
+        guard !message.isEmpty else { return 0 }
+        return (message as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: 11.0 * scale, weight: .regular)
+        ]).width
+    }
+
+    private var textAreaMaxWidth: CGFloat {
+        let chromeWidth = (36.0 + 12.0 + 32.0 + (staysUntilCheckedOff ? 32.0 : 0.0)) * scale
+        return max(120.0 * scale, maxAllowedBannerWidth - chromeWidth)
+    }
+
+    private var needsTwoLineMessage: Bool {
+        !message.isEmpty && estimatedMessageWidth > textAreaMaxWidth * 0.96
+    }
+
     private var targetBannerWidth: CGFloat {
-        let contentEstimated = CGFloat(max(title.count, message.count / 2)) * 8.2 + 128.0
-        return min(460.0, max(250.0, contentEstimated)) * scale
+        let chromeWidth = (36.0 + 12.0 + 32.0 + (staysUntilCheckedOff ? 36.0 : 0.0)) * scale
+        let singleLineContent = max(estimatedTitleWidth, estimatedMessageWidth)
+        let preferred = singleLineContent + chromeWidth + 16.0 * scale
+        return min(maxAllowedBannerWidth, max(280.0 * scale, preferred))
     }
 
     private var targetBannerHeight: CGFloat {
-        (message.isEmpty ? 62.0 : 76.0) * scale
+        if message.isEmpty {
+            return 62.0 * scale
+        }
+        return (needsTwoLineMessage ? 92.0 : 76.0) * scale
     }
 
     private var currentFoldedSize: CGSize {
@@ -111,9 +145,9 @@ struct CustomReminderFoldView: View {
                 onTap: handlePrimaryTap
             ) {
                 ZStack {
-                    // GradientFace scale-compensated dark backing
+                    // GradientFace scale-compensated dark backing (darkened to preserve ≥4.5:1 AA contrast over warm lower aura)
                     RoundedRectangle(cornerRadius: morphCorner, style: .continuous)
-                        .fill(Color.black.opacity(colorScheme == .dark ? 0.18 : 0.76))
+                        .fill(Color.black.opacity(colorScheme == .dark ? 0.34 : 0.78))
                         .padding(2)
                         .scaleEffect(faceScale)
                         .opacity(unfoldProgress > 0.02 ? 1.0 : 0.0)
@@ -172,8 +206,9 @@ struct CustomReminderFoldView: View {
                                 if !message.isEmpty {
                                     Text(message)
                                         .font(.system(size: 11 * scale))
-                                        .foregroundStyle(Color.white.opacity(0.76))
-                                        .lineLimit(1)
+                                        .foregroundStyle(Color.white.opacity(0.88))
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
                                         .opacity(showText ? 1.0 : 0.0)
                                         .offset(y: showText ? 0 : 4)
                                         .animation(
@@ -194,6 +229,7 @@ struct CustomReminderFoldView: View {
                                 .buttonStyle(PressShrinkButtonStyle())
                                 .opacity(showText ? 1.0 : 0.0)
                                 .help("Check off reminder")
+                                .accessibilityLabel("Check off reminder")
                             }
                         }
                         .padding(.horizontal, 16 * scale)

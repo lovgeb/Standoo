@@ -1,6 +1,13 @@
 import EventKit
 import Foundation
 
+public enum CalendarPermissionState: Equatable {
+    case notDetermined
+    case granted
+    case denied
+    case restricted
+}
+
 public final class CalendarMonitor {
     public static let shared = CalendarMonitor()
 
@@ -14,23 +21,46 @@ public final class CalendarMonitor {
         EKEventStore.authorizationStatus(for: .event)
     }
 
-    public var hasAccess: Bool {
+    public var permissionState: CalendarPermissionState {
+        let status = authorizationStatus
         if #available(macOS 14.0, *) {
-            return authorizationStatus == .fullAccess
+            switch status {
+            case .fullAccess:
+                return .granted
+            case .notDetermined:
+                return .notDetermined
+            case .restricted:
+                return .restricted
+            case .denied, .writeOnly:
+                return .denied
+            case .authorized:
+                return .granted
+            @unknown default:
+                return .denied
+            }
         } else {
-            return authorizationStatus == .authorized
+            switch status {
+            case .authorized:
+                return .granted
+            case .notDetermined:
+                return .notDetermined
+            case .restricted:
+                return .restricted
+            case .denied:
+                return .denied
+            default:
+                return .denied
+            }
         }
     }
 
+    public var hasAccess: Bool {
+        permissionState == .granted
+    }
+
     public func requestAccess(completion: @escaping (Bool) -> Void) {
-        if #available(macOS 14.0, *) {
-            store.requestFullAccessToEvents { granted, _ in
-                DispatchQueue.main.async { completion(granted) }
-            }
-        } else {
-            store.requestAccess(to: .event) { granted, _ in
-                DispatchQueue.main.async { completion(granted) }
-            }
+        store.requestFullAccessToEvents { granted, _ in
+            DispatchQueue.main.async { completion(granted) }
         }
     }
 

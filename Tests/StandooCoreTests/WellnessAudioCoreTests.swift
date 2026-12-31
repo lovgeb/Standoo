@@ -36,8 +36,12 @@ final class WellnessAudioCoreTests: XCTestCase {
         XCTAssertTrue(engine.hasDeferredRemindersForBreak)
 
         // Still within 8s window (5s left, 0s left) -> remains deferred
-        XCTAssertTrue(engine.tick(now: baseDate.addingTimeInterval(4), elapsedSeconds: 3, config: config, isSuppressed: false, secondsUntilNextBreak: 5).isEmpty)
-        XCTAssertTrue(engine.tick(now: baseDate.addingTimeInterval(9), elapsedSeconds: 5, config: config, isSuppressed: false, secondsUntilNextBreak: 0).isEmpty)
+        XCTAssertTrue(
+            engine.tick(now: baseDate.addingTimeInterval(4), elapsedSeconds: 3, config: config, isSuppressed: false, secondsUntilNextBreak: 5).isEmpty
+        )
+        XCTAssertTrue(
+            engine.tick(now: baseDate.addingTimeInterval(9), elapsedSeconds: 5, config: config, isSuppressed: false, secondsUntilNextBreak: 0).isEmpty
+        )
         XCTAssertTrue(engine.hasDeferredRemindersForBreak)
 
         // User postpones break so 300s remain -> deferred reminder releases cleanly!
@@ -134,9 +138,19 @@ final class WellnessAudioCoreTests: XCTestCase {
     // MARK: - Smart Gathering & Co-Placement
 
     func testReminderDeduplicationKeepsLatestAndPreservesOrder() {
-        let r1 = DueWellnessReminder(sourceId: "a", kind: .blink, title: "Old A", message: "1", symbolName: "eye", sound: .none, size: .small, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate)
-        let r2 = DueWellnessReminder(sourceId: "b", kind: .posture, title: "B", message: "2", symbolName: "figure.seated.side", sound: .none, size: .medium, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate)
-        let r3 = DueWellnessReminder(sourceId: "a", kind: .blink, title: "New A", message: "3", symbolName: "eye", sound: .none, size: .small, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate.addingTimeInterval(2))
+        let r1 = DueWellnessReminder(
+            sourceId: "a", kind: .blink, title: "Old A", message: "1", symbolName: "eye",
+            sound: .none, size: .small, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate
+        )
+        let r2 = DueWellnessReminder(
+            sourceId: "b", kind: .posture, title: "B", message: "2", symbolName: "figure.seated.side",
+            sound: .none, size: .medium, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate
+        )
+        let r3 = DueWellnessReminder(
+            sourceId: "a", kind: .blink, title: "New A", message: "3", symbolName: "eye",
+            sound: .none, size: .small, position: .topCenter, staysUntilCheckedOff: false,
+            triggeredAt: baseDate.addingTimeInterval(2)
+        )
 
         let deduped = ReminderGathering.deduplicate([r1, r2, r3])
         XCTAssertEqual(deduped.count, 2)
@@ -145,9 +159,18 @@ final class WellnessAudioCoreTests: XCTestCase {
     }
 
     func testSymmetricParkedSlotsAndStepAside() {
-        let r1 = DueWellnessReminder(sourceId: "s1", kind: .blink, title: "1", message: "", symbolName: "eye", sound: .none, size: .small, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate)
-        let r2 = DueWellnessReminder(sourceId: "s2", kind: .posture, title: "2", message: "", symbolName: "figure.seated.side", sound: .none, size: .medium, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate)
-        let r3 = DueWellnessReminder(sourceId: "s3", kind: .standUp, title: "3", message: "", symbolName: "figure.stand", sound: .none, size: .medium, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate)
+        let r1 = DueWellnessReminder(
+            sourceId: "s1", kind: .blink, title: "1", message: "", symbolName: "eye",
+            sound: .none, size: .small, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate
+        )
+        let r2 = DueWellnessReminder(
+            sourceId: "s2", kind: .posture, title: "2", message: "", symbolName: "figure.seated.side",
+            sound: .none, size: .medium, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate
+        )
+        let r3 = DueWellnessReminder(
+            sourceId: "s3", kind: .standUp, title: "3", message: "", symbolName: "figure.stand",
+            sound: .none, size: .medium, position: .topCenter, staysUntilCheckedOff: false, triggeredAt: baseDate
+        )
 
         let one = ReminderGathering.computeParkedSlots(for: [r1])
         XCTAssertEqual(one.map(\.parkedSlot), [0.0])
@@ -276,7 +299,7 @@ final class WellnessAudioCoreTests: XCTestCase {
     // MARK: - Backward-Compatible Codable Decoding
 
     func testLegacyWellnessConfigDecodingUsesDefaultsForNewFields() throws {
-        let legacyJSON = """
+        let legacyJSON = Data("""
         {
           "blink": {
             "isEnabled": true,
@@ -312,7 +335,7 @@ final class WellnessAudioCoreTests: XCTestCase {
           "rippleScreenOnReminder": false,
           "displayDurationSeconds": 9
         }
-        """.data(using: .utf8)!
+        """.utf8)
 
         let decoded = try JSONDecoder().decode(WellnessConfig.self, from: legacyJSON)
         XCTAssertEqual(decoded.blink.intervalMinutes, 10)
@@ -333,9 +356,9 @@ final class WellnessAudioCoreTests: XCTestCase {
     }
 
     func testPartialBuiltInWellnessConfigDecoding() throws {
-        let partial = """
+        let partial = Data("""
         { "isEnabled": false }
-        """.data(using: .utf8)!
+        """.utf8)
         let decoded = try JSONDecoder().decode(BuiltInWellnessConfig.self, from: partial)
         XCTAssertFalse(decoded.isEnabled)
         XCTAssertEqual(decoded.intervalMinutes, 15)

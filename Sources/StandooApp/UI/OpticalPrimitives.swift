@@ -8,6 +8,7 @@ import SwiftUI
 enum OpticalGlassVariant: Sendable {
     case regular
     case clear
+    case frostedChip
     case tinted(Color)
 }
 
@@ -69,13 +70,31 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
     var material: NSVisualEffectView.Material = .hudWindow
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var envReduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+
+    private var useSolidHighContrast: Bool {
+        envReduceTransparency
+            || a11y.isReduceTransparencyEnabled
+            || colorSchemeContrast == .increased
+            || a11y.isIncreaseContrastEnabled
+    }
+
+    private var isFrostedChip: Bool {
+        if case .frostedChip = variant { return true }
+        return false
+    }
 
     func body(content: Content) -> some View {
         Group {
-            if a11y.isReduceTransparencyEnabled {
+            if useSolidHighContrast {
                 content
                     .background(shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme)))
+                    .overlay(specularRimOverlay)
+            } else if isFrostedChip {
+                content
+                    .background(frostedChipBackground)
                     .overlay(specularRimOverlay)
             } else if #available(macOS 26.0, *) {
                 applyNativeGlass(to: content)
@@ -87,11 +106,25 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
             }
         }
         .shadow(
-            color: showsDropShadow ? .black.opacity(colorScheme == .dark ? 0.28 : 0.16) : .clear,
-            radius: showsDropShadow ? 16 : 0,
+            color: showsDropShadow && !useSolidHighContrast
+                ? .black.opacity(colorScheme == .dark ? (isFrostedChip ? 0.24 : 0.28) : 0.14)
+                : .clear,
+            radius: showsDropShadow && !useSolidHighContrast ? (isFrostedChip ? 10 : 16) : 0,
             x: 0,
-            y: showsDropShadow ? 8 : 0
+            y: showsDropShadow && !useSolidHighContrast ? (isFrostedChip ? 4 : 8) : 0
         )
+    }
+
+    private var frostedChipBackground: some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(
+                colorScheme == .dark
+                    ? Color(white: 0.12).opacity(0.56)
+                    : Color(white: 0.96).opacity(0.68)
+            )
+        }
+        .clipShape(shape)
     }
 
     @available(macOS 26.0, *)
@@ -100,7 +133,7 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
         switch variant {
         case .regular:
             content.glassEffect(.regular.interactive(interactive), in: shape)
-        case .clear:
+        case .clear, .frostedChip:
             content.glassEffect(.clear.interactive(interactive), in: shape)
         case .tinted(let color):
             content.glassEffect(.regular.tint(color).interactive(interactive), in: shape)
@@ -116,9 +149,17 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
             Group {
                 switch variant {
                 case .regular:
-                    colorScheme == .dark ? Color.black.opacity(0.22) : Color.white.opacity(0.32)
-                case .clear:
-                    colorScheme == .dark ? Color.black.opacity(0.10) : Color.white.opacity(0.14)
+                    if colorScheme == .dark {
+                        Color.black.opacity(0.22)
+                    } else {
+                        Color.white.opacity(0.32)
+                    }
+                case .clear, .frostedChip:
+                    if colorScheme == .dark {
+                        Color.black.opacity(0.10)
+                    } else {
+                        Color.white.opacity(0.14)
+                    }
                 case .tinted(let tint):
                     tint.opacity(colorScheme == .dark ? 0.22 : 0.18)
                 }
@@ -139,20 +180,33 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
     private var specularRimOverlay: some View {
         if showsSpecularRim {
             ZStack {
-                // Inner top highlight rim mimicking optical refraction
-                shape
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: colorScheme == .dark
-                                ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.14)]
-                                : [Color.white.opacity(0.75), Color.black.opacity(0.10), Color.white.opacity(0.35)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.0
-                    )
-                if a11y.isIncreaseContrastEnabled {
-                    shape.strokeBorder(Color.primary.opacity(0.45), lineWidth: 1.2)
+                if useSolidHighContrast {
+                    shape.strokeBorder(DesignTokens.controlTrack, lineWidth: 1.2)
+                } else if isFrostedChip {
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.18), Color.white.opacity(0.06)]
+                                    : [Color.white.opacity(0.55), Color.black.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.75
+                        )
+                } else {
+                    // Inner top highlight rim mimicking optical refraction
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.14)]
+                                    : [Color.white.opacity(0.75), Color.black.opacity(0.10), Color.white.opacity(0.35)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.0
+                        )
                 }
             }
             .allowsHitTesting(false)
@@ -201,6 +255,17 @@ extension View {
                 showsAmbientGlow: showsAmbientGlow,
                 material: material
             )
+        )
+    }
+
+    func frostedCaptionChip(showsDropShadow: Bool = true) -> some View {
+        opticalGlassCapsule(
+            .frostedChip,
+            interactive: false,
+            showsSpecularRim: true,
+            showsDropShadow: showsDropShadow,
+            showsAmbientGlow: false,
+            material: .popover
         )
     }
 }
@@ -816,19 +881,33 @@ struct SelectableTileModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let selectedStroke = LinearGradient(
+            colors: [
+                Color.white.opacity(colorScheme == .dark ? 0.28 : 0.45),
+                accentColor.opacity(colorScheme == .dark ? 0.72 : 0.65)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        let unselectedStroke = LinearGradient(
+            colors: [
+                Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
+                Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
         content
             .clipShape(shape)
             .overlay(
                 shape.strokeBorder(
-                    isSelected
-                        ? accentColor
-                        : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
-                    lineWidth: isSelected ? 2.0 : 1.0
+                    isSelected ? selectedStroke : unselectedStroke,
+                    lineWidth: isSelected ? 1.5 : 1.0
                 )
             )
             .shadow(
-                color: isSelected ? accentColor.opacity(0.25) : .clear,
-                radius: 8,
+                color: isSelected ? accentColor.opacity(0.18) : .clear,
+                radius: 6,
                 x: 0,
                 y: 2
             )

@@ -72,9 +72,188 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
         // Meeting active at t=0
         _ = evaluator.evaluateWithCooldown(now: start, snapshot: ActivitySnapshot(isCameraActive: true), settings: settings)
         // Video overlaps at t=30
-        _ = evaluator.evaluateWithCooldown(now: start.addingTimeInterval(30), snapshot: ActivitySnapshot(isCameraActive: true, isVideoPlayingForeground: true), settings: settings)
+        _ = evaluator.evaluateWithCooldown(
+            now: start.addingTimeInterval(30),
+            snapshot: ActivitySnapshot(isCameraActive: true, isVideoPlayingForeground: true),
+            settings: settings
+        )
         // Both end at t=40 -> single cooldown of 60s
         let res = evaluator.evaluateWithCooldown(now: start.addingTimeInterval(40), snapshot: ActivitySnapshot(), settings: settings)
         XCTAssertEqual(res.cooldownRemaining, 50) // 60 - (40 - 30) = 50s, not 120s
+    }
+
+    func testExcludedBackgroundMeetingAppDoesNotSuppressHardwareCall() {
+        var settings = AppSettings.default
+        settings.pauseDuringMeetings = true
+        settings.excludedMeetingBundleIDs = ["com.tinyspeck.slackmacgap"]
+        let evaluator = SmartPauseEvaluator()
+
+        // Slack runs in background while user is in a Chrome call with active mic.
+        let backgroundExcludedSnap = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["macbook-mic"],
+            isCameraActive: false,
+            activeMeetingAppName: "Slack",
+            activeMeetingBundleID: "com.tinyspeck.slackmacgap",
+            frontmostAppBundleID: "com.google.Chrome"
+        )
+        XCTAssertTrue(evaluator.activeReasons(for: backgroundExcludedSnap, settings: settings).contains(.meeting))
+
+        // When Slack itself is frontmost and excluded, meeting pause is suppressed.
+        let frontmostExcludedSnap = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["macbook-mic"],
+            isCameraActive: false,
+            activeMeetingAppName: "Slack",
+            activeMeetingBundleID: "com.tinyspeck.slackmacgap",
+            frontmostAppBundleID: "com.tinyspeck.slackmacgap"
+        )
+        XCTAssertFalse(evaluator.activeReasons(for: frontmostExcludedSnap, settings: settings).contains(.meeting))
+    }
+
+    func testMultipleScreenRecordersRespectPartialExclusions() {
+        var settings = AppSettings.default
+        settings.pauseDuringScreenRecording = true
+        settings.excludedRecordingBundleIDs = ["pl.maketheweb.cleanshotx"]
+        let evaluator = SmartPauseEvaluator()
+
+        // Only excluded recorder active -> no pause.
+        let onlyExcluded = ActivitySnapshot(
+            screenRecordingAppName: "CleanShot X",
+            screenRecordingBundleID: "pl.maketheweb.cleanshotx",
+            activeScreenRecorderBundleIDs: ["pl.maketheweb.cleanshotx"]
+        )
+        XCTAssertFalse(evaluator.activeReasons(for: onlyExcluded, settings: settings).contains(.screenRecording))
+
+        // Excluded recorder + active non-excluded recorder -> pauses.
+        let mixedRecorders = ActivitySnapshot(
+            screenRecordingAppName: "CleanShot X",
+            screenRecordingBundleID: "pl.maketheweb.cleanshotx",
+            activeScreenRecorderBundleIDs: ["pl.maketheweb.cleanshotx", "com.obsproject.obs-studio"]
+        )
+        XCTAssertTrue(evaluator.activeReasons(for: mixedRecorders, settings: settings).contains(.screenRecording))
+
+        // Idle menu-bar recorder produces no active recorder signal -> no pause.
+        let idleRecorder = ActivitySnapshot(
+            runningAppBundleIDs: ["pl.maketheweb.cleanshotx", "com.loom.desktop"],
+            activeScreenRecorderBundleIDs: []
+        )
+        XCTAssertFalse(evaluator.activeReasons(for: idleRecorder, settings: settings).contains(.screenRecording))
+    }
+
+    func testVideoPlaybackAndFocusFilterTransitions() {
+        var settings = AppSettings.default
+        settings.pauseDuringVideo = true
+        settings.videoDetectionMode = .foregroundOnly
+        let evaluator = SmartPauseEvaluator()
+
+        // Fullscreen browser without active video signal does not pause.
+        let silentFullscreenBrowser = ActivitySnapshot(
+            frontmostAppBundleID: "com.google.Chrome",
+            isFrontmostFullscreen: true,
+            isVideoPlayingForeground: false,
+            isVideoPlayingBackground: false
+        )
+        XCTAssertFalse(evaluator.activeReasons(for: silentFullscreenBrowser, settings: settings).contains(.videoPlayback))
+
+        // Active foreground video playback pauses.
+        let activeVideo = ActivitySnapshot(
+            frontmostAppBundleID: "com.google.Chrome",
+            isFrontmostFullscreen: false,
+            isVideoPlayingForeground: true
+        )
+        XCTAssertTrue(evaluator.activeReasons(for: activeVideo, settings: settings).contains(.videoPlayback))
+
+        // Background video only pauses in foregroundAndBackground mode.
+        let bgVideo = ActivitySnapshot(isVideoPlayingForeground: false, isVideoPlayingBackground: true)
+        XCTAssertFalse(evaluator.activeReasons(for: bgVideo, settings: settings).contains(.videoPlayback))
+        settings.videoDetectionMode = .foregroundAndBackground
+        XCTAssertTrue(evaluator.activeReasons(for: bgVideo, settings: settings).contains(.videoPlayback))
+
+        // Focus filter pause sets and clears .focusFilter cleanly.
+        XCTAssertTrue(evaluator.activeReasons(for: ActivitySnapshot(isFocusFilterPaused: true), settings: settings).contains(.focusFilter))
+        XCTAssertFalse(evaluator.activeReasons(for: ActivitySnapshot(isFocusFilterPaused: false), settings: settings).contains(.focusFilter))
+    }
+
+    func testShouldProbeFullscreenGating() {
+        var settings = AppSettings.default
+        settings.pauseDuringVideo = true
+        settings.pauseDuringFullscreenGames = true
+        settings.deepFocusRules = [
+            DeepFocusAppRule(bundleIdentifier: "com.apple.Keynote", appName: "Keynote", triggerMode: .foregroundAndFullscreen),
+            DeepFocusAppRule(bundleIdentifier: "com.figma.Desktop", appName: "Figma", triggerMode: .foreground)
+        ]
+
+        XCTAssertFalse(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: nil, settings: settings))
+        XCTAssertFalse(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.apple.finder", settings: settings))
+        XCTAssertFalse(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.figma.Desktop", settings: settings))
+        XCTAssertTrue(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.apple.Safari", settings: settings))
+        XCTAssertTrue(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.valvesoftware.steam.app", settings: settings))
+        XCTAssertTrue(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.apple.Keynote", settings: settings))
+
+        settings.pauseDuringVideo = false
+        XCTAssertFalse(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.apple.Safari", settings: settings))
+
+        settings.pauseDuringFullscreenGames = false
+        XCTAssertFalse(SmartPauseEvaluator.shouldProbeFullscreen(frontmostBundleID: "com.valvesoftware.steam.app", settings: settings))
+    }
+
+    func testMeetingMonitorStateControllerListenerGatingAndResets() {
+        final class MockBackend: MeetingHardwareBackend {
+            var audioEnabled = false
+            var cameraEnabled = false
+            var deviceListEnabled = false
+            var refreshCount = 0
+
+            func setAudioMonitoringEnabled(_ enabled: Bool) { audioEnabled = enabled }
+            func setCameraMonitoringEnabled(_ enabled: Bool) { cameraEnabled = enabled }
+            func setDeviceListObservationEnabled(_ enabled: Bool) { deviceListEnabled = enabled }
+            func refreshHardwareState() { refreshCount += 1 }
+        }
+
+        let backend = MockBackend()
+        let controller = MeetingMonitorStateController(backend: backend)
+
+        // Initially disabled.
+        controller.configure(pauseDuringMeetings: false, pauseOnCameraOnly: true)
+        XCTAssertFalse(backend.audioEnabled)
+        XCTAssertFalse(backend.cameraEnabled)
+        XCTAssertFalse(backend.deviceListEnabled)
+
+        // Enable meetings without camera-only.
+        controller.configure(pauseDuringMeetings: true, pauseOnCameraOnly: false)
+        XCTAssertTrue(backend.audioEnabled)
+        XCTAssertFalse(backend.cameraEnabled)
+        XCTAssertTrue(backend.deviceListEnabled)
+
+        controller.updateAudioState(activeMicUIDs: ["usb-mic"])
+        controller.updateCameraState(isCameraActive: true)
+        XCTAssertEqual(controller.currentSnapshot.activeMicUIDs, ["usb-mic"])
+        XCTAssertFalse(controller.currentSnapshot.isCameraActive)
+
+        // Enable camera-only monitoring.
+        controller.configure(pauseDuringMeetings: true, pauseOnCameraOnly: true)
+        XCTAssertTrue(backend.cameraEnabled)
+        controller.updateCameraState(isCameraActive: true)
+        XCTAssertTrue(controller.currentSnapshot.isCameraActive)
+
+        // Hot-plug/wake triggers refresh when active.
+        controller.handleWakeOrHotPlug()
+        XCTAssertEqual(backend.refreshCount, 1)
+
+        // Disabling meetings clears cached state and detaches listeners.
+        controller.configure(pauseDuringMeetings: false, pauseOnCameraOnly: true)
+        XCTAssertFalse(backend.audioEnabled)
+        XCTAssertFalse(backend.cameraEnabled)
+        XCTAssertFalse(backend.deviceListEnabled)
+        XCTAssertEqual(controller.currentSnapshot, MeetingHardwareSnapshot())
+
+        // Settings device list observation keeps device-list listener active independently.
+        controller.beginObservingDeviceList()
+        XCTAssertTrue(backend.deviceListEnabled)
+        controller.handleWakeOrHotPlug()
+        XCTAssertEqual(backend.refreshCount, 2)
+        controller.endObservingDeviceList()
+        XCTAssertFalse(backend.deviceListEnabled)
     }
 }

@@ -89,6 +89,7 @@ public struct ActivitySnapshot: Equatable {
     public var isFullscreenGame: Bool
     public var screenRecordingAppName: String?
     public var screenRecordingBundleID: String?
+    public var activeScreenRecorderBundleIDs: Set<String>
     public var isInCalendarMeeting: Bool
     public var isFocusFilterPaused: Bool
     public var activeBrowserDomain: String?
@@ -117,6 +118,7 @@ public struct ActivitySnapshot: Equatable {
         isFullscreenGame: Bool = false,
         screenRecordingAppName: String? = nil,
         screenRecordingBundleID: String? = nil,
+        activeScreenRecorderBundleIDs: Set<String> = [],
         isInCalendarMeeting: Bool = false,
         isFocusFilterPaused: Bool = false,
         activeBrowserDomain: String? = nil
@@ -140,6 +142,7 @@ public struct ActivitySnapshot: Equatable {
         self.isFullscreenGame = isFullscreenGame
         self.screenRecordingAppName = screenRecordingAppName
         self.screenRecordingBundleID = screenRecordingBundleID
+        self.activeScreenRecorderBundleIDs = activeScreenRecorderBundleIDs
         self.isInCalendarMeeting = isInCalendarMeeting
         self.isFocusFilterPaused = isFocusFilterPaused
         self.activeBrowserDomain = activeBrowserDomain

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Static integrity verifier for the Standoo macOS Swift project."""
 
+import argparse
 import re
 import struct
 import sys
@@ -147,6 +148,7 @@ def check_forbidden_and_hygiene(path: Path) -> None:
     forbidden = [
         ("CGDisplayCreateImage", "Unavailable in macOS 15 SDK; use ScreenCaptureKit SCScreenshotManager."),
         ("kAudioObjectPropertyElementMaster", "Deprecated; use kAudioObjectPropertyElementMain."),
+        ("activate(ignoringOtherApps:", "Deprecated in macOS 14; use NSApp.activate()."),
         ("TODO:", "Unfinished TODO placeholder found."),
         ('fatalError("unimplemented")', "Unimplemented fatalError stub found."),
     ]
@@ -167,6 +169,45 @@ def check_forbidden_and_hygiene(path: Path) -> None:
             for phrase in re.findall(r'"([^"]+)"', block):
                 if r"\(.applicationName)" not in phrase:
                     error(f"{rel}: AppShortcut phrase missing \\(.applicationName): '{phrase}'")
+
+    # Static WCAG 2.2 accessibility lint rules for SwiftUI views
+    if "Sources/StandooApp/" in str(rel).replace("\\", "/"):
+        check_accessibility_lint(path, text, rel)
+
+
+def check_accessibility_lint(path: Path, text: str, rel: Path) -> None:
+    lines = text.splitlines()
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.lstrip()
+        if stripped.startswith("//"):
+            continue
+        if re.search(r'\bToggle\(\s*""\s*,', line):
+            error(f"{rel}:{idx}: empty-label Toggle(\"\", ...) fails VoiceOver accessibility; use HiddenLabelToggle or a descriptive label")
+        if re.search(r'\bPicker\(\s*""\s*,', line):
+            error(f"{rel}:{idx}: empty-label Picker(\"\", ...) fails VoiceOver accessibility; use HiddenLabelPicker or a descriptive label")
+
+    # Skip shared primitive definitions where AccessibleIconButton / DismissIconButton wrap Button with .accessibilityLabel(label)
+    if path.name == "AccessibleControls.swift":
+        return
+
+    # Flag icon-only Buttons whose label renders only Image(systemName: ...) without .accessibilityLabel(...)
+    button_pattern = re.compile(
+        r"\bButton\s*(?:\([^)]*\))?\s*\{[^{}]*\}\s*label:\s*\{([^{}]*)\}|\bButton\s*\(action:[^)]*\)\s*\{([^{}]*)\}",
+        re.DOTALL,
+    )
+    for match in button_pattern.finditer(text):
+        label_body = match.group(1) if match.group(1) is not None else match.group(2)
+        if not label_body:
+            continue
+        if "Image(systemName:" in label_body and "Text(" not in label_body and "Label(" not in label_body:
+            # Look ahead up to 300 chars after the Button block for .accessibilityLabel(
+            lookahead = text[match.end():match.end() + 300]
+            if ".accessibilityLabel(" not in label_body and ".accessibilityLabel(" not in lookahead:
+                line_no = text[:match.start()].count("\n") + 1
+                error(
+                    f"{rel}:{line_no}: icon-only Button renders Image(systemName:) without .accessibilityLabel(...); "
+                    "use AccessibleIconButton, DismissIconButton, or add .accessibilityLabel(...)"
+                )
 
 
 def check_xml_and_sdef() -> None:
@@ -200,15 +241,29 @@ def check_xml_and_sdef() -> None:
             print(f"[OK] Verified {len(sdef_classes)} AppleScript command bindings match @objc classes")
 
 
-def check_yaml_files() -> None:
-    yaml_files = [
-        ROOT / "project.yml",
-        ROOT / ".github" / "workflows" / "build-macos.yml",
-    ]
+def check_yaml_files(require_yaml: bool = False) -> None:
+    workflows_dir = ROOT / ".github" / "workflows"
+    workflow_files = []
+    if workflows_dir.exists():
+        workflow_files = sorted(workflows_dir.glob("*.yml")) + sorted(workflows_dir.glob("*.yaml"))
+    if not workflow_files:
+        error("No workflow YAML files found in .github/workflows/")
+
+    yaml_files = [ROOT / "project.yml", *workflow_files]
+
     try:
         import yaml  # type: ignore
     except ImportError:
         yaml = None
+
+    if yaml is None and require_yaml:
+        error("PyYAML is required when --require-yaml is set, but the 'yaml' module is not installed.")
+        return
+
+    if yaml is None:
+        warning_msg = "PyYAML not installed; falling back to basic tab indentation check (full YAML parsing skipped)."
+        WARNINGS.append(warning_msg)
+        print(f"[WARN] {warning_msg}")
 
     for yf in yaml_files:
         if not yf.exists():
@@ -246,7 +301,21 @@ def check_icon_pngs() -> None:
     print(f"[OK] Verified {len(expected_sizes)} PNG app icon assets")
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Static integrity verifier for the Standoo macOS Swift project."
+    )
+    parser.add_argument(
+        "--require-yaml",
+        action="store_true",
+        help="Fail with non-zero exit status if PyYAML is unavailable instead of falling back to basic checks.",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
+
     swift_files = sorted(ROOT.glob("Sources/**/*.swift")) + sorted(ROOT.glob("Tests/**/*.swift"))
     swift_files.append(ROOT / "Package.swift")
     swift_files = [p for p in swift_files if p.exists()]
@@ -257,7 +326,7 @@ def main() -> None:
 
     print(f"[OK] Scanned {len(swift_files)} Swift files")
     check_xml_and_sdef()
-    check_yaml_files()
+    check_yaml_files(require_yaml=args.require_yaml)
     check_icon_pngs()
 
     if ERRORS:

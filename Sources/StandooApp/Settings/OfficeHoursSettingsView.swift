@@ -2,9 +2,12 @@ import StandooCore
 import SwiftUI
 
 struct OfficeHoursSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+
+    @ScaledMetric(relativeTo: .body) private var weekdayMinWidth: CGFloat = 92
+    @ScaledMetric(relativeTo: .body) private var timePickerMinWidth: CGFloat = 58
 
     var body: some View {
         SettingsPageContainer(tab: .officeHours) {
@@ -54,8 +57,7 @@ struct OfficeHoursSettingsView: View {
         let day = schedule.wrappedValue
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Toggle("", isOn: schedule.isEnabled)
-                    .labelsHidden()
+                HiddenLabelToggle("Enable \(day.weekdayName)", isOn: schedule.isEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .tint(DesignTokens.accentTeal)
@@ -63,16 +65,17 @@ struct OfficeHoursSettingsView: View {
                 Text(day.weekdayName)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(day.isEnabled ? .primary : .secondary)
-                    .frame(width: 92, alignment: .leading)
+                    .frame(minWidth: weekdayMinWidth, alignment: .leading)
 
                 if day.isEnabled {
-                    timePicker(hour: schedule.startHour, minute: schedule.startMinute)
+                    timePicker(dayName: day.weekdayName, boundary: "start", hour: schedule.startHour, minute: schedule.startMinute)
                     Image(systemName: "arrow.right")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.secondary)
-                    timePicker(hour: schedule.endHour, minute: schedule.endMinute)
+                        .decorativeAccessibilityHidden()
+                    timePicker(dayName: day.weekdayName, boundary: "end", hour: schedule.endHour, minute: schedule.endMinute)
                     if day.isOvernight {
-                        SettingsPillBadge(text: "Overnight", color: DesignTokens.accentIndigo, icon: "moon.stars.fill")
+                        SettingsPillBadge(text: "Overnight", color: DesignTokens.textIndigo, icon: "moon.stars.fill")
                     }
                 } else {
                     Text("Day off · reminders paused")
@@ -119,25 +122,31 @@ struct OfficeHoursSettingsView: View {
         .padding(.leading, 44)
     }
 
-    private func timePicker(hour: Binding<Int>, minute: Binding<Int>) -> some View {
+    private func timePicker(
+        dayName: String,
+        boundary: String,
+        hour: Binding<Int>,
+        minute: Binding<Int>
+    ) -> some View {
         HStack(spacing: 2) {
-            Picker("", selection: hour) {
+            HiddenLabelPicker("\(dayName) \(boundary) hour", selection: hour) {
                 ForEach(0..<24, id: \.self) { h in
                     Text(String(format: "%02d", h)).tag(h)
                 }
             }
-            .labelsHidden()
-            .frame(width: 56)
+            .frame(minWidth: timePickerMinWidth)
+
             Text(":")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Picker("", selection: minute) {
+                .decorativeAccessibilityHidden()
+
+            HiddenLabelPicker("\(dayName) \(boundary) minute", selection: minute) {
                 ForEach([0, 15, 30, 45], id: \.self) { m in
                     Text(String(format: "%02d", m)).tag(m)
                 }
             }
-            .labelsHidden()
-            .frame(width: 56)
+            .frame(minWidth: timePickerMinWidth)
         }
     }
 

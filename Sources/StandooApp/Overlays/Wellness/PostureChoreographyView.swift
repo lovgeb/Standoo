@@ -11,11 +11,11 @@ struct PostureChoreographyView: View {
     var forPreview: Bool = false
     var isPlaying: Bool = true
     var scale: CGFloat = 1.0
-    var message: String? = nil
+    var message: String?
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
-    var onFinished: (() -> Void)? = nil
+    var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -46,7 +46,7 @@ struct PostureChoreographyView: View {
         let baseSize: CGFloat = 120
         let dynamicHeight: CGFloat = expandCapsule ? 142 : baseSize
 
-        VStack(spacing: 10) {
+        VStack(spacing: 18 * scale) {
             ZStack(alignment: moveArrow ? .top : .bottom) {
                 GlassOrbView(
                     size: CGSize(width: baseSize, height: dynamicHeight),
@@ -108,7 +108,7 @@ struct PostureChoreographyView: View {
                 )
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .opticalGlassCapsule(.clear, showsDropShadow: true, showsAmbientGlow: false)
+                .frostedCaptionChip(showsDropShadow: true)
                 .opacity(showCapsule ? 1.0 : 0.0)
                 .offset(y: showArrow ? 0 : 6)
             }

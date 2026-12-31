@@ -11,14 +11,14 @@ struct StandUpChoreographyView: View {
     var forPreview: Bool = false
     var isPlaying: Bool = true
     var scale: CGFloat = 1.0
-    var message: String? = nil
-    var ergonomicCue: String? = nil
+    var message: String?
+    var ergonomicCue: String?
     var showsCheckOff: Bool = false
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
-    var onCheckOff: (() -> Void)? = nil
-    var onFinished: (() -> Void)? = nil
+    var onCheckOff: (() -> Void)?
+    var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -51,7 +51,7 @@ struct StandUpChoreographyView: View {
     var body: some View {
         let baseSize: CGFloat = 136
 
-        VStack(spacing: 10) {
+        VStack(spacing: 18 * scale) {
             GlassOrbView(
                 size: CGSize(width: baseSize, height: baseSize),
                 cornerRadius: baseSize * 0.5,
@@ -107,15 +107,16 @@ struct StandUpChoreographyView: View {
                                     .offset(y: (1.0 - figureLift) * 10.0)
                                     .scaleEffect(0.86 + figureLift * 0.14)
 
-                                // Cadence pill text
+                                // Cadence pill text with high-contrast legibility over bright mint orb
                                 Text(cadencePhases[min(cadenceIndex, cadencePhases.count - 1)])
-                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
                                     .tracking(0.8)
                                     .textCase(.uppercase)
-                                    .foregroundStyle(Color.white.opacity(0.88))
+                                    .foregroundStyle(Color.white.opacity(0.96))
+                                    .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1)
                                     .contentTransition(.opacity)
                             }
-                            .offset(y: 4)
+                            .offset(y: -2)
                         }
                         .scaleEffect(showInner ? 1.0 : 0.0001)
                         .opacity(showInner ? 1.0 : 0.0)
@@ -150,7 +151,7 @@ struct StandUpChoreographyView: View {
                     )
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .opticalGlassCapsule(.clear, showsDropShadow: true, showsAmbientGlow: false)
+                    .frostedCaptionChip(showsDropShadow: true)
                     .opacity(showOrb && !wasCheckedOff ? 1.0 : 0.0)
                     .offset(y: showInner ? 0 : 6)
                 }

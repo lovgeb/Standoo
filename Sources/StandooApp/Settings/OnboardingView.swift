@@ -4,7 +4,8 @@ import StandooCore
 import SwiftUI
 
 struct OnboardingView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     let onFinish: () -> Void
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
@@ -15,10 +16,22 @@ struct OnboardingView: View {
     @State private var onboardingTrackIndex: Int = 0
     @State private var riseNoteTrigger: Int = 0
     @State private var focusedWellnessDemo: Int = 0 // 0=Blink, 1=Posture, 2=Stand-Up
-    @State private var hasScreenRecording = CGPreflightScreenCaptureAccess()
-    @State private var hasCalendarAccess = CalendarMonitor.shared.hasAccess
 
     private let totalSteps = 6
+
+    private let builtInPresets: [BreakPreset] = [
+        .standooErgonomic,
+        .balanced,
+        .deepFocus,
+        .eyeCare,
+        .wellness
+    ]
+
+    init(coordinator: AppCoordinator, onFinish: @escaping () -> Void) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+        self.onFinish = onFinish
+    }
 
     var body: some View {
         ZStack {
@@ -84,8 +97,7 @@ struct OnboardingView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             stepAppeared = true
-            hasScreenRecording = CGPreflightScreenCaptureAccess()
-            hasCalendarAccess = CalendarMonitor.shared.hasAccess
+            permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
         }
         .onChange(of: step) { _, _ in
             stepAppeared = false
@@ -118,6 +130,8 @@ struct OnboardingView: View {
                         .frame(width: idx == step ? 22 : 7, height: 6)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Step \(step + 1) of \(totalSteps)")
             .animation(
                 a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep,
                 value: step
@@ -293,7 +307,7 @@ struct OnboardingView: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.8 : 1)
+                                .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.5 : 1)
                         )
                     }
                     .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
@@ -325,7 +339,7 @@ struct OnboardingView: View {
                     index: 0,
                     title: "Blink",
                     subtitle: "Refresh tired eyes gently",
-                    accent: DesignTokens.accentMagenta,
+                    accent: Color(red: 0.91, green: 0.43, blue: 0.56),
                     isEnabled: $coordinator.settings.wellness.blink.isEnabled,
                     cue: .blink
                 ) {
@@ -388,8 +402,13 @@ struct OnboardingView: View {
                             .foregroundStyle(active ? .white : Color.white.opacity(0.68))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(active ? DesignTokens.accentMagenta.opacity(0.32) : Color.white.opacity(0.08)))
-                            .overlay(Capsule().strokeBorder(active ? DesignTokens.accentMagenta : Color.white.opacity(0.18), lineWidth: active ? 1.5 : 1))
+                            .background(Capsule().fill(active ? Color(red: 0.91, green: 0.43, blue: 0.56).opacity(0.30) : Color.white.opacity(0.08)))
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    active ? Color(red: 0.91, green: 0.43, blue: 0.56) : Color.white.opacity(0.18),
+                                    lineWidth: active ? 1.5 : 1
+                                )
+                            )
                     }
                     .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
                 }
@@ -433,8 +452,7 @@ struct OnboardingView: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                Toggle("", isOn: isEnabled)
-                    .labelsHidden()
+                HiddenLabelToggle("Enable \(title) reminder", isOn: isEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .tint(accent)
@@ -494,7 +512,7 @@ struct OnboardingView: View {
                     isShown: stepAppeared,
                     staggerStep: 0.025
                 )
-                Text("Switch between full atmospheric shaders and tactile Split-the-Screen textures anytime.")
+                Text("Switch between full atmospheric shaders and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
             }
@@ -550,7 +568,10 @@ struct OnboardingView: View {
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isCover ? 0.14 : 0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(isCover ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isCover ? 1.8 : 1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(isCover ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isCover ? 1.5 : 1)
+                )
 
                 // Split Card
                 let isSplit = coordinator.settings.breakScreenStyle == .splitScreen
@@ -603,7 +624,10 @@ struct OnboardingView: View {
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isSplit ? 0.14 : 0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(isSplit ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isSplit ? 1.8 : 1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(isSplit ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isSplit ? 1.5 : 1)
+                )
             }
             .frame(maxWidth: 680)
         }
@@ -628,11 +652,40 @@ struct OnboardingView: View {
 
             VStack(spacing: 12) {
                 VStack(spacing: 0) {
-                    onboardingToggleRow(title: "Pause during meetings & calls", subtitle: "Detects active mic and camera sessions.", icon: "video.fill", color: DesignTokens.accentIndigo, isOn: $coordinator.settings.pauseDuringMeetings)
+                    onboardingToggleRow(
+                        title: "Launch Standoo at login",
+                        subtitle: "Quietly starts in the background when you sign in.",
+                        icon: "arrow.up.forward.app",
+                        color: DesignTokens.accentMint,
+                        isOn: Binding(
+                            get: { permissions.launchAtLoginStatus.isEffectivelyEnabled },
+                            set: { coordinator.setLaunchAtLogin($0) }
+                        )
+                    )
                     Divider().overlay(Color.white.opacity(0.10))
-                    onboardingToggleRow(title: "Hold off while typing or dragging", subtitle: "Never interrupts mid-sentence or mid-drag.", icon: "keyboard", color: DesignTokens.accentTeal, isOn: $coordinator.settings.holdWhileTypingOrDragging)
+                    onboardingToggleRow(
+                        title: "Pause during meetings & calls",
+                        subtitle: "Detects active mic and camera sessions.",
+                        icon: "video.fill",
+                        color: DesignTokens.accentIndigo,
+                        isOn: $coordinator.settings.pauseDuringMeetings
+                    )
                     Divider().overlay(Color.white.opacity(0.10))
-                    onboardingToggleRow(title: "Pause during video & screen recording", subtitle: "Keeps overlays and chimes out of recordings.", icon: "record.circle", color: DesignTokens.accentCoral, isOn: $coordinator.settings.pauseDuringScreenRecording)
+                    onboardingToggleRow(
+                        title: "Hold off while typing or dragging",
+                        subtitle: "Never interrupts mid-sentence or mid-drag.",
+                        icon: "keyboard",
+                        color: DesignTokens.accentTeal,
+                        isOn: $coordinator.settings.holdWhileTypingOrDragging
+                    )
+                    Divider().overlay(Color.white.opacity(0.10))
+                    onboardingToggleRow(
+                        title: "Pause during video & screen recording",
+                        subtitle: "Keeps overlays and chimes out of recordings.",
+                        icon: "record.circle",
+                        color: DesignTokens.accentCoral,
+                        isOn: $coordinator.settings.pauseDuringScreenRecording
+                    )
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
@@ -643,18 +696,18 @@ struct OnboardingView: View {
                     permissionPillCard(
                         title: "Screen Recording",
                         subtitle: "Live Split curtain (optional)",
-                        granted: hasScreenRecording,
-                        url: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                        granted: permissions.screenRecordingGranted,
+                        isWarning: false,
+                        buttonTitle: permissions.screenRecordingGranted ? "Granted" : "Allow",
+                        action: { permissions.requestScreenRecordingAccess() }
                     )
                     permissionPillCard(
                         title: "Calendar Access",
                         subtitle: "Pause on busy events (optional)",
-                        granted: hasCalendarAccess,
-                        action: {
-                            CalendarMonitor.shared.requestAccess { granted in
-                                Task { @MainActor in hasCalendarAccess = granted }
-                            }
-                        }
+                        granted: permissions.calendarState == .granted,
+                        isWarning: permissions.calendarState == .denied || permissions.calendarState == .restricted,
+                        buttonTitle: calendarActionLabel,
+                        action: { permissions.requestCalendarAccess() }
                     )
                 }
             }
@@ -751,14 +804,14 @@ struct OnboardingView: View {
             } else {
                 Text("Step 1 of \(totalSteps)")
                     .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(Color.white.opacity(0.72))
             }
 
             Spacer()
 
             Button {
                 if step == totalSteps - 1 {
-                    coordinator.settings.hasCompletedOnboarding = true
+                    coordinator.completeOnboarding()
                     SoundEngine.shared.playCue(.reminderTicked, volume: 0.65, respectsSyncDelay: false)
                     onFinish()
                 } else {
@@ -780,7 +833,7 @@ struct OnboardingView: View {
                 .background(
                     Capsule(style: .continuous)
                         .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.42), radius: 14, x: 0, y: 5)
+                        .shadow(color: DesignTokens.accentMint.opacity(0.32), radius: 12, x: 0, y: 4)
                 )
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
@@ -817,6 +870,7 @@ struct OnboardingView: View {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(DesignTokens.accentMint)
+                .decorativeAccessibilityHidden()
             Text(label)
                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(Color.white.opacity(0.90))
@@ -839,8 +893,7 @@ struct OnboardingView: View {
                     .foregroundStyle(Color.white.opacity(0.66))
             }
             Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
+            HiddenLabelToggle(title, isOn: isOn)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .tint(DesignTokens.accentMint)
@@ -848,11 +901,19 @@ struct OnboardingView: View {
         .padding(.vertical, 10)
     }
 
-    private func permissionPillCard(title: String, subtitle: String, granted: Bool, url: String? = nil, action: (() -> Void)? = nil) -> some View {
+    private func permissionPillCard(
+        title: String,
+        subtitle: String,
+        granted: Bool,
+        isWarning: Bool,
+        buttonTitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "circle.dashed")
+            Image(systemName: granted ? "checkmark.circle.fill" : (isWarning ? "exclamationmark.triangle.fill" : "circle.dashed"))
                 .font(.system(size: 16))
-                .foregroundStyle(granted ? DesignTokens.accentMint : Color.white.opacity(0.55))
+                .foregroundStyle(granted ? DesignTokens.accentMint : (isWarning ? DesignTokens.accentAmber : Color.white.opacity(0.55)))
+                .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
@@ -863,25 +924,27 @@ struct OnboardingView: View {
             }
             Spacer()
             if !granted {
-                Button("Allow") {
-                    if let action {
-                        action()
-                    } else if let url, let parsed = URL(string: url) {
-                        NSWorkspace.shared.open(parsed)
-                    }
-                }
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.white.opacity(0.18)))
-                .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                Button(buttonTitle, action: action)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.18)))
+                    .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
+    }
+
+    private var calendarActionLabel: String {
+        switch permissions.calendarState {
+        case .granted: return "Granted"
+        case .notDetermined: return "Allow"
+        case .denied, .restricted: return "Settings"
+        }
     }
 
     private var selectedAnimatedPreset: AnimatedBackgroundPreset {

@@ -15,6 +15,23 @@ public enum StandooCommand: Equatable {
 }
 
 public enum URLCommandParser {
+    public static let customBreakSecondsRange: ClosedRange<Int> = 10...3600
+    public static let pauseSecondsRange: ClosedRange<Int> = 60...28800
+    public static let postponeSecondsRange: ClosedRange<Int> = 60...3600
+    public static let maxMessageLength: Int = 140
+
+    private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
+        min(range.upperBound, max(range.lowerBound, value))
+    }
+
+    private static func sanitizeMessage(_ raw: String) -> String? {
+        let filteredScalars = raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        let cleaned = String(String.UnicodeScalarView(filteredScalars))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        return String(cleaned.prefix(maxMessageLength))
+    }
+
     public static func parse(_ url: URL) -> StandooCommand? {
         guard url.scheme?.lowercased() == "standoo" else { return nil }
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -26,9 +43,14 @@ public enum URLCommandParser {
         }
 
         func stringParam(_ name: String) -> String? {
-            guard let raw = queryItems.first(where: { $0.name == name })?.value,
-                  !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            return raw
+            guard let raw = queryItems.first(where: { $0.name == name })?.value else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        func messageParam(_ name: String) -> String? {
+            guard let raw = queryItems.first(where: { $0.name == name })?.value else { return nil }
+            return sanitizeMessage(raw)
         }
 
         let host = (url.host ?? "").lowercased()
@@ -43,15 +65,15 @@ public enum URLCommandParser {
         case "start-stand-break", "stand-break":
             return .startStandBreak
         case "start-custom-break", "custom-break":
-            let seconds = max(10, intParam("seconds") ?? 120)
-            return .startCustomBreak(seconds: seconds, message: stringParam("message"))
+            let seconds = clamp(intParam("seconds") ?? 120, to: customBreakSecondsRange)
+            return .startCustomBreak(seconds: seconds, message: messageParam("message"))
         case "pause":
             if let seconds = intParam("seconds"), seconds > 0 {
-                return .pause(seconds: seconds)
+                return .pause(seconds: clamp(seconds, to: pauseSecondsRange))
             }
             return .pause(seconds: nil)
         case "postpone", "snooze":
-            let seconds = max(60, intParam("seconds") ?? 300)
+            let seconds = clamp(intParam("seconds") ?? 300, to: postponeSecondsRange)
             return .postpone(seconds: seconds)
         case "resume":
             return .resume

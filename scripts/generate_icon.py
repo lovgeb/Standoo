@@ -3,7 +3,6 @@
 
 import json
 import math
-import os
 import struct
 import zlib
 from pathlib import Path

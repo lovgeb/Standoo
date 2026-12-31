@@ -1,32 +1,107 @@
 import AppKit
-import CoreGraphics
 import StandooCore
 import SwiftUI
 
 struct GeneralSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
-    @State private var screenCaptureGranted = CGPreflightScreenCaptureAccess()
-    @State private var calendarGranted = CalendarMonitor.shared.hasAccess
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     var body: some View {
         SettingsPageContainer(tab: .general) {
+            // Settings Recovery Notice
+            if let backupURL = coordinator.corruptSettingsBackupURL {
+                SettingsSectionCard("Settings Recovery") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(DesignTokens.accentAmber)
+                                .decorativeAccessibilityHidden()
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Previous settings.json was corrupted and reset to defaults")
+                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                Text("Backup saved to \(backupURL.lastPathComponent).")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Button("Reveal Backup in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([backupURL])
+                            }
+                            .controlSize(.small)
+                            Button("Dismiss") {
+                                coordinator.dismissCorruptSettingsNotice()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                }
+            }
+
+            // Storage Save Error Notice
+            if let saveError = coordinator.settingsSaveErrorMessage {
+                SettingsSectionCard("Storage Warning") {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.octagon.fill")
+                            .foregroundStyle(DesignTokens.accentCoral)
+                            .decorativeAccessibilityHidden()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Could not save settings to disk")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            Text(saveError)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Reveal Folder") {
+                            NSWorkspace.shared.open(SettingsStore.defaultBaseDirectory())
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 8)
+                }
+            }
+
             // Menu Bar & Startup
             SettingsSectionCard("Menu Bar & Startup") {
-                SettingsToggleRow(
-                    title: "Launch Standoo at login",
-                    subtitle: "Quietly starts in the background when you sign in.",
-                    icon: "arrow.up.forward.app",
-                    iconColor: DesignTokens.accentTeal,
-                    isOn: Binding(
-                        get: { coordinator.settings.launchAtLogin },
-                        set: { enabled in
-                            coordinator.settings.launchAtLogin = enabled
-                            LaunchAtLoginManager.setEnabled(enabled)
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsToggleRow(
+                        title: "Launch Standoo at login",
+                        subtitle: "Quietly starts in the background when you sign in.",
+                        icon: "arrow.up.forward.app",
+                        iconColor: DesignTokens.accentTeal,
+                        isOn: Binding(
+                            get: { permissions.launchAtLoginStatus.isEffectivelyEnabled },
+                            set: { enabled in
+                                coordinator.setLaunchAtLogin(enabled)
+                            }
+                        )
                     )
-                )
+                    if let message = permissions.launchAtLoginMessage {
+                        HStack(spacing: 8) {
+                            Text(message)
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.accentAmber)
+                            if permissions.launchAtLoginStatus == .requiresApproval {
+                                Spacer()
+                                Button("Open Login Items") {
+                                    permissions.openSystemSettings("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.leading, 38)
+                        .padding(.bottom, 6)
+                    }
+                }
                 SettingsRowDivider()
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -57,6 +132,7 @@ struct GeneralSettingsView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
                                     .background(Capsule(style: .continuous).fill(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.07)))
+                                    .decorativeAccessibilityHidden()
 
                                     Text(mode.displayName)
                                         .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -66,11 +142,17 @@ struct GeneralSettingsView: View {
                                 .padding(.vertical, 12)
                                 .background(
                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .fill(selected ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08) : DesignTokens.subtleSurface(for: colorScheme))
+                                        .fill(
+                                            selected
+                                                ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08)
+                                                : DesignTokens.subtleSurface(for: colorScheme)
+                                        )
                                 )
                                 .selectableTile(isSelected: selected, cornerRadius: 11, accentColor: DesignTokens.accentTeal)
                             }
                             .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                            .accessibilityLabel("Menu bar display: \(mode.displayName)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                     .padding(.bottom, 8)
@@ -99,35 +181,107 @@ struct GeneralSettingsView: View {
                 "Permissions & Privacy",
                 headerTrailing: {
                     Button("Refresh") {
-                        screenCaptureGranted = CGPreflightScreenCaptureAccess()
-                        calendarGranted = CalendarMonitor.shared.hasAccess
+                        permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(DesignTokens.accentTeal)
+                },
+                content: {
+                    // Screen Recording
+                SettingsRow(
+                    title: "Screen Recording (Optional)",
+                    subtitle: "Used only by Split the Screen to slide your live desktop apart."
+                ) {
+                    HStack(spacing: 8) {
+                        SettingsPillBadge(
+                            text: permissions.screenRecordingGranted ? "Granted" : "Optional",
+                            color: permissions.screenRecordingGranted ? DesignTokens.accentMint : .secondary,
+                            icon: permissions.screenRecordingGranted ? "checkmark.circle.fill" : "circle.dashed"
+                        )
+                        if !permissions.screenRecordingGranted {
+                            Button("Request Access") {
+                                permissions.requestScreenRecordingAccess()
+                            }
+                            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                        }
+                        settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+                    }
                 }
-            ) {
-                permissionRow(
-                    title: "Screen Recording",
-                    subtitle: "Used only by Split the Screen to slide your live desktop apart.",
-                    granted: screenCaptureGranted,
-                    settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-                )
+
                 SettingsRowDivider()
-                permissionRow(
-                    title: "Calendar Access",
-                    subtitle: "Used when pausing breaks during active calendar events.",
-                    granted: calendarGranted,
-                    settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"
-                )
+
+                // Calendar Access
+                SettingsRow(
+                    title: "Calendar Access (Optional)",
+                    subtitle: calendarSubtitle
+                ) {
+                    HStack(spacing: 8) {
+                        SettingsPillBadge(
+                            text: calendarBadgeText,
+                            color: calendarColor,
+                            icon: calendarIcon
+                        )
+                        if permissions.calendarState == .notDetermined {
+                            Button("Grant Access") {
+                                permissions.requestCalendarAccess()
+                            }
+                            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                        }
+                        settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                    }
+                }
+
                 SettingsRowDivider()
-                permissionRow(
-                    title: "Automation",
-                    subtitle: "Used for AppleScript break hooks and opt-in browser domain stats.",
-                    granted: true,
-                    settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
-                )
-            }
+
+                // Automation
+                VStack(alignment: .leading, spacing: 6) {
+                    SettingsRow(
+                        title: "Automation (Optional)",
+                        subtitle: automationSubtitle
+                    ) {
+                        HStack(spacing: 8) {
+                            SettingsPillBadge(
+                                text: automationBadgeText,
+                                color: automationColor,
+                                icon: automationIcon
+                            )
+                            if permissions.aggregateAutomationState == .denied {
+                                Button("Retry") {
+                                    permissions.retryAutomation()
+                                }
+                                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
+                            }
+                            settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                        }
+                    }
+
+                    if !permissions.deniedAutomationBundleIDs.isEmpty {
+                        let deniedNames = coordinator.settings.browserTracking
+                            .filter { permissions.deniedAutomationBundleIDs.contains($0.bundleIdentifier) }
+                            .map { $0.displayName }
+                        let summary = deniedNames.isEmpty
+                            ? permissions.deniedAutomationBundleIDs.sorted().joined(separator: ", ")
+                            : deniedNames.joined(separator: ", ")
+                        Text("Blocked by macOS Automation (TCC -1743): \(summary). Enable Standoo in Privacy & Security → Automation, then click Retry.")
+                            .font(.caption)
+                            .foregroundStyle(DesignTokens.accentAmber)
+                            .padding(.bottom, 8)
+                    }
+                }
+            })
 
             // Local Storage
             SettingsSectionCard("Local Storage") {
@@ -176,30 +330,93 @@ struct GeneralSettingsView: View {
             }
         }
         .onAppear {
-            screenCaptureGranted = CGPreflightScreenCaptureAccess()
-            calendarGranted = CalendarMonitor.shared.hasAccess
+            permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
         }
     }
 
-    private func permissionRow(title: String, subtitle: String, granted: Bool, settingsURL: String) -> some View {
-        SettingsRow(title: title, subtitle: subtitle) {
-            HStack(spacing: 10) {
-                SettingsPillBadge(
-                    text: granted ? "Ready" : "Optional",
-                    color: granted ? DesignTokens.accentMint : .secondary,
-                    icon: granted ? "checkmark.circle.fill" : "circle.dashed"
-                )
-                Button("Open Settings") {
-                    if let url = URL(string: settingsURL) {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-            }
+    private func settingsOpenButton(_ urlString: String) -> some View {
+        Button("Open Settings") {
+            permissions.openSystemSettings(urlString)
+        }
+        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+    }
+
+    private var calendarIcon: String {
+        switch permissions.calendarState {
+        case .granted: return "checkmark.circle.fill"
+        case .denied, .restricted: return "exclamationmark.triangle.fill"
+        case .notDetermined: return "circle.dashed"
+        }
+    }
+
+    private var calendarBadgeText: String {
+        switch permissions.calendarState {
+        case .granted: return "Granted"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        case .notDetermined: return "Optional"
+        }
+    }
+
+    private var calendarColor: Color {
+        switch permissions.calendarState {
+        case .granted: return DesignTokens.accentMint
+        case .denied, .restricted: return DesignTokens.accentAmber
+        case .notDetermined: return .secondary
+        }
+    }
+
+    private var calendarSubtitle: String {
+        switch permissions.calendarState {
+        case .granted:
+            return "Granted — active calendar events can pause breaks automatically."
+        case .notDetermined:
+            return "Used when Pause during active calendar events is turned on."
+        case .denied:
+            return "Denied in System Settings. Re-enable Standoo under Privacy & Security → Calendars."
+        case .restricted:
+            return "Restricted by macOS Screen Time or device policy."
+        }
+    }
+
+    private var automationIcon: String {
+        switch permissions.aggregateAutomationState {
+        case .granted: return "checkmark.circle.fill"
+        case .denied: return "exclamationmark.triangle.fill"
+        case .notDetermined, .noneConfigured: return "circle.dashed"
+        }
+    }
+
+    private var automationBadgeText: String {
+        switch permissions.aggregateAutomationState {
+        case .granted: return "Granted"
+        case .denied: return "Denied"
+        case .notDetermined, .noneConfigured: return "Optional"
+        }
+    }
+
+    private var automationColor: Color {
+        switch permissions.aggregateAutomationState {
+        case .granted: return DesignTokens.accentMint
+        case .denied: return DesignTokens.accentAmber
+        case .notDetermined, .noneConfigured: return .secondary
+        }
+    }
+
+    private var automationSubtitle: String {
+        switch permissions.aggregateAutomationState {
+        case .granted:
+            return "Granted for at least one enabled browser or automation target."
+        case .denied:
+            return "Automation permission was denied for an enabled browser."
+        case .notDetermined:
+            return "Not yet verified — macOS will prompt when an enabled browser is active."
+        case .noneConfigured:
+            return "Used for AppleScript break hooks and opt-in browser domain stats."
         }
     }
 }

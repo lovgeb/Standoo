@@ -5,34 +5,54 @@ import SwiftUI
 
 @MainActor
 public final class NaturalBreakToastController {
-    private var panel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
+    private var panel: AccessibleOverlayPanel?
+    private let dismissTimer = PausableDismissTimer()
     private var token: UUID = UUID()
 
     private let shadowPadding: CGFloat = 18
     private let cardWidth: CGFloat = 348
     private let cardHeight: CGFloat = 68
-    private let autoDismissSeconds: Double = 8.0
 
     public var onUndo: (() -> Void)?
 
     public init() {}
 
-    public func show(decision: NaturalBreakDecision) {
-        dismissWorkItem?.cancel()
-        let currentToken = UUID()
-        token = currentToken
+    public func show(decision: NaturalBreakDecision, settings: AppSettings = .default) {
+        dismissTimer.cancel()
+        token = UUID()
+
+        let duration: TimeInterval? = settings.autoDismissNotifications
+            ? TimeInterval(max(3, settings.naturalBreakToastDurationSeconds))
+            : nil
 
         let p = ensurePanel()
+        p.onEscape = { [weak self] in
+            self?.hide()
+        }
+        p.onKeyStatusChanged = { [weak self] isKey in
+            if isKey {
+                self?.dismissTimer.pause(reason: "focus")
+            } else {
+                self?.dismissTimer.resume(reason: "focus")
+            }
+        }
+
         let view = NaturalBreakToastView(
             decision: decision,
-            autoDismissSeconds: autoDismissSeconds,
+            autoDismissSeconds: duration,
             onUndo: { [weak self] in
                 self?.onUndo?()
                 self?.hide()
             },
             onDismiss: { [weak self] in
                 self?.hide()
+            },
+            onHoverChanged: { [weak self] hovering in
+                if hovering {
+                    self?.dismissTimer.pause(reason: "hover")
+                } else {
+                    self?.dismissTimer.resume(reason: "hover")
+                }
             }
         )
 
@@ -40,10 +60,10 @@ public final class NaturalBreakToastController {
         let totalH = cardHeight + shadowPadding * 2
         p.contentView = NSHostingView(rootView: view)
 
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
         if let screen = activeScreen() {
             let x = screen.visibleFrame.maxX - cardWidth - 16 - shadowPadding
             let targetY = screen.visibleFrame.maxY - cardHeight - 16 - shadowPadding
-            let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
             let startX = reduceMotion ? x : x + 22
 
             p.setFrame(NSRect(x: startX, y: targetY, width: totalW, height: totalH), display: true)
@@ -59,18 +79,21 @@ public final class NaturalBreakToastController {
             }
         }
 
-        let work = DispatchWorkItem { [weak self] in
-            guard let self = self, self.token == currentToken else { return }
-            self.hide()
+        let awaySummary = TimeFormatting.formatDurationSummary(decision.idleDurationSeconds)
+        AccessibilityAnnouncer.shared.announce(
+            "\(decision.headline). Away for \(awaySummary). \(decision.undoLabel) available.",
+            priority: .medium
+        )
+
+        dismissTimer.start(duration: duration) { [weak self] in
+            self?.hide()
         }
-        dismissWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + autoDismissSeconds, execute: work)
     }
 
     public func hide() {
-        dismissWorkItem?.cancel()
-        dismissWorkItem = nil
+        dismissTimer.cancel()
         guard let p = panel, p.isVisible else { return }
+        OverlayFocusCoordinator.shared.releaseFocus(for: p)
 
         let hideToken = UUID()
         token = hideToken
@@ -92,30 +115,24 @@ public final class NaturalBreakToastController {
         })
     }
 
+    @discardableResult
+    public func focusIfVisible() -> Bool {
+        guard let panel = panel, panel.isVisible else { return false }
+        OverlayFocusCoordinator.shared.activateAndFocus(panel: panel, setInitialFocus: true)
+        return true
+    }
+
     private func activeScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    private func ensurePanel() -> NSPanel {
+    private func ensurePanel() -> AccessibleOverlayPanel {
         if let existing = panel { return existing }
-        let p = NSPanel(
-            contentRect: NSRect(
-                x: 0,
-                y: 0,
-                width: cardWidth + shadowPadding * 2,
-                height: cardHeight + shadowPadding * 2
-            ),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
+        let p = OverlayPanelFactory.makeFloatingPanel(
+            size: CGSize(width: cardWidth + shadowPadding * 2, height: cardHeight + shadowPadding * 2)
         )
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        p.isOpaque = false
-        p.backgroundColor = .clear
         p.hasShadow = false
-        p.isReleasedWhenClosed = false
         panel = p
         return p
     }
@@ -123,9 +140,10 @@ public final class NaturalBreakToastController {
 
 private struct NaturalBreakToastView: View {
     let decision: NaturalBreakDecision
-    let autoDismissSeconds: Double
+    let autoDismissSeconds: TimeInterval?
     let onUndo: () -> Void
     let onDismiss: () -> Void
+    let onHoverChanged: (Bool) -> Void
 
     @State private var remainingBar: CGFloat = 1.0
 
@@ -150,6 +168,7 @@ private struct NaturalBreakToastView: View {
                 Image(systemName: iconName)
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(accent)
+                    .decorativeAccessibilityHidden()
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -166,13 +185,13 @@ private struct NaturalBreakToastView: View {
             Button(action: onUndo) {
                 Text(decision.undoLabel)
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary.opacity(0.92))
+                    .foregroundStyle(Color.primary.opacity(0.92))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.09)))
                     .overlay(Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
             }
-            .buttonStyle(.pressShrink)
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
 
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
@@ -181,25 +200,31 @@ private struct NaturalBreakToastView: View {
                     .frame(width: 20, height: 20)
                     .background(Circle().fill(Color.primary.opacity(0.06)))
             }
-            .buttonStyle(.pressShrink)
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+            .accessibilityLabel("Dismiss natural break notification")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
-            GeometryReader { geo in
-                Capsule(style: .continuous)
-                    .fill(accent.opacity(0.65))
-                    .frame(width: max(0, (geo.size.width - 28) * remainingBar), height: 2)
-                    .padding(.horizontal, 14)
+            if autoDismissSeconds != nil {
+                GeometryReader { geo in
+                    Capsule(style: .continuous)
+                        .fill(accent.opacity(0.65))
+                        .frame(width: max(0, (geo.size.width - 28) * remainingBar), height: 2)
+                        .padding(.horizontal, 14)
+                }
+                .frame(height: 2)
+                .padding(.bottom, 3)
             }
-            .frame(height: 2)
-            .padding(.bottom, 3)
         }
         .opticalGlass(.regular, cornerRadius: 16, interactive: true, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: true)
         .padding(18)
+        .onHover(perform: onHoverChanged)
         .onAppear {
-            withAnimation(.linear(duration: autoDismissSeconds)) {
-                remainingBar = 0.0
+            if let duration = autoDismissSeconds {
+                withAnimation(.linear(duration: duration)) {
+                    remainingBar = 0.0
+                }
             }
         }
     }

@@ -1,14 +1,25 @@
 import AppKit
+import Combine
 import StandooCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
+    @ObservedObject var permissions: SystemPermissionsManager
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var audioDevices: [AudioInputDeviceInfo] = []
-    @State private var hasCalendarAccess = CalendarMonitor.shared.hasAccess
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
+
+    private var disconnectedIgnoredMicUIDs: [String] {
+        let connectedUIDs = Set(audioDevices.map(\.uid))
+        return coordinator.settings.ignoredMicUIDs.filter { !connectedUIDs.contains($0) }
+    }
 
     var body: some View {
         SettingsPageContainer(tab: .smartPause) {
@@ -60,12 +71,11 @@ struct SmartPauseSettingsView: View {
                 if coordinator.settings.pauseDuringVideo {
                     SettingsRowDivider()
                     SettingsRow(title: "Video detection scope") {
-                        Picker("", selection: $coordinator.settings.videoDetectionMode) {
+                        HiddenLabelPicker("Video detection scope", selection: $coordinator.settings.videoDetectionMode) {
                             ForEach(VideoDetectionMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
                         }
-                        .labelsHidden()
                         .frame(width: 190)
                     }
                 }
@@ -88,30 +98,47 @@ struct SmartPauseSettingsView: View {
                 )
 
                 SettingsRowDivider()
-                SettingsRow(
-                    title: "Active calendar events",
-                    subtitle: "Honors busy meetings on your macOS Calendar.",
-                    icon: "calendar",
-                    iconColor: DesignTokens.accentWarmAmber
-                ) {
-                    HStack(spacing: 10) {
-                        if coordinator.settings.pauseDuringCalendarEvents && !hasCalendarAccess {
-                            Button("Grant Access") {
-                                CalendarMonitor.shared.requestAccess { granted in
-                                    Task { @MainActor in
-                                        hasCalendarAccess = granted
+                VStack(alignment: .leading, spacing: 6) {
+                    SettingsRow(
+                        title: "Active calendar events",
+                        subtitle: "Honors busy meetings on your macOS Calendar.",
+                        icon: "calendar",
+                        iconColor: DesignTokens.accentWarmAmber
+                    ) {
+                        HStack(spacing: 10) {
+                            if coordinator.settings.pauseDuringCalendarEvents {
+                                switch permissions.calendarState {
+                                case .granted:
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(DesignTokens.accentMint)
+                                        .help("Calendar access granted")
+                                case .notDetermined:
+                                    Button("Grant Calendar Access") {
+                                        permissions.requestCalendarAccess()
                                     }
+                                    .controlSize(.small)
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(DesignTokens.accentWarmAmber)
+                                case .denied, .restricted:
+                                    Button("Open Calendar Settings") {
+                                        permissions.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                                    }
+                                    .controlSize(.small)
                                 }
                             }
-                            .controlSize(.small)
-                            .buttonStyle(.borderedProminent)
-                            .tint(DesignTokens.accentWarmAmber)
+                            HiddenLabelToggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                                .tint(DesignTokens.accentTeal)
                         }
-                        Toggle("", isOn: $coordinator.settings.pauseDuringCalendarEvents)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .tint(DesignTokens.accentTeal)
+                    }
+
+                    if coordinator.settings.pauseDuringCalendarEvents && (permissions.calendarState == .denied || permissions.calendarState == .restricted) {
+                        Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
+                            .font(.caption)
+                            .foregroundStyle(DesignTokens.accentAmber)
+                            .padding(.leading, 38)
+                            .padding(.bottom, 6)
                     }
                 }
             }
@@ -121,7 +148,7 @@ struct SmartPauseSettingsView: View {
                 "Microphones Included in Meeting Detection",
                 footer: "Turn off always-on virtual mics or audio interfaces that shouldn't pause breaks."
             ) {
-                if audioDevices.isEmpty {
+                if audioDevices.isEmpty && disconnectedIgnoredMicUIDs.isEmpty {
                     Text("No audio input devices detected.")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -146,8 +173,151 @@ struct SmartPauseSettingsView: View {
                             )
                         )
                     }
+
+                    ForEach(disconnectedIgnoredMicUIDs, id: \.self) { uid in
+                        SettingsRowDivider()
+                        SettingsRow(title: uid, subtitle: "Disconnected excluded device") {
+                            ScopedRowActionButton(
+                                "Remove",
+                                accessibilityLabel: "Remove excluded microphone \(uid)",
+                                role: .destructive
+                            ) {
+                                coordinator.settings.ignoredMicUIDs.removeAll { $0 == uid }
+                            }
+                            .controlSize(.small)
+                            .minimumHitTarget()
+                        }
+                    }
                 }
             }
+
+            // Excluded Meeting Apps
+            SettingsSectionCard(
+                "Excluded Meeting Apps",
+                headerTrailing: {
+                    let availableKnownMeetings = MeetingMonitor.knownMeetingApps.filter {
+                        !coordinator.settings.excludedMeetingBundleIDs.contains($0.bundleID)
+                    }
+                    HStack(spacing: 10) {
+                        if !availableKnownMeetings.isEmpty {
+                            Menu("Quick Add") {
+                                ForEach(availableKnownMeetings, id: \.bundleID) { app in
+                                    Button(app.name) {
+                                        if !coordinator.settings.excludedMeetingBundleIDs.contains(app.bundleID) {
+                                            coordinator.settings.excludedMeetingBundleIDs.append(app.bundleID)
+                                        }
+                                    }
+                                }
+                            }
+                            .fixedSize()
+                            .controlSize(.small)
+                        }
+                        Button {
+                            pickApp { bundleID, _ in
+                                if !coordinator.settings.excludedMeetingBundleIDs.contains(bundleID) {
+                                    coordinator.settings.excludedMeetingBundleIDs.append(bundleID)
+                                }
+                            }
+                        } label: {
+                            Label("Add…", systemImage: "plus")
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DesignTokens.accentTeal)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                },
+                content: {
+                    if coordinator.settings.excludedMeetingBundleIDs.isEmpty {
+                    Text("No excluded meeting apps.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(Array(coordinator.settings.excludedMeetingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
+                        if idx > 0 { SettingsRowDivider() }
+                        SettingsRow(
+                            title: displayName(for: bundleID, knownMap: MeetingMonitor.knownMeetingBundleIDs),
+                            subtitle: bundleID,
+                            icon: "video.slash",
+                            iconColor: .secondary
+                        ) {
+                            ScopedRowActionButton(
+                                "Remove",
+                                accessibilityLabel: "Remove excluded meeting app \(bundleID)",
+                                role: .destructive
+                            ) {
+                                coordinator.settings.excludedMeetingBundleIDs.removeAll { $0 == bundleID }
+                            }
+                            .controlSize(.small)
+                            .minimumHitTarget()
+                        }
+                    }
+                }
+            })
+
+            // Excluded Screen Recorders
+            SettingsSectionCard(
+                "Excluded Screen Recorders",
+                headerTrailing: {
+                    let availableKnownRecorders = WindowAndMediaMonitor.knownRecorderApps.filter {
+                        !coordinator.settings.excludedRecordingBundleIDs.contains($0.bundleID)
+                    }
+                    HStack(spacing: 10) {
+                        if !availableKnownRecorders.isEmpty {
+                            Menu("Quick Add") {
+                                ForEach(availableKnownRecorders, id: \.bundleID) { app in
+                                    Button(app.name) {
+                                        if !coordinator.settings.excludedRecordingBundleIDs.contains(app.bundleID) {
+                                            coordinator.settings.excludedRecordingBundleIDs.append(app.bundleID)
+                                        }
+                                    }
+                                }
+                            }
+                            .fixedSize()
+                            .controlSize(.small)
+                        }
+                        Button {
+                            pickApp { bundleID, _ in
+                                if !coordinator.settings.excludedRecordingBundleIDs.contains(bundleID) {
+                                    coordinator.settings.excludedRecordingBundleIDs.append(bundleID)
+                                }
+                            }
+                        } label: {
+                            Label("Add…", systemImage: "plus")
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DesignTokens.accentTeal)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                },
+                content: {
+                    if coordinator.settings.excludedRecordingBundleIDs.isEmpty {
+                    Text("No excluded screen recorders.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(Array(coordinator.settings.excludedRecordingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
+                        if idx > 0 { SettingsRowDivider() }
+                        SettingsRow(
+                            title: displayName(for: bundleID, knownMap: WindowAndMediaMonitor.recorderBundleIDs),
+                            subtitle: bundleID,
+                            icon: "record.circle",
+                            iconColor: .secondary
+                        ) {
+                            ScopedRowActionButton(
+                                "Remove",
+                                accessibilityLabel: "Remove excluded recorder \(bundleID)",
+                                role: .destructive
+                            ) {
+                                coordinator.settings.excludedRecordingBundleIDs.removeAll { $0 == bundleID }
+                            }
+                            .controlSize(.small)
+                            .minimumHitTarget()
+                        }
+                    }
+                }
+            })
 
             // Deep Focus Apps
             SettingsSectionCard(
@@ -156,17 +326,18 @@ struct SmartPauseSettingsView: View {
                     Text("\(coordinator.settings.deepFocusRules.count) rules")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
-                }
-            ) {
-                VStack(alignment: .leading, spacing: 8) {
+                },
+                content: {
+                    VStack(alignment: .leading, spacing: 8) {
                     if coordinator.settings.deepFocusRules.isEmpty {
                         Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 10)
                     } else {
-                        ForEach(Array(coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, rule in
+                        ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
                             if idx > 0 { SettingsRowDivider() }
+                            let ruleID = rule.id
                             HStack(spacing: 12) {
                                 SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
                                 VStack(alignment: .leading, spacing: 1) {
@@ -178,15 +349,18 @@ struct SmartPauseSettingsView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                Picker("", selection: $coordinator.settings.deepFocusRules[idx].triggerMode) {
+                                HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
                                     ForEach(DeepFocusTriggerMode.allCases) { mode in
                                         Text(mode.displayName).tag(mode)
                                     }
                                 }
-                                .labelsHidden()
                                 .frame(width: 196)
-                                Button {
-                                    coordinator.settings.deepFocusRules.removeAll { $0.id == rule.id }
+                                AccessibleIconButton(
+                                    accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
+                                    help: "Delete \(rule.appName)",
+                                    minHitTarget: 24
+                                ) {
+                                    coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 12))
@@ -195,6 +369,11 @@ struct SmartPauseSettingsView: View {
                                 .buttonStyle(.plain)
                             }
                             .padding(.vertical, 8)
+                            .contextMenu {
+                                Button("Delete", role: .destructive) {
+                                    coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                                }
+                            }
                         }
                     }
 
@@ -219,7 +398,7 @@ struct SmartPauseSettingsView: View {
                     }
                     .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                 }
-            }
+            })
 
             // Idle & Natural Break Handling
             SettingsSectionCard("Idle & Natural Break Handling") {
@@ -262,8 +441,28 @@ struct SmartPauseSettingsView: View {
         }
         .onAppear {
             audioDevices = MeetingMonitor.shared.listAudioInputDevices()
-            hasCalendarAccess = CalendarMonitor.shared.hasAccess
+            permissions.refreshSyncStatuses()
+            MeetingMonitor.shared.beginObservingAudioDevices()
         }
+        .onDisappear {
+            MeetingMonitor.shared.endObservingAudioDevices()
+        }
+        .onReceive(MeetingMonitor.shared.audioInputDevicesPublisher) { devices in
+            audioDevices = devices
+        }
+    }
+
+    private func displayName(for bundleID: String, knownMap: [String: String]) -> String {
+        if let known = knownMap[bundleID] {
+            return known
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+           let bundle = Bundle(url: url) {
+            return bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+                ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+                ?? url.deletingPathExtension().lastPathComponent
+        }
+        return bundleID
     }
 
     private func pickApp(onPicked: (String, String) -> Void) {

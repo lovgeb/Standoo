@@ -70,7 +70,7 @@
 - **全屏游戏检测**：识别常见游戏平台及全屏独占窗口。
 - **Deep Focus Apps**：支持自定义应用列表及 3 种触发模式：`When in Foreground & Fullscreen`、`When in Foreground`、`When Open`。
 - **日历会议**：通过 `EventKit`（用户显式开启并授权后）检测当前进行中的非全天、未拒绝日程。
-- **Focus Filter**：实现 `SetFocusFilterAction` 供 macOS 专注模式自动联动暂停。
+- **Focus Filter**：实现 `SetFocusFilterIntent` 供 macOS 专注模式自动联动暂停。
 - **冷却缓冲（Cooldown）**：多种暂停原因重叠或先后结束时，正确维持单一冷却计时器，避免 2.5 修复前的「双倍累计暂停时长」bug。
 - **Natural Break 智能判定（2.3 新增）**：告别打断人的模态弹窗！空闲回归时综合锁屏信号与空闲时长自动决策「重启会话」或「恢复会话」，并在右上角弹出自动消失的非阻塞 Toast（以及菜单栏快捷开关），支持一键撤销切换。
 

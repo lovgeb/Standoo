@@ -125,6 +125,9 @@ struct GetScreenScoreIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let score = AppCoordinator.shared.currentScore
         let completed = AppCoordinator.shared.todayStats.completedBreaks
+        guard score.hasActivity else {
+            return .result(dialog: "No Screen Score data yet today (\(score.gradeLabel)) with \(completed) breaks taken.")
+        }
         return .result(dialog: "Your Screen Score today is \(score.totalScore)/100 (\(score.gradeLabel)) with \(completed) breaks taken.")
     }
 }
@@ -133,7 +136,7 @@ struct StandooFocusFilter: SetFocusFilterIntent {
     static var title: LocalizedStringResource = "Pause Standoo During Focus"
     static var description: IntentDescription? = IntentDescription("Automatically pauses Standoo reminders while this Focus mode is active.")
 
-    @Parameter(title: "Pause Break Reminders", default: true)
+    @Parameter(title: "Pause Break Reminders", default: false)
     var shouldPause: Bool
 
     var displayRepresentation: DisplayRepresentation {

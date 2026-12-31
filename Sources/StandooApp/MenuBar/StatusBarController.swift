@@ -3,13 +3,14 @@ import StandooCore
 import SwiftUI
 
 @MainActor
-public final class StatusBarController: NSObject {
+public final class StatusBarController: NSObject, NSPopoverDelegate {
     private var statusItem: NSStatusItem
     private let popover = NSPopover()
     private unowned let coordinator: AppCoordinator
-    private var lastSymbolName: String?
-    private var lastSymbolTint: NSColor?
-    private var warningBlinkPhase: Bool = false
+    private var lastDisplayState: StatusBarDisplayState?
+    private var lastAccessibilityLabel: String?
+    private var lastAccessibilityValue: String?
+    private var imageCache: [String: NSImage] = [:]
     private let monoTitleFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .medium)
 
     public init(coordinator: AppCoordinator) {
@@ -31,9 +32,17 @@ public final class StatusBarController: NSObject {
 
     private func configurePopover() {
         popover.behavior = .transient
-        popover.animates = true
+        popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
         popover.contentSize = NSSize(width: 348, height: 500)
-        popover.contentViewController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+        popover.delegate = self
+    }
+
+    private func updatePopoverSize() {
+        guard let view = popover.contentViewController?.view else { return }
+        popover.contentSize = PanelSizingHelper.clampedSize(
+            for: view,
+            minSize: CGSize(width: 348, height: 420)
+        )
     }
 
     public func togglePopover() {
@@ -41,8 +50,15 @@ public final class StatusBarController: NSObject {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
+            if popover.contentViewController == nil {
+                let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+                hostingController.sizingOptions = .intrinsicContentSize
+                popover.contentViewController = hostingController
+            }
+            updatePopoverSize()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -52,81 +68,65 @@ public final class StatusBarController: NSObject {
         }
     }
 
+    public func popoverDidClose(_ notification: Notification) {
+        popover.contentViewController = nil
+    }
+
     public func updateDisplay() {
         guard let button = statusItem.button else { return }
-        let mode = coordinator.settings.menuBarDisplayMode
         let state = coordinator.engineState
         let seconds = coordinator.secondsUntilNextBreak
-        let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
+        let newState = StatusBarDisplayState.compute(
+            mode: coordinator.settings.menuBarDisplayMode,
+            state: state,
+            secondsUntilNextBreak: seconds
+        )
 
-        let symbolName: String
-        var symbolTint: NSColor? = nil
-        switch state {
-        case .stopped:
-            symbolName = "eye.slash"
-        case .manualPaused:
-            symbolName = "pause.circle"
-        case .smartPaused:
-            symbolName = "moon.zzz"
-        case .onBreak(let session):
-            symbolName = session.kind.symbolName
-            symbolTint = NSColor(red: 0.44, green: 0.89, blue: 0.78, alpha: 1.0)
-        case .idleAway, .outsideOfficeHours:
-            symbolName = "eye.circle"
-        case .preBreakWarning:
-            if !reduceMotion {
-                warningBlinkPhase.toggle()
-            } else {
-                warningBlinkPhase = false
-            }
-            symbolName = warningBlinkPhase ? "eye.fill" : "eye.trianglebadge.exclamationmark"
-            symbolTint = NSColor(red: 0.94, green: 0.68, blue: 0.30, alpha: 1.0)
-        case .running, .holdingForInput:
-            symbolName = "eye"
-        }
-
-        if mode == .timeOnly {
-            button.image = nil
-            lastSymbolName = nil
-            lastSymbolTint = nil
-            setAttributedTitle(TimeFormatting.formatCompactMenuBar(seconds), on: button)
-        } else {
-            if lastSymbolName != symbolName || lastSymbolTint != symbolTint {
-                let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-                let baseImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")?
-                    .withSymbolConfiguration(config)
-                if let tint = symbolTint, !AccessibilityMotionMonitor.shared.isDifferentiateWithoutColorEnabled {
-                    let colored = baseImage?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [tint]))
-                    colored?.isTemplate = false
-                    button.image = colored
+        if newState != lastDisplayState {
+            let previous = lastDisplayState
+            if previous == nil || newState.symbolName != previous?.symbolName {
+                if let symbolName = newState.symbolName {
+                    button.image = cachedSymbolImage(named: symbolName)
                 } else {
-                    baseImage?.isTemplate = true
-                    button.image = baseImage
+                    button.image = nil
                 }
-                lastSymbolName = symbolName
-                lastSymbolTint = symbolTint
             }
-
-            if mode == .iconAndTime {
-                switch state {
-                case .running, .preBreakWarning, .holdingForInput, .onBreak:
-                    setAttributedTitle(" " + TimeFormatting.formatCompactMenuBar(seconds), on: button)
-                case .manualPaused:
-                    setAttributedTitle(" Paused", on: button)
-                case .stopped:
+            if previous == nil || newState.title != previous?.title {
+                if newState.title.isEmpty {
                     button.title = ""
-                case .smartPaused:
-                    setAttributedTitle(" Smart", on: button)
-                case .idleAway:
-                    setAttributedTitle(" Away", on: button)
-                case .outsideOfficeHours:
-                    button.title = ""
+                } else {
+                    setAttributedTitle(newState.title, on: button)
                 }
-            } else {
-                button.title = ""
             }
+            if previous == nil || newState.appearsDisabled != previous?.appearsDisabled {
+                button.appearsDisabled = newState.appearsDisabled
+            }
+            lastDisplayState = newState
         }
-        button.appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
+
+        let a11y = StatusBarAccessibilityFormatter.format(state: state, secondsUntilNextBreak: seconds)
+        if a11y.label != lastAccessibilityLabel {
+            button.setAccessibilityLabel(a11y.label)
+            lastAccessibilityLabel = a11y.label
+        }
+        if a11y.value != lastAccessibilityValue {
+            button.setAccessibilityValue(a11y.value)
+            lastAccessibilityValue = a11y.value
+        }
+    }
+
+    private func cachedSymbolImage(named symbolName: String) -> NSImage? {
+        if let cached = imageCache[symbolName] {
+            return cached
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else {
+            return nil
+        }
+        image.isTemplate = true
+        imageCache[symbolName] = image
+        return image
     }
 
     private func setAttributedTitle(_ string: String, on button: NSStatusBarButton) {
@@ -232,5 +232,5 @@ public final class StatusBarController: NSObject {
     @objc private func menuRestart() { coordinator.restartCycle() }
     @objc private func menuOpenStats() { coordinator.openSettings(tab: .stats) }
     @objc private func menuOpenSettings() { coordinator.openSettings(tab: .screenBreaks) }
-    @objc private func menuQuit() { NSApp.terminate(nil) }
+    @objc private func menuQuit() { coordinator.quitApp() }
 }

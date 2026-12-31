@@ -18,9 +18,13 @@ public final class IdleAndInputMonitor {
 
     deinit {
         let wsCenter = NSWorkspace.shared.notificationCenter
-        workspaceObservers.forEach { wsCenter.removeObserver($0) }
+        for observer in workspaceObservers {
+            wsCenter.removeObserver(observer)
+        }
         let distCenter = DistributedNotificationCenter.default()
-        distributedObservers.forEach { distCenter.removeObserver($0) }
+        for observer in distributedObservers {
+            distCenter.removeObserver(observer)
+        }
     }
 
     /// Prevents Standoo's own global keyboard shortcuts from holding back a break as "typing".

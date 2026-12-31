@@ -9,7 +9,8 @@ import SwiftUI
 /// - `MomentPlacementEngine` dual-round autoscale & 24 pt horizontal collision avoidance
 /// - `MomentBackdropView` L6 smooth-max radial dimming cutout with multi-orb light morphing
 /// - Symmetric multi-Hold docking (`0.45 s` drain stagger) & `ScreenEdgeGlowController`
-/// - Exact choreographies: Blink, Posture, Stand-Up, Custom Fold/Hold.
+/// - Exact choreographies: Blink, Posture, Stand-Up, Custom Fold/Hold
+/// - VoiceOver live announcements (`AccessibilityAnnouncer`) and `pauseAnimations` awareness.
 @MainActor
 public final class WellnessOverlayController {
     private struct ActiveEntry: Identifiable {
@@ -27,6 +28,7 @@ public final class WellnessOverlayController {
         @Published var showBackdrop: Bool = false
         @Published var soundVolume: Double = 0.65
         @Published var playsAudio: Bool = true
+        @Published var pauseAnimations: Bool = false
         @Published var isDarkeningActive: Bool = false
     }
 
@@ -57,7 +59,8 @@ public final class WellnessOverlayController {
         reminders: [DueWellnessReminder],
         config: WellnessConfig,
         soundVolume: Double = 0.65,
-        playsAudio: Bool = true
+        playsAudio: Bool = true,
+        pauseAnimations: Bool = false
     ) {
         let deduplicated = ReminderGathering.deduplicate(reminders)
         guard !deduplicated.isEmpty else { return }
@@ -65,6 +68,7 @@ public final class WellnessOverlayController {
         lastConfig = config
         state.soundVolume = soundVolume
         state.playsAudio = playsAudio
+        state.pauseAnimations = pauseAnimations
         cleanupWorkItem?.cancel()
 
         // Dock any currently active persistent custom reminder before adding new ones.
@@ -118,6 +122,21 @@ public final class WellnessOverlayController {
             state.rippleTrigger &+= 1
         }
         state.showBackdrop = true
+
+        let titles = deduplicated.map { "\($0.title): \($0.message)" }.joined(separator: " ")
+        AccessibilityAnnouncer.shared.announce("Wellness reminder. \(titles)", priority: .medium)
+    }
+
+    @discardableResult
+    public func focusIfVisible() -> Bool {
+        guard !state.entries.isEmpty else { return false }
+        if let firstWindow = overlayWindows.values.first(where: { $0.isVisible }) {
+            firstWindow.orderFrontRegardless()
+            let titles = state.entries.map { $0.reminder.title }.joined(separator: ", ")
+            AccessibilityAnnouncer.shared.announce("Active wellness reminder: \(titles)", priority: .high)
+            return true
+        }
+        return false
     }
 
     /// Triggers a display edge glow highlight (e.g., when hovering a monitor tile in Settings).
@@ -196,13 +215,11 @@ public final class WellnessOverlayController {
         let primaryScreen = NSScreen.main ?? screens.first
         let validIDs = Set(screens.map { screenID(for: $0) })
 
-        // Clean up disconnected display windows.
         for (id, win) in overlayWindows where !validIDs.contains(id) {
             win.orderOut(nil)
             overlayWindows.removeValue(forKey: id)
         }
 
-        // Present on active/primary display (matching LookAway wellness focus without visual duplication).
         guard let targetScreen = primaryScreen else { return }
         let targetID = screenID(for: targetScreen)
         let window: FullScreenPassthroughWindow
@@ -238,6 +255,7 @@ public final class WellnessOverlayController {
             overlayWindows[targetID] = window
         }
 
+        // Preserve screenshot visibility (`sharingType = .readOnly`) for previews and when no active capture is running.
         let isPreviewOnly = state.entries.allSatisfy { $0.id.hasPrefix("preview.") }
         let shouldExcludeFromCapture = !isPreviewOnly
             && lastConfig.muteDuringScreenRecording
@@ -255,7 +273,6 @@ public final class WellnessOverlayController {
         state.entries[idx].isHovered = isHovered
         state.entries[idx].hold?.setPointerOver(isHovered)
 
-        // When one parked custom card is hovered/active, step sibling cards aside (`isSteppedAside`).
         let hasActiveCustom = isHovered && state.entries[idx].reminder.kind == .custom
         for i in state.entries.indices where state.entries[i].reminder.kind == .custom {
             let stepped = hasActiveCustom && state.entries[i].id != sourceId
@@ -304,11 +321,14 @@ public final class WellnessOverlayController {
     private func recomputePlacements() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let insets = ScreenSafeInsets.detect(for: screen)
+        // Guarantee menu bar/notch clearance + at least 16pt top breathing room so chromatic orb rims never clip at y = 0.
+        let menuBarInset = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
+        let topClearance = max(insets.top, menuBarInset) + 16.0
         let safeRect = CGRect(
             x: insets.leading,
-            y: insets.top,
+            y: topClearance,
             width: max(320, screen.frame.width - insets.leading - insets.trailing),
-            height: max(240, screen.frame.height - insets.top - insets.bottom)
+            height: max(240, screen.frame.height - topClearance - insets.bottom)
         )
 
         let specs = state.entries.map { entry in
@@ -344,7 +364,6 @@ public final class WellnessOverlayController {
             GeometryReader { geo in
                 let lights = buildLights(in: geo.size)
                 ZStack {
-                    // L6 smooth-max radial dimming cutout backdrop (supports multi-orb morphing)
                     MomentBackdropView(
                         lights: lights,
                         maxOpacity: 0.42,
@@ -352,7 +371,6 @@ public final class WellnessOverlayController {
                         ambientDimOpacity: 0.14
                     )
 
-                    // Optional subtle full-screen edge chromatic ripple
                     if state.rippleTrigger > 0 {
                         ScreenEdgeGlowView(
                             cornerRadius: 18,
@@ -363,12 +381,15 @@ public final class WellnessOverlayController {
                         )
                     }
 
-                    // Active choreographed reminders positioned by MomentPlacementEngine
                     ForEach(state.entries) { entry in
                         let placed = state.placements[entry.id]
                         let scaleFactor = placed?.scaleFactor ?? MomentScaleTable.builtInScale(for: entry.reminder.size)
-                        let center = placed.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
-                            ?? CGPoint(x: geo.size.width * 0.5, y: 120)
+                        let defaultTopY = max(140, geo.size.height * 0.18)
+                        let rawCenter = placed.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+                            ?? CGPoint(x: geo.size.width * 0.5, y: defaultTopY)
+                        // Ensure top chromatic halo and orb rim clear the menu bar gracefully
+                        let minTopCenterY = (placed?.frame.height ?? 120) * 0.5 + 88
+                        let center = CGPoint(x: rawCenter.x, y: max(minTopCenterY, rawCenter.y))
 
                         reminderView(for: entry, scale: scaleFactor)
                             .background(
@@ -411,7 +432,7 @@ public final class WellnessOverlayController {
             case .blink:
                 BlinkChoreographyView(
                     forPreview: false,
-                    isPlaying: true,
+                    isPlaying: !state.pauseAnimations,
                     scale: visualScale,
                     message: entry.reminder.message,
                     isHoveringExternal: entry.isHovered,
@@ -422,7 +443,7 @@ public final class WellnessOverlayController {
             case .posture:
                 PostureChoreographyView(
                     forPreview: false,
-                    isPlaying: true,
+                    isPlaying: !state.pauseAnimations,
                     scale: visualScale,
                     message: entry.reminder.message,
                     isHoveringExternal: entry.isHovered,
@@ -433,7 +454,7 @@ public final class WellnessOverlayController {
             case .standUp:
                 StandUpChoreographyView(
                     forPreview: false,
-                    isPlaying: true,
+                    isPlaying: !state.pauseAnimations,
                     scale: visualScale,
                     message: entry.reminder.message,
                     ergonomicCue: entry.reminder.ergonomicCue,
@@ -451,7 +472,7 @@ public final class WellnessOverlayController {
                     symbolName: entry.reminder.symbolName,
                     staysUntilCheckedOff: entry.reminder.staysUntilCheckedOff,
                     forPreview: false,
-                    isPlaying: true,
+                    isPlaying: !state.pauseAnimations,
                     scale: max(0.7, min(1.1, scale)),
                     parkedSlot: entry.hold?.parkedSlot ?? entry.reminder.parkedSlot,
                     isSteppedAside: entry.hold?.isSteppedAside ?? entry.reminder.isSteppedAside,

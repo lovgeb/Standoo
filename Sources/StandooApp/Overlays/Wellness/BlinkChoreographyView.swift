@@ -10,11 +10,11 @@ struct BlinkChoreographyView: View {
     var forPreview: Bool = false
     var isPlaying: Bool = true
     var scale: CGFloat = 1.0
-    var message: String? = nil
+    var message: String?
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
-    var onFinished: (() -> Void)? = nil
+    var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
@@ -44,7 +44,7 @@ struct BlinkChoreographyView: View {
         let baseW: CGFloat = 120
         let baseH: CGFloat = 60
 
-        VStack(spacing: 10) {
+        VStack(spacing: 18 * scale) {
             ZStack {
                 GlassOrbView(
                     size: CGSize(width: baseW, height: baseH),
@@ -126,7 +126,7 @@ struct BlinkChoreographyView: View {
                 )
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
-                .opticalGlassCapsule(.clear, showsDropShadow: true, showsAmbientGlow: false)
+                .frostedCaptionChip(showsDropShadow: true)
                 .opacity(showCapsule ? 1.0 : 0.0)
                 .offset(y: showFace ? 0 : 6)
             }
@@ -345,28 +345,16 @@ struct BlinkChoreographyView: View {
     }
 }
 
-/// Symmetrical outer-corner hinged eyelid pair (`20 × 8 pt`, `±30°` open -> `0°` closed).
+/// Calm almond-pill eyelids that blink cleanly to a horizontal line without squinting chevron wedges.
 private struct BlinkEyeView: View {
     let isClosed: Bool
-    private let openAngle: Double = 30.0
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            Capsule(style: .continuous)
                 .fill(Color.white)
-                .frame(width: 20, height: 8)
-                .rotationEffect(
-                    .degrees(isClosed ? 0.0 : openAngle),
-                    anchor: UnitPoint(x: 0.85, y: 0.5)
-                )
-
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color.white)
-                .frame(width: 20, height: 8)
-                .rotationEffect(
-                    .degrees(isClosed ? 0.0 : -openAngle),
-                    anchor: UnitPoint(x: 0.85, y: 0.5)
-                )
+                .frame(width: isClosed ? 20 : 12, height: isClosed ? 4.5 : 18)
+                .scaleEffect(x: 1.0, y: isClosed ? 0.85 : 1.0)
         }
         .frame(width: 24, height: 26)
     }

@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct ScreenBreaksSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
 
@@ -43,7 +43,11 @@ struct ScreenBreaksSettingsView: View {
                             .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isSelected ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08) : DesignTokens.subtleSurface(for: colorScheme))
+                                    .fill(
+                                        isSelected
+                                            ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08)
+                                            : DesignTokens.subtleSurface(for: colorScheme)
+                                    )
                             )
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
@@ -145,14 +149,16 @@ struct ScreenBreaksSettingsView: View {
                         step: 15,
                         formatValue: { "\($0)s" }
                     )
-                    SettingsRowDivider()
-                    SettingsStepperRow(
-                        title: "Banner visible duration",
-                        value: $coordinator.settings.preBreakVisibleSeconds,
-                        range: 5...30,
-                        step: 5,
-                        formatValue: { "\($0)s" }
-                    )
+                    if coordinator.settings.autoDismissNotifications {
+                        SettingsRowDivider()
+                        SettingsStepperRow(
+                            title: "Keep banner visible for",
+                            value: $coordinator.settings.preBreakVisibleSeconds,
+                            range: 5...100,
+                            step: 5,
+                            formatValue: { "\($0)s" }
+                        )
+                    }
                 }
                 SettingsRowDivider()
                 SettingsToggleRow(
@@ -178,6 +184,34 @@ struct ScreenBreaksSettingsView: View {
                         range: 5...45,
                         step: 5,
                         formatValue: { "+\($0) min" }
+                    )
+                    if coordinator.settings.autoDismissNotifications {
+                        SettingsRowDivider()
+                        SettingsStepperRow(
+                            title: "Keep overtime nudge visible for",
+                            value: $coordinator.settings.overtimeNudgeDurationSeconds,
+                            range: 9...90,
+                            step: 9,
+                            formatValue: { "\($0)s" }
+                        )
+                    }
+                }
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Auto-dismiss interactive banners & toasts",
+                    subtitle: "When off, pre-break banners and Undo toasts stay until you dismiss them.",
+                    icon: "timer",
+                    iconColor: DesignTokens.accentIndigo,
+                    isOn: $coordinator.settings.autoDismissNotifications
+                )
+                if coordinator.settings.autoDismissNotifications {
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Natural break Undo toast duration",
+                        value: $coordinator.settings.naturalBreakToastDurationSeconds,
+                        range: 8...80,
+                        step: 8,
+                        formatValue: { "\($0)s" }
                     )
                 }
             }
@@ -213,7 +247,11 @@ struct ScreenBreaksSettingsView: View {
                                 .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
                                 .background(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(selected ? skipColor(for: diff).opacity(colorScheme == .dark ? 0.14 : 0.08) : DesignTokens.subtleSurface(for: colorScheme))
+                                        .fill(
+                                            selected
+                                                ? skipColor(for: diff).opacity(colorScheme == .dark ? 0.14 : 0.08)
+                                                : DesignTokens.subtleSurface(for: colorScheme)
+                                        )
                                 )
                                 .selectableTile(isSelected: selected, cornerRadius: 12, accentColor: skipColor(for: diff))
                             }

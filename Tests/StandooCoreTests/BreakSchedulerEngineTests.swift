@@ -152,4 +152,367 @@ final class BreakSchedulerEngineTests: XCTestCase {
         _ = engine.resumeManual(now: t.addingTimeInterval(5))
         XCTAssertGreaterThanOrEqual(engine.secondsUntilNextBreak, 30)
     }
+
+    func testWellnessPresetMonotonicCycleProgression() {
+        var settings = AppSettings.default
+        BreakPreset.wellness.apply(to: &settings) // Long every 2, Stand-Up every 4
+        settings.shortBreakSeconds = 10
+        settings.longBreakSeconds = 15
+        settings.standBreakSeconds = 15
+        let cal = Calendar(identifier: .gregorian)
+        let engine = BreakSchedulerEngine(settings: settings, calendar: cal, now: baseDate)
+
+        let expected: [BreakKind] = [.short, .long, .short, .standUp, .short, .long, .short, .standUp]
+        var t = baseDate!
+        for (idx, expectedKind) in expected.enumerated() {
+            XCTAssertEqual(engine.nextBreakKind, expectedKind, "Mismatch at break \(idx + 1)")
+            _ = engine.startNextBreakNow(now: t)
+            let duration: Int
+            if case .onBreak(let session) = engine.state {
+                duration = session.totalDuration
+            } else {
+                XCTFail("Expected onBreak state")
+                return
+            }
+            for _ in 0..<duration {
+                t = t.addingTimeInterval(1)
+                _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+            }
+            XCTAssertFalse(engine.isOnBreak)
+        }
+        XCTAssertEqual(engine.completedBreaksInCycle, 8)
+
+        // Planned and custom breaks must neither advance nor reset completedBreaksInCycle.
+        let planned = PlannedBreak(name: "Walk", icon: "figure.walk", hour: 15, minute: 0, durationSeconds: 10, weekdays: [4], isEnabled: true)
+        _ = engine.startPlannedBreakNow(planned, remainingSeconds: 10, now: t)
+        for _ in 0..<10 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        XCTAssertEqual(engine.completedBreaksInCycle, 8)
+
+        _ = engine.startCustomBreak(seconds: 10, message: "Stretch", now: t)
+        for _ in 0..<10 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        XCTAssertEqual(engine.completedBreaksInCycle, 8)
+
+        // Restart resets completedBreaksInCycle.
+        _ = engine.restart(now: t)
+        XCTAssertEqual(engine.completedBreaksInCycle, 0)
+    }
+
+    func testAtomicPostponeActiveBreak() {
+        var settings = AppSettings.default
+        BreakPreset.standooErgonomic.apply(to: &settings) // Stand every 3rd
+        settings.skipDifficulty = .casual
+        settings.dailyPostponeLimit = 3
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        // Advance to break 3 (.standUp)
+        var t = baseDate!
+        for _ in 0..<2 {
+            _ = engine.startNextBreakNow(now: t)
+            for _ in 0..<20 {
+                t = t.addingTimeInterval(1)
+                _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+            }
+        }
+        XCTAssertEqual(engine.nextBreakKind, .standUp)
+
+        // Work 120s so currentSessionSeconds is non-zero
+        for _ in 0..<120 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        XCTAssertEqual(engine.dailyStats.currentSessionSeconds, 120)
+
+        // Start .standUp break and postpone it atomically by 5m (300s)
+        _ = engine.startNextBreakNow(now: t)
+        XCTAssertTrue(engine.isOnBreak)
+        if case .onBreak(let session) = engine.state {
+            XCTAssertTrue(session.canPostpone)
+        } else {
+            XCTFail("Expected onBreak state")
+        }
+
+        let effects = engine.postponeActiveBreak(by: 300, now: t)
+        XCTAssertFalse(engine.isOnBreak)
+        XCTAssertEqual(engine.state, .running)
+        XCTAssertEqual(engine.dailyStats.postponesUsed, 1)
+        XCTAssertEqual(engine.dailyStats.skippedBreaks, 0)
+        XCTAssertEqual(engine.nextBreakKind, .standUp)
+        XCTAssertEqual(engine.secondsUntilNextBreak, 300)
+        XCTAssertEqual(engine.dailyStats.currentSessionSeconds, 120)
+        XCTAssertTrue(effects.contains(.endBreakOverlay(completed: false, kind: .standUp)))
+        XCTAssertTrue(effects.contains(.statsUpdated))
+        // First postpone is grace postpone -> 0 adherence deduction.
+        XCTAssertEqual(engine.screenScore.breakAdherenceScore, 40)
+
+        // Second active postpone deducts only 2 points (excess postpone), zero skip penalty.
+        _ = engine.startNextBreakNow(now: t)
+        _ = engine.postponeActiveBreak(by: 300, now: t)
+        XCTAssertEqual(engine.dailyStats.postponesUsed, 2)
+        XCTAssertEqual(engine.dailyStats.skippedBreaks, 0)
+        XCTAssertEqual(engine.screenScore.breakAdherenceScore, 38)
+    }
+
+    func testPostponeActiveBreakRejectsExhaustedQuotaLockedHardcoreAndPlanned() {
+        // Exhausted quota
+        var quotaSettings = AppSettings.default
+        quotaSettings.skipDifficulty = .casual
+        quotaSettings.dailyPostponeLimit = 1
+        let eQuota = BreakSchedulerEngine(settings: quotaSettings, now: baseDate)
+        _ = eQuota.postponeBreak(by: 300, now: baseDate)
+        XCTAssertFalse(eQuota.canPostponeToday)
+        _ = eQuota.startNextBreakNow(now: baseDate)
+        if case .onBreak(let session) = eQuota.state {
+            XCTAssertFalse(session.canPostpone)
+        }
+        XCTAssertTrue(eQuota.postponeActiveBreak(by: 300, now: baseDate).isEmpty)
+        XCTAssertTrue(eQuota.isOnBreak)
+        XCTAssertEqual(eQuota.dailyStats.skippedBreaks, 0)
+
+        // Hardcore mode
+        var hardcore = AppSettings.default
+        hardcore.skipDifficulty = .hardcore
+        let eHard = BreakSchedulerEngine(settings: hardcore, now: baseDate)
+        _ = eHard.startNextBreakNow(now: baseDate)
+        XCTAssertTrue(eHard.postponeActiveBreak(by: 300, now: baseDate).isEmpty)
+        XCTAssertTrue(eHard.isOnBreak)
+
+        // Balanced with skipUnlockRemaining > 0
+        var balanced = AppSettings.default
+        balanced.skipDifficulty = .balanced
+        balanced.skipDelaySeconds = 5
+        let eBal = BreakSchedulerEngine(settings: balanced, now: baseDate)
+        _ = eBal.startNextBreakNow(now: baseDate)
+        XCTAssertTrue(eBal.postponeActiveBreak(by: 300, now: baseDate).isEmpty)
+        XCTAssertTrue(eBal.isOnBreak)
+
+        // Planned break excluded from active postpone
+        var casual = AppSettings.default
+        casual.skipDifficulty = .casual
+        let ePlanned = BreakSchedulerEngine(settings: casual, now: baseDate)
+        let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4], isEnabled: true)
+        _ = ePlanned.startPlannedBreakNow(lunch, remainingSeconds: 600, now: baseDate)
+        if case .onBreak(let session) = ePlanned.state {
+            XCTAssertFalse(session.canPostpone)
+        }
+        XCTAssertTrue(ePlanned.postponeActiveBreak(by: 300, now: baseDate).isEmpty)
+        XCTAssertTrue(ePlanned.isOnBreak)
+    }
+
+    func testAdditiveEarlyPostponeNeverShortensRemainingTime() {
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 20 // 1200s
+        settings.dailyPostponeLimit = 5
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        // Advance 300s -> 900s remaining
+        var t = baseDate!
+        for _ in 0..<300 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        XCTAssertEqual(engine.secondsUntilNextBreak, 900)
+
+        _ = engine.postponeBreak(by: 300, now: t)
+        XCTAssertEqual(engine.secondsUntilNextBreak, 1200)
+
+        // Fresh engine with 1100s remaining -> +300s becomes 1400s
+        let engine2 = BreakSchedulerEngine(settings: settings, now: baseDate)
+        var t2 = baseDate!
+        for _ in 0..<100 {
+            t2 = t2.addingTimeInterval(1)
+            _ = engine2.tick(now: t2, snapshot: ActivitySnapshot())
+        }
+        XCTAssertEqual(engine2.secondsUntilNextBreak, 1100)
+        _ = engine2.postponeBreak(by: 300, now: t2)
+        XCTAssertEqual(engine2.secondsUntilNextBreak, 1400)
+
+        // Restart resets postpone extension
+        _ = engine2.restart(now: t2)
+        XCTAssertEqual(engine2.secondsUntilNextBreak, 1200)
+    }
+
+    func testStoppedStateGuardsNonPreviewBreaks() {
+        let engine = BreakSchedulerEngine(settings: .default, now: baseDate)
+        _ = engine.stop()
+        XCTAssertEqual(engine.state, .stopped)
+
+        let planned = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4], isEnabled: true)
+        XCTAssertTrue(engine.startNextBreakNow(now: baseDate).isEmpty)
+        XCTAssertEqual(engine.state, .stopped)
+        XCTAssertTrue(engine.startLongBreakNow(now: baseDate).isEmpty)
+        XCTAssertEqual(engine.state, .stopped)
+        XCTAssertTrue(engine.startStandBreakNow(now: baseDate).isEmpty)
+        XCTAssertEqual(engine.state, .stopped)
+        XCTAssertTrue(engine.startCustomBreak(seconds: 60, message: "Test", now: baseDate, isPreview: false).isEmpty)
+        XCTAssertEqual(engine.state, .stopped)
+        XCTAssertTrue(engine.startPlannedBreakNow(planned, remainingSeconds: 600, now: baseDate).isEmpty)
+        XCTAssertEqual(engine.state, .stopped)
+
+        // Preview breaks still work while stopped
+        let previewEffects = engine.startCustomBreak(seconds: 8, message: "Preview", now: baseDate, isPreview: true)
+        XCTAssertFalse(previewEffects.isEmpty)
+        XCTAssertTrue(engine.isOnBreak)
+    }
+
+    func testSmartPauseFreezesSessionTimeAndSkipsPreserveSessionTime() {
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 1 // 60s
+        settings.showOvertimeNudge = true
+        settings.overtimeNudgeMinutes = 1 // threshold = 120s
+        settings.pauseDuringMeetings = true
+        settings.allowAdvanceSkip = true
+        settings.skipDifficulty = .casual
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        var t = baseDate!
+        // Work 30s focused
+        for _ in 0..<30 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot(frontmostAppBundleID: "com.apple.dt.Xcode", frontmostAppName: "Xcode"))
+        }
+        XCTAssertEqual(engine.dailyStats.totalActiveSeconds, 30)
+        XCTAssertEqual(engine.dailyStats.currentSessionSeconds, 30)
+
+        // Spend 200s in a Smart-Paused meeting -> totalActiveSeconds grows, currentSessionSeconds stays 30, no overtime nudge
+        var sawOvertimeNudge = false
+        for _ in 0..<200 {
+            t = t.addingTimeInterval(1)
+            let effects = engine.tick(
+                now: t,
+                snapshot: ActivitySnapshot(
+                    isCameraActive: true,
+                    frontmostAppBundleID: "us.zoom.xos",
+                    frontmostAppName: "Zoom",
+                    activeBrowserDomain: "meet.google.com"
+                )
+            )
+            if effects.contains(where: { if case .showOvertimeNudge = $0 { return true }; return false }) {
+                sawOvertimeNudge = true
+            }
+        }
+        XCTAssertFalse(sawOvertimeNudge)
+        XCTAssertEqual(engine.dailyStats.totalActiveSeconds, 230)
+        XCTAssertEqual(engine.dailyStats.currentSessionSeconds, 30)
+        XCTAssertEqual(engine.dailyStats.appUsageSeconds["us.zoom.xos"], 200)
+        XCTAssertEqual(engine.dailyStats.websiteUsageSeconds["meet.google.com"], 200)
+
+        // Advance skip resets elapsedWorkSeconds to 0 but preserves currentSessionSeconds
+        _ = engine.advanceSkipNextBreak(now: t)
+        XCTAssertEqual(engine.elapsedWorkSeconds, 0)
+        XCTAssertEqual(engine.dailyStats.currentSessionSeconds, 30)
+
+        // Skip active break also preserves currentSessionSeconds
+        _ = engine.startNextBreakNow(now: t)
+        _ = engine.skipCurrentBreak(now: t)
+        XCTAssertEqual(engine.elapsedWorkSeconds, 0)
+        XCTAssertEqual(engine.dailyStats.currentSessionSeconds, 30)
+    }
+
+    func testTemporaryPauseExpiryBufferAndUndoNaturalBreakToggle() {
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 10
+        settings.preBreakWarningSeconds = 60
+        settings.naturalBreakIdleThresholdSeconds = 180
+        settings.naturalBreakRestartThresholdSeconds = 300
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        var t = baseDate!
+        for _ in 0..<595 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        _ = engine.pauseManual(for: 10, now: t)
+        t = t.addingTimeInterval(10)
+        _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        XCTAssertGreaterThanOrEqual(engine.secondsUntilNextBreak, 30)
+
+        // Sleep 10 minutes with idleStartDate == nil -> triggers NaturalBreakClassifier and restarts session
+        let workBeforeSleep = engine.elapsedWorkSeconds
+        t = t.addingTimeInterval(600)
+        _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        XCTAssertEqual(engine.lastNaturalBreakDecision?.action, .restartedSession)
+        XCTAssertEqual(engine.elapsedWorkSeconds, 0)
+
+        // Undo toggles restartedSession -> resumedSession and restores elapsedWorkSeconds
+        _ = engine.undoNaturalBreakDecision()
+        XCTAssertEqual(engine.lastNaturalBreakDecision?.action, .resumedSession)
+        XCTAssertEqual(engine.elapsedWorkSeconds, workBeforeSleep)
+
+        // Undo again toggles resumedSession -> restartedSession
+        _ = engine.undoNaturalBreakDecision()
+        XCTAssertEqual(engine.lastNaturalBreakDecision?.action, .restartedSession)
+        XCTAssertEqual(engine.elapsedWorkSeconds, 0)
+    }
+
+    func testNegativeClockJumpIsHandledSafely() {
+        let engine = BreakSchedulerEngine(settings: .default, now: baseDate)
+        let earlier = baseDate.addingTimeInterval(-300)
+        _ = engine.tick(now: earlier, snapshot: ActivitySnapshot())
+        XCTAssertEqual(engine.elapsedWorkSeconds, 0)
+        XCTAssertEqual(engine.dailyStats.totalActiveSeconds, 0)
+    }
+
+    func testExternalURLBreakSuppressesSideEffectsUnlessConfirmed() {
+        var settings = AppSettings.default
+        settings.lockMacOnBreakStart = true
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        // Unconfirmed external URL break must suppress .triggerAutomation and .lockScreen
+        let unconfirmedEffects = engine.startNextBreakNow(
+            now: baseDate,
+            isExternalURL: true,
+            allowExternalSideEffects: false
+        )
+        XCTAssertTrue(engine.isOnBreak)
+        if case .onBreak(let session) = engine.state {
+            XCTAssertTrue(session.isTriggeredByURL)
+        } else {
+            XCTFail("Expected onBreak state")
+        }
+        XCTAssertFalse(unconfirmedEffects.contains { effect in
+            if case .triggerAutomation = effect { return true }
+            if case .lockScreen = effect { return true }
+            return false
+        })
+
+        // Confirmed external URL break allows .triggerAutomation and .lockScreen
+        let confirmedEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
+        let confirmedEffects = confirmedEngine.startNextBreakNow(
+            now: baseDate,
+            isExternalURL: true,
+            allowExternalSideEffects: true
+        )
+        XCTAssertTrue(confirmedEffects.contains { effect in
+            if case .triggerAutomation = effect { return true }
+            return false
+        })
+        XCTAssertTrue(confirmedEffects.contains(.lockScreen))
+
+        // Unconfirmed external URL custom break marks session as URL-triggered and suppresses automations
+        let customEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
+        let customEffects = customEngine.startCustomBreak(
+            seconds: 60,
+            message: "Stretch",
+            now: baseDate,
+            isExternalURL: true,
+            allowExternalSideEffects: false
+        )
+        if case .onBreak(let session) = customEngine.state {
+            XCTAssertTrue(session.isTriggeredByURL)
+            XCTAssertTrue(session.isCustom)
+        } else {
+            XCTFail("Expected onBreak state for custom break")
+        }
+        XCTAssertFalse(customEffects.contains { effect in
+            if case .triggerAutomation = effect { return true }
+            if case .lockScreen = effect { return true }
+            return false
+        })
+    }
 }

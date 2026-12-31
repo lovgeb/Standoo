@@ -193,10 +193,8 @@ public enum MomentBreakAvoidance {
     public static func deduplicate(_ items: [DueWellnessReminder]) -> [DueWellnessReminder] {
         var seen: Set<String> = []
         var result: [DueWellnessReminder] = []
-        for item in items {
-            if seen.insert(item.sourceId).inserted {
-                result.append(item)
-            }
+        for item in items where seen.insert(item.sourceId).inserted {
+            result.append(item)
         }
         return result
     }
@@ -367,12 +365,11 @@ public final class MomentPlacementEngine {
     private func fitsWithoutOverlap(_ items: [PlacedItem], in bounds: CGRect) -> Bool {
         for i in 0..<items.count {
             if !bounds.contains(items[i].frame) { return false }
-            for j in (i + 1)..<items.count {
-                if items[i].frame.insetBy(dx: -Self.minSeparation * 0.5, dy: 0).intersects(
-                    items[j].frame.insetBy(dx: -Self.minSeparation * 0.5, dy: 0)
-                ) {
-                    return false
-                }
+            for j in (i + 1)..<items.count
+            where items[i].frame.insetBy(dx: -Self.minSeparation * 0.5, dy: 0).intersects(
+                items[j].frame.insetBy(dx: -Self.minSeparation * 0.5, dy: 0)
+            ) {
+                return false
             }
         }
         return true
@@ -603,22 +600,22 @@ public enum MomentOrchestratorHelpers {
     /// Quadratic capsule unfolding (`u = 0.4p + 0.6p^2`) with `softmin_8` height saturation
     /// from LookAway REA 04 §2.1 (`0x10068b18c`).
     public static func unfoldCapsuleSize(
-        width W: CGFloat,
-        height H: CGFloat,
+        width fullWidth: CGFloat,
+        height fullHeight: CGFloat,
         progress p: CGFloat
     ) -> CGSize {
         let pPos = max(0, p)
-        if H >= W || H <= 0 {
-            return CGSize(width: W * pPos, height: H * pPos)
+        if fullHeight >= fullWidth || fullHeight <= 0 {
+            return CGSize(width: fullWidth * pPos, height: fullHeight * pPos)
         }
         let u = 0.4 * pPos + 0.6 * pPos * pPos
-        let wOpen = W * u
-        let denom = softmin8(Double(W / H))
+        let wOpen = fullWidth * u
+        let denom = softmin8(Double(fullWidth / fullHeight))
         guard abs(denom) > 0.0001 else {
-            return CGSize(width: wOpen, height: min(wOpen, H))
+            return CGSize(width: wOpen, height: min(wOpen, fullHeight))
         }
-        let ratio = softmin8(Double(wOpen / H)) / denom
-        let hOpen = min(wOpen, H * CGFloat(max(0.0, ratio)))
+        let ratio = softmin8(Double(wOpen / fullHeight)) / denom
+        let hOpen = min(wOpen, fullHeight * CGFloat(max(0.0, ratio)))
         return CGSize(width: wOpen, height: hOpen)
     }
 

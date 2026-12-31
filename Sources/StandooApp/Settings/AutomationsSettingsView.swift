@@ -2,12 +2,24 @@ import AppKit
 import StandooCore
 import SwiftUI
 
+private enum AutomationSheetMode: Identifiable {
+    case create
+    case edit(AutomationRule)
+
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .edit(let rule): return rule.id.uuidString
+        }
+    }
+}
+
 struct AutomationsSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject var executor = AutomationExecutor.shared
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showingEditor = false
+    @State private var sheetMode: AutomationSheetMode?
     @State private var copiedTag: String?
 
     private let appleScriptSample = "tell application \"Standoo\" to start break for 120 with message \"Stretch!\""
@@ -16,11 +28,12 @@ struct AutomationsSettingsView: View {
     var body: some View {
         SettingsPageContainer(tab: .automations) {
             Button {
-                showingEditor = true
+                sheetMode = .create
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .bold))
+                        .decorativeAccessibilityHidden()
                     Text("Add Automation")
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 }
@@ -30,7 +43,7 @@ struct AutomationsSettingsView: View {
                 .background(
                     Capsule(style: .continuous)
                         .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.30), radius: 8, x: 0, y: 3)
+                        .shadow(color: DesignTokens.accentMint.opacity(0.24), radius: 7, x: 0, y: 3)
                 )
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
@@ -44,6 +57,7 @@ struct AutomationsSettingsView: View {
                         Image(systemName: "bolt.horizontal")
                             .font(.system(size: 26, weight: .light))
                             .foregroundStyle(.secondary)
+                            .decorativeAccessibilityHidden()
                         Text("No automations configured")
                             .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                         Text("Trigger Apple Shortcuts, AppleScripts, or Shell commands when breaks start or finish.")
@@ -54,8 +68,10 @@ struct AutomationsSettingsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
                 } else {
-                    ForEach(Array(coordinator.settings.automations.enumerated()), id: \.element.id) { idx, rule in
+                    ForEach(Array($coordinator.settings.automations.enumerated()), id: \.element.id) { idx, $rule in
                         if idx > 0 { SettingsRowDivider() }
+                        let ruleID = rule.id
+                        let ruleSnapshot = rule
                         HStack(spacing: 12) {
                             SettingsIconBadge(
                                 symbol: kindIcon(rule.kind),
@@ -72,17 +88,32 @@ struct AutomationsSettingsView: View {
                                 }
                             }
                             Spacer()
-                            Button("Run") {
-                                executor.testRun(rule: rule)
+                            ScopedRowActionButton("Run", accessibilityLabel: "Run \(ruleSnapshot.name)") {
+                                executor.testRun(rule: ruleSnapshot)
                             }
                             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                            .minimumHitTarget()
 
-                            Button {
-                                coordinator.settings.automations.removeAll { $0.id == rule.id }
+                            ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(ruleSnapshot.name)") {
+                                sheetMode = .edit(ruleSnapshot)
+                            }
+                            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                            .minimumHitTarget()
+
+                            AccessibleIconButton(
+                                accessibilityLabel: "Delete \(ruleSnapshot.name)",
+                                help: "Delete \(ruleSnapshot.name)",
+                                minHitTarget: 24
+                            ) {
+                                coordinator.settings.automations.removeAll { $0.id == ruleID }
                             } label: {
                                 Image(systemName: "trash")
                                     .font(.system(size: 12))
@@ -90,18 +121,44 @@ struct AutomationsSettingsView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Toggle("", isOn: $coordinator.settings.automations[idx].isEnabled)
-                                .labelsHidden()
+                            HiddenLabelToggle("Enable \(ruleSnapshot.name)", isOn: $rule.isEnabled)
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
                                 .tint(DesignTokens.accentTeal)
                         }
                         .padding(.vertical, 10)
+                        .contextMenu {
+                            Button("Run") { executor.testRun(rule: ruleSnapshot) }
+                            Button("Edit") { sheetMode = .edit(ruleSnapshot) }
+                            Button("Delete", role: .destructive) {
+                                coordinator.settings.automations.removeAll { $0.id == ruleID }
+                            }
+                        }
                     }
                 }
             }
 
-            SettingsSectionCard("Scripting & URL Scheme") {
+            SettingsSectionCard(
+                "Scripting & URL Scheme",
+                footer: "When enabled, external apps and links can trigger Standoo via standoo:// URLs. "
+                    + "Keep confirmation enabled to prevent unintended breaks, pauses, or automations."
+            ) {
+                SettingsToggleRow(
+                    title: "Enable standoo:// URL Scheme Control",
+                    icon: "link",
+                    iconColor: DesignTokens.accentTeal,
+                    isOn: $coordinator.settings.enableURLSchemeControl
+                )
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Confirm Privileged URL Commands",
+                    icon: "checkmark.shield",
+                    iconColor: DesignTokens.accentIndigo,
+                    isOn: $coordinator.settings.confirmPrivilegedURLActions
+                )
+                .disabled(!coordinator.settings.enableURLSchemeControl)
+                .opacity(coordinator.settings.enableURLSchemeControl ? 1.0 : 0.5)
+                SettingsRowDivider()
                 codeSnippetRow(title: "AppleScript", code: appleScriptSample, tag: "as")
                 SettingsRowDivider()
                 codeSnippetRow(
@@ -117,9 +174,7 @@ struct AutomationsSettingsView: View {
                     ForEach(Array(executor.recentLogs.prefix(8).enumerated()), id: \.element.id) { idx, log in
                         if idx > 0 { SettingsRowDivider() }
                         HStack(spacing: 10) {
-                            Image(systemName: log.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(log.succeeded ? DesignTokens.accentMint : DesignTokens.accentCoral)
+                            AccessibleStatusIcon(status: log.succeeded ? .succeeded : .failed, showsBadgeText: false)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(log.ruleName)
                                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
@@ -138,12 +193,20 @@ struct AutomationsSettingsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingEditor) {
-            NewAutomationSheet { rule in
-                coordinator.settings.automations.append(rule)
-                showingEditor = false
+        .sheet(item: $sheetMode) { mode in
+            let existing: AutomationRule? = {
+                if case .edit(let rule) = mode { return rule }
+                return nil
+            }()
+            NewAutomationSheet(existing: existing) { saved in
+                if let idx = coordinator.settings.automations.firstIndex(where: { $0.id == saved.id }) {
+                    coordinator.settings.automations[idx] = saved
+                } else {
+                    coordinator.settings.automations.append(saved)
+                }
+                sheetMode = nil
             } onCancel: {
-                showingEditor = false
+                sheetMode = nil
             }
         }
     }
@@ -194,62 +257,154 @@ struct AutomationsSettingsView: View {
 }
 
 private struct NewAutomationSheet: View {
-    @State private var name = "Pause Music on Break"
-    @State private var trigger: AutomationTrigger = .breakStart
-    @State private var kind: AutomationKind = .appleScript
-    @State private var payload = "if application \"Spotify\" is running then tell application \"Spotify\" to pause"
+    private let existingID: UUID?
+    private let preservedIsEnabled: Bool
+    private let initialSnapshot: DraftSnapshot
+
+    @State private var name: String
+    @State private var trigger: AutomationTrigger
+    @State private var kind: AutomationKind
+    @State private var payload: String
+    @State private var showDiscardAlert = false
     @Environment(\.colorScheme) private var colorScheme
 
     let onSave: (AutomationRule) -> Void
     let onCancel: () -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                SettingsIconBadge(symbol: "bolt.horizontal.fill", color: DesignTokens.accentCoral, size: 30, isActive: true)
-                Text("Add Automation")
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-            }
+    private struct DraftSnapshot: Equatable {
+        let name: String
+        let trigger: AutomationTrigger
+        let kind: AutomationKind
+        let payload: String
+    }
 
-            TextField("Name", text: $name)
-                .textFieldStyle(.roundedBorder)
+    init(
+        existing: AutomationRule?,
+        onSave: @escaping (AutomationRule) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.existingID = existing?.id
+        self.preservedIsEnabled = existing?.isEnabled ?? true
+        let initialName = existing?.name ?? "Pause Music on Break"
+        let initialTrigger = existing?.trigger ?? .breakStart
+        let initialKind = existing?.kind ?? .appleScript
+        let initialPayload = existing?.payload ?? "if application \"Spotify\" is running then tell application \"Spotify\" to pause"
 
-            HStack(spacing: 12) {
-                Picker("Trigger", selection: $trigger) {
-                    ForEach(AutomationTrigger.allCases) { Text($0.displayName).tag($0) }
-                }
-                Picker("Action", selection: $kind) {
-                    ForEach(AutomationKind.allCases) { Text($0.displayName).tag($0) }
-                }
-            }
+        _name = State(initialValue: initialName)
+        _trigger = State(initialValue: initialTrigger)
+        _kind = State(initialValue: initialKind)
+        _payload = State(initialValue: initialPayload)
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text(kind == .shortcut ? "Shortcut Name" : "Script Content")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $payload)
-                    .font(.system(size: 12, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
-                    .frame(height: 120)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
-            }
+        self.initialSnapshot = DraftSnapshot(
+            name: initialName,
+            trigger: initialTrigger,
+            kind: initialKind,
+            payload: initialPayload
+        )
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
 
-            HStack {
-                Spacer()
-                Button("Cancel", action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    onSave(AutomationRule(name: name, trigger: trigger, kind: kind, payload: payload, isEnabled: true))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || payload.trimmingCharacters(in: .whitespaces).isEmpty)
-                .keyboardShortcut(.defaultAction)
-            }
+    private var currentSnapshot: DraftSnapshot {
+        DraftSnapshot(name: name, trigger: trigger, kind: kind, payload: payload)
+    }
+
+    private var isEditing: Bool { existingID != nil }
+
+    private var isNameBlank: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isPayloadBlank: Bool {
+        payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var validationError: String? {
+        let payloadField = kind == .shortcut ? "Shortcut Name" : "Script Content"
+        if isNameBlank && isPayloadBlank {
+            return "Enter a Name and \(payloadField) before saving."
+        } else if isNameBlank {
+            return "Enter a Name for this automation before saving."
+        } else if isPayloadBlank {
+            return "Enter \(payloadField) before saving."
         }
-        .padding(22)
-        .frame(width: 460)
+        return nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    SettingsIconBadge(symbol: "bolt.horizontal.fill", color: DesignTokens.accentCoral, size: 30, isActive: true)
+                    Text(isEditing ? "Edit Automation" : "Add Automation")
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .accessibilityAddTraits(.isHeader)
+                }
+
+                TextField("Name", text: $name)
+                    .textFieldStyle(.roundedBorder)
+
+                HStack(spacing: 12) {
+                    Picker("Trigger", selection: $trigger) {
+                        ForEach(AutomationTrigger.allCases) { Text($0.displayName).tag($0) }
+                    }
+                    Picker("Action Type", selection: $kind) {
+                        ForEach(AutomationKind.allCases) { Text($0.displayName).tag($0) }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(kind == .shortcut ? "Shortcut Name" : "Script Content")
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: $payload)
+                        .font(DesignTokens.Typography.monospacedCode)
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .frame(minHeight: 115)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                        )
+                        .accessibilityLabel(kind == .shortcut ? "Shortcut Name" : "Script Content")
+                }
+
+                InlineValidationMessage(message: validationError)
+
+                HStack {
+                    Spacer()
+                    Button("Cancel") {
+                        if currentSnapshot != initialSnapshot {
+                            showDiscardAlert = true
+                        } else {
+                            onCancel()
+                        }
+                    }
+                    .keyboardShortcut(.cancelAction)
+
+                    Button("Save") {
+                        onSave(AutomationRule(
+                            id: existingID ?? UUID(),
+                            name: name,
+                            trigger: trigger,
+                            kind: kind,
+                            payload: payload,
+                            isEnabled: preservedIsEnabled
+                        ))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.ctaTeal)
+                    .disabled(isNameBlank || isPayloadBlank)
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(22)
+        }
+        .frame(minWidth: 440, idealWidth: 480, maxHeight: 580)
+        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
+            Button("Keep Editing", role: .cancel) {}
+            Button("Discard", role: .destructive, action: onCancel)
+        }
     }
 }

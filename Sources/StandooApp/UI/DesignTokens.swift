@@ -1,14 +1,45 @@
 import AppKit
+import StandooCore
 import SwiftUI
 
 enum DesignTokens {
-    // MARK: - Core Palette (Preserved Existing Names + LookAway Optical Accents)
+    // MARK: - Adaptive Semantic Color Tokens (WCAG 2.2 AA)
 
-    static let accentTeal = Color(red: 0.19, green: 0.72, blue: 0.69)
-    static let accentMint = Color(red: 0.44, green: 0.89, blue: 0.78)
-    static let accentIndigo = Color(red: 0.34, green: 0.44, blue: 0.88)
-    static let accentAmber = Color(red: 0.94, green: 0.68, blue: 0.30)
-    static let accentCoral = Color(red: 0.93, green: 0.44, blue: 0.40)
+    static let ctaTeal = adaptiveColor(SemanticColorCatalog.ctaTeal)
+    static let ctaAmber = adaptiveColor(SemanticColorCatalog.ctaAmber)
+
+    static let textTeal = adaptiveColor(SemanticColorCatalog.textTeal)
+    static let textMint = adaptiveColor(SemanticColorCatalog.textMint)
+    static let textIndigo = adaptiveColor(SemanticColorCatalog.textIndigo)
+    static let textAmber = adaptiveColor(SemanticColorCatalog.textAmber)
+    static let textCoral = adaptiveColor(SemanticColorCatalog.textCoral)
+    static let controlTrack = adaptiveColor(SemanticColorCatalog.controlTrack)
+
+    /// Adaptive Overnight badge background fill (14% light, 16% dark).
+    static let overnightPillFill = Color(nsColor: NSColor(name: nil) { appearance in
+        let match = appearance.bestMatch(from: [
+            .aqua,
+            .darkAqua,
+            .accessibilityHighContrastAqua,
+            .accessibilityHighContrastDarkAqua
+        ])
+        let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+        let srgb = isDark ? SemanticColorCatalog.overnightPillDarkFill : SemanticColorCatalog.overnightPillLightFill
+        return nsColor(from: srgb)
+    })
+
+    // Overlay scrims and high-contrast overlay colors
+    static let overlayScrimBase = color(from: SemanticColorCatalog.overlayScrimBase)
+    static let overlayMint = color(from: SemanticColorCatalog.textMint.dark)
+    static let overlayAmber = color(from: SemanticColorCatalog.textAmber.dark)
+    static let overlayPillScrim = color(from: SemanticColorCatalog.overlayPillScrim)
+
+    // Backwards-compatible aliases routed to adaptive foreground tokens
+    static let accentTeal = textTeal
+    static let accentMint = textMint
+    static let accentIndigo = textIndigo
+    static let accentAmber = textAmber
+    static let accentCoral = textCoral
 
     // LookAway optical glow accents
     static let accentOrchid = Color(red: 0.894, green: 0.427, blue: 0.902)    // #E46DE6
@@ -17,7 +48,7 @@ enum DesignTokens {
     static let accentNoteGold = Color(red: 1.0, green: 0.863, blue: 0.596)    // #FFDC98
 
     static let softGradient = LinearGradient(
-        colors: [accentTeal, accentMint],
+        colors: [textTeal, textMint],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -36,28 +67,81 @@ enum DesignTokens {
 
     static func scoreColor(for score: Int) -> Color {
         switch score {
-        case 85...100: return accentMint
-        case 70..<85: return accentTeal
-        case 50..<70: return accentAmber
-        default: return accentCoral
+        case 85...100: return textMint
+        case 70..<85: return textTeal
+        case 50..<70: return textAmber
+        default: return textCoral
         }
     }
 
-    // MARK: - Spatial Typography System
+    static func adaptiveColor(_ adaptive: AdaptiveSRGBColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let match = appearance.bestMatch(from: [
+                .aqua,
+                .darkAqua,
+                .accessibilityHighContrastAqua,
+                .accessibilityHighContrastDarkAqua
+            ])
+            switch match {
+            case .accessibilityHighContrastDarkAqua:
+                return nsColor(from: adaptive.highContrastDark)
+            case .accessibilityHighContrastAqua:
+                return nsColor(from: adaptive.highContrastLight)
+            case .darkAqua:
+                return nsColor(from: adaptive.dark)
+            default:
+                return nsColor(from: adaptive.light)
+            }
+        })
+    }
+
+    private static func nsColor(from srgb: SRGBColor) -> NSColor {
+        NSColor(srgbRed: srgb.red, green: srgb.green, blue: srgb.blue, alpha: srgb.alpha)
+    }
+
+    private static func color(from srgb: SRGBColor) -> Color {
+        Color(.sRGB, red: srgb.red, green: srgb.green, blue: srgb.blue, opacity: srgb.alpha)
+    }
+
+    // MARK: - Semantic & Spatial Typography Tokens (WCAG 2.2 SC 1.4.4 + LookAway Display Scale)
 
     enum Typography {
-        static let heroCountdown = Font.system(size: 72, weight: .light, design: .rounded)
-        static let compactCountdown = Font.system(size: 38, weight: .semibold, design: .rounded)
-        static let heroTimer = Font.system(size: 28, weight: .semibold, design: .rounded)
-        static let screenTitle = Font.system(size: 32, weight: .semibold, design: .rounded)
-        static let editorialItalic = Font.system(size: 32, weight: .regular, design: .serif).italic()
-        static let sectionTitle = Font.system(size: 16, weight: .semibold, design: .rounded)
-        static let cardTitle = Font.system(size: 14, weight: .semibold, design: .rounded)
-        static let body = Font.system(size: 13, weight: .regular, design: .default)
-        static let bodyMedium = Font.system(size: 13, weight: .medium, design: .default)
-        static let caption = Font.system(size: 11.5, weight: .medium, design: .default)
-        static let microLabel = Font.system(size: 10.5, weight: .semibold, design: .rounded)
-        static let badge = Font.system(size: 10, weight: .bold, design: .rounded)
+        // Dynamic-scaling semantic tokens (origin/main WCAG 2.2 AA)
+        static let heroTitle: Font = .largeTitle.weight(.semibold)
+        static let sectionTitle: Font = .title2.weight(.bold)
+        static let cardTitle: Font = .headline
+        static let bodyEmphasis: Font = .body.weight(.semibold)
+        static let bodyRegular: Font = .body
+        static let subheadlineEmphasis: Font = .subheadline.weight(.semibold)
+        static let subheadline: Font = .subheadline
+        static let calloutEmphasis: Font = .callout.weight(.semibold)
+        static let captionEmphasis: Font = .caption.weight(.semibold)
+        static let caption: Font = .caption
+        static let caption2Emphasis: Font = .caption2.weight(.semibold)
+        static let caption2: Font = .caption2
+        static let monospacedCode: Font = .caption.monospaced()
+        static let shortcutBadge: Font = .caption.weight(.semibold).monospaced()
+        static let scoreValue: Font = .title.weight(.bold)
+        static let metricValue: Font = .title3.weight(.bold)
+        static let compactCountdown: Font = .title3.weight(.semibold)
+
+        // Spatial display & LookAway editorial tokens
+        static let heroCountdown: Font = .system(size: 72, weight: .light, design: .rounded)
+        static let heroTimer: Font = .system(size: 28, weight: .semibold, design: .rounded)
+        static let screenTitle: Font = .system(size: 32, weight: .semibold, design: .rounded)
+        static let editorialItalic: Font = .system(size: 32, weight: .regular, design: .serif).italic()
+        static let body: Font = .body
+        static let bodyMedium: Font = .body.weight(.medium)
+        static let microLabel: Font = .system(size: 10.5, weight: .semibold, design: .rounded)
+        static let badge: Font = .system(size: 10, weight: .bold, design: .rounded)
+
+        static func scaledFont(
+            size: CGFloat,
+            weight: Font.Weight = .regular,
+            design: Font.Design = .default
+        ) -> Font {
+            .system(size: size, weight: weight, design: design)
+        }
     }
 
     // MARK: - Spatial Elevation & Surface Constants (REA doc 02)
@@ -119,12 +203,12 @@ enum DesignTokens {
     }
 }
 
-// MARK: - NSVisualEffectView Wrapper (Preserved Public Signature)
+// MARK: - Reduce Transparency & Increase Contrast Aware Surfaces
 
-struct VisualEffectBlur: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .hudWindow
-    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
-    var state: NSVisualEffectView.State = .active
+private struct VisualEffectNSView: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+    var blendingMode: NSVisualEffectView.BlendingMode
+    var state: NSVisualEffectView.State
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -141,7 +225,36 @@ struct VisualEffectBlur: NSViewRepresentable {
     }
 }
 
-// MARK: - Upgraded Glass Card Modifier (Dual-Version Optical Glass + LookAway Elevation)
+struct VisualEffectBlur: View {
+    var material: NSVisualEffectView.Material = .hudWindow
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+    var state: NSVisualEffectView.State = .active
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+
+    private var useSolidSurface: Bool {
+        reduceTransparency
+            || a11y.isReduceTransparencyEnabled
+            || colorSchemeContrast == .increased
+            || a11y.isIncreaseContrastEnabled
+    }
+
+    var body: some View {
+        if useSolidSurface {
+            if material == .fullScreenUI {
+                DesignTokens.overlayScrimBase
+            } else {
+                Color(nsColor: .windowBackgroundColor)
+            }
+        } else {
+            VisualEffectNSView(material: material, blendingMode: blendingMode, state: state)
+        }
+    }
+}
+
+// MARK: - Upgraded Glass Card Modifier (Dual-Version Optical Glass + WCAG 2.2 AA Contrast)
 
 struct GlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 14
@@ -150,15 +263,24 @@ struct GlassCardModifier: ViewModifier {
     var interactive: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+
+    private var useSolidHighContrast: Bool {
+        reduceTransparency
+            || a11y.isReduceTransparencyEnabled
+            || colorSchemeContrast == .increased
+            || a11y.isIncreaseContrastEnabled
+    }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .padding(paddingAmount)
             .background {
-                if a11y.isReduceTransparencyEnabled {
-                    shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme))
+                if useSolidHighContrast {
+                    shape.fill(Color(nsColor: .controlBackgroundColor))
                 } else {
                     shape.fill(
                         colorScheme == .dark
@@ -169,23 +291,29 @@ struct GlassCardModifier: ViewModifier {
                 }
             }
             .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: colorScheme == .dark
-                            ? [Color.white.opacity(0.20), Color.white.opacity(0.06)]
-                            : [Color.white.opacity(0.85), Color.black.opacity(0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
+                Group {
+                    if useSolidHighContrast {
+                        shape.strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
+                    } else {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.20), Color.white.opacity(0.06)]
+                                    : [Color.white.opacity(0.85), Color.black.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                    }
+                }
                 .allowsHitTesting(false)
             )
             .shadow(
-                color: .black.opacity(colorScheme == .dark ? 0.24 : 0.08),
-                radius: 12,
+                color: useSolidHighContrast ? .clear : .black.opacity(colorScheme == .dark ? 0.24 : 0.08),
+                radius: useSolidHighContrast ? 0 : 12,
                 x: 0,
-                y: 5
+                y: useSolidHighContrast ? 0 : 5
             )
     }
 }
@@ -215,8 +343,11 @@ extension View {
     }
 
     func floatingCardShadow(colorScheme: ColorScheme) -> some View {
-        self.shadow(
-            color: .black.opacity(colorScheme == .dark ? DesignTokens.Elevation.cardShadowOpacity * 1.4 : DesignTokens.Elevation.cardShadowOpacity * 0.8),
+        let opacity = colorScheme == .dark
+            ? DesignTokens.Elevation.cardShadowOpacity * 1.4
+            : DesignTokens.Elevation.cardShadowOpacity * 0.8
+        return self.shadow(
+            color: .black.opacity(opacity),
             radius: DesignTokens.Elevation.cardShadowRadius,
             x: 0,
             y: DesignTokens.Elevation.cardShadowY
@@ -233,6 +364,63 @@ extension View {
             radius: DesignTokens.Elevation.capsuleShadowRadius,
             x: 0,
             y: DesignTokens.Elevation.capsuleShadowY
+        )
+    }
+}
+
+// MARK: - Keyboard Focus-Visible Button Style (WCAG 2.2 SC 2.4.7)
+
+struct AccessibleCardButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 8
+
+    func makeBody(configuration: Configuration) -> some View {
+        FocusRingButtonBody(
+            configuration: configuration,
+            cornerRadius: cornerRadius
+        )
+    }
+
+    private struct FocusRingButtonBody: View {
+        let configuration: Configuration
+        let cornerRadius: CGFloat
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.82 : 1.0)
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: isFocused ? 2.5 : 0)
+                        .padding(-2)
+                )
+        }
+    }
+}
+
+// MARK: - Intrinsic Panel & Popover Sizing Helper (WCAG 2.2 SC 1.4.4)
+
+@MainActor
+enum PanelSizingHelper {
+    /// Computes the intrinsic fittingSize of a SwiftUI NSHostingView, clamped to 85% of the visible screen frame.
+    static func clampedSize(
+        for view: NSView,
+        minSize: CGSize = .zero,
+        screen: NSScreen? = NSScreen.main
+    ) -> CGSize {
+        view.layoutSubtreeIfNeeded()
+        let fitting = view.fittingSize
+        let rawWidth = max(minSize.width, fitting.width.isFinite ? fitting.width : minSize.width)
+        let rawHeight = max(minSize.height, fitting.height.isFinite ? fitting.height : minSize.height)
+
+        guard let visible = screen?.visibleFrame else {
+            return CGSize(width: ceil(rawWidth), height: ceil(rawHeight))
+        }
+        let maxWidth = max(minSize.width, floor(visible.width * 0.85))
+        let maxHeight = max(minSize.height, floor(visible.height * 0.85))
+        return CGSize(
+            width: min(ceil(rawWidth), maxWidth),
+            height: min(ceil(rawHeight), maxHeight)
         )
     }
 }
