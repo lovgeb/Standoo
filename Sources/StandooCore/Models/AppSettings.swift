@@ -189,6 +189,16 @@ public enum SplitTexturePreset: String, Codable, CaseIterable, Identifiable {
         case .brushedMetal: return "Brushed Metal"
         }
     }
+
+    public var categoryName: String {
+        switch self {
+        case .linen: return "Linen"
+        case .leatherDark, .leatherSaddle, .leatherOlive: return "Leather"
+        case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
+            return "Cutting Mat"
+        case .brushedMetal: return "Brushed Metal"
+        }
+    }
 }
 
 public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
@@ -464,6 +474,10 @@ public struct DaySchedule: Codable, Equatable, Identifiable {
         case 7: return "Saturday"
         default: return "Day \(weekday)"
         }
+    }
+
+    public var shortName: String {
+        String(weekdayName.prefix(3))
     }
 
     public var isOvernight: Bool {
@@ -779,6 +793,7 @@ public struct AppSettings: Codable, Equatable {
     public var showMotivationalMessage: Bool
     public var showBreathingRing: Bool
     public var showSecondaryScreenTimer: Bool
+    public var pauseAnimations: Bool
     public var customBreakMessages: [String]
     public var standBreakMessages: [String]
 
@@ -801,6 +816,152 @@ public struct AppSettings: Codable, Equatable {
     public var enableURLSchemeControl: Bool
     public var confirmPrivilegedURLActions: Bool
 
+    public init(
+        schemaVersion: Int = AppSettings.currentSchemaVersion,
+        hasCompletedOnboarding: Bool,
+        launchAtLogin: Bool,
+        menuBarDisplayMode: MenuBarDisplayMode,
+        preset: BreakPreset,
+        workIntervalMinutes: Int,
+        shortBreakSeconds: Int,
+        longBreakEnabled: Bool,
+        longBreakEveryNBreaks: Int,
+        longBreakSeconds: Int,
+        standBreakEnabled: Bool,
+        standBreakEveryNBreaks: Int,
+        standBreakSeconds: Int,
+        showPreBreakWarning: Bool,
+        preBreakWarningSeconds: Int,
+        preBreakVisibleSeconds: Int,
+        showCursorCountdown: Bool,
+        showOvertimeNudge: Bool,
+        overtimeNudgeMinutes: Int,
+        autoDismissNotifications: Bool = true,
+        naturalBreakToastDurationSeconds: Int = 8,
+        overtimeNudgeDurationSeconds: Int = 9,
+        skipDifficulty: SkipDifficulty,
+        skipDelaySeconds: Int,
+        allowEndBreakEarly: Bool,
+        endBreakEarlyRatio: Double,
+        lockMacOnBreakStart: Bool,
+        dailyPostponeLimit: Int,
+        allowAdvanceSkip: Bool,
+        dailyAdvanceSkipLimit: Int,
+        holdWhileTypingOrDragging: Bool,
+        pauseDuringMeetings: Bool,
+        pauseOnCameraOnly: Bool,
+        ignoredMicUIDs: [String],
+        excludedMeetingBundleIDs: [String],
+        pauseDuringVideo: Bool,
+        videoDetectionMode: VideoDetectionMode,
+        pauseDuringScreenRecording: Bool,
+        excludedRecordingBundleIDs: [String],
+        pauseDuringFullscreenGames: Bool,
+        pauseDuringCalendarEvents: Bool,
+        deepFocusRules: [DeepFocusAppRule],
+        smartPauseCooldownSeconds: Int,
+        idlePauseThresholdSeconds: Int,
+        naturalBreakIdleThresholdSeconds: Int,
+        naturalBreakRestartThresholdSeconds: Int,
+        showNaturalBreakToast: Bool,
+        officeHours: OfficeHoursConfig,
+        plannedBreaks: [PlannedBreak],
+        breakScreenStyle: BreakScreenStyle,
+        coverBackground: CoverBackgroundType,
+        splitTexture: SplitTexturePreset,
+        blurIntensity: Double,
+        showClockDuringBreak: Bool,
+        showMotivationalMessage: Bool,
+        showBreathingRing: Bool,
+        showSecondaryScreenTimer: Bool,
+        pauseAnimations: Bool = false,
+        customBreakMessages: [String],
+        standBreakMessages: [String],
+        wellness: WellnessConfig,
+        breakStartSound: SoundChoice,
+        breakEndSound: SoundChoice,
+        preBreakSound: SoundChoice,
+        soundVolume: Double,
+        trackAppUsage: Bool,
+        browserTracking: [BrowserTrackingPreference],
+        automations: [AutomationRule],
+        hotKeys: HotKeysConfig,
+        enableURLSchemeControl: Bool = false,
+        confirmPrivilegedURLActions: Bool = true
+    ) {
+        self.schemaVersion = schemaVersion
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.launchAtLogin = launchAtLogin
+        self.menuBarDisplayMode = menuBarDisplayMode
+        self.preset = preset
+        self.workIntervalMinutes = workIntervalMinutes
+        self.shortBreakSeconds = shortBreakSeconds
+        self.longBreakEnabled = longBreakEnabled
+        self.longBreakEveryNBreaks = longBreakEveryNBreaks
+        self.longBreakSeconds = longBreakSeconds
+        self.standBreakEnabled = standBreakEnabled
+        self.standBreakEveryNBreaks = standBreakEveryNBreaks
+        self.standBreakSeconds = standBreakSeconds
+        self.showPreBreakWarning = showPreBreakWarning
+        self.preBreakWarningSeconds = preBreakWarningSeconds
+        self.preBreakVisibleSeconds = preBreakVisibleSeconds
+        self.showCursorCountdown = showCursorCountdown
+        self.showOvertimeNudge = showOvertimeNudge
+        self.overtimeNudgeMinutes = overtimeNudgeMinutes
+        self.autoDismissNotifications = autoDismissNotifications
+        self.naturalBreakToastDurationSeconds = naturalBreakToastDurationSeconds
+        self.overtimeNudgeDurationSeconds = overtimeNudgeDurationSeconds
+        self.skipDifficulty = skipDifficulty
+        self.skipDelaySeconds = skipDelaySeconds
+        self.allowEndBreakEarly = allowEndBreakEarly
+        self.endBreakEarlyRatio = endBreakEarlyRatio
+        self.lockMacOnBreakStart = lockMacOnBreakStart
+        self.dailyPostponeLimit = dailyPostponeLimit
+        self.allowAdvanceSkip = allowAdvanceSkip
+        self.dailyAdvanceSkipLimit = dailyAdvanceSkipLimit
+        self.holdWhileTypingOrDragging = holdWhileTypingOrDragging
+        self.pauseDuringMeetings = pauseDuringMeetings
+        self.pauseOnCameraOnly = pauseOnCameraOnly
+        self.ignoredMicUIDs = ignoredMicUIDs
+        self.excludedMeetingBundleIDs = excludedMeetingBundleIDs
+        self.pauseDuringVideo = pauseDuringVideo
+        self.videoDetectionMode = videoDetectionMode
+        self.pauseDuringScreenRecording = pauseDuringScreenRecording
+        self.excludedRecordingBundleIDs = excludedRecordingBundleIDs
+        self.pauseDuringFullscreenGames = pauseDuringFullscreenGames
+        self.pauseDuringCalendarEvents = pauseDuringCalendarEvents
+        self.deepFocusRules = deepFocusRules
+        self.smartPauseCooldownSeconds = smartPauseCooldownSeconds
+        self.idlePauseThresholdSeconds = idlePauseThresholdSeconds
+        self.naturalBreakIdleThresholdSeconds = naturalBreakIdleThresholdSeconds
+        self.naturalBreakRestartThresholdSeconds = naturalBreakRestartThresholdSeconds
+        self.showNaturalBreakToast = showNaturalBreakToast
+        self.officeHours = officeHours
+        self.plannedBreaks = plannedBreaks
+        self.breakScreenStyle = breakScreenStyle
+        self.coverBackground = coverBackground
+        self.splitTexture = splitTexture
+        self.blurIntensity = blurIntensity
+        self.showClockDuringBreak = showClockDuringBreak
+        self.showMotivationalMessage = showMotivationalMessage
+        self.showBreathingRing = showBreathingRing
+        self.showSecondaryScreenTimer = showSecondaryScreenTimer
+        self.pauseAnimations = pauseAnimations
+        self.customBreakMessages = customBreakMessages
+        self.standBreakMessages = standBreakMessages
+        self.wellness = wellness
+        self.breakStartSound = breakStartSound
+        self.breakEndSound = breakEndSound
+        self.preBreakSound = preBreakSound
+        self.soundVolume = soundVolume
+        self.trackAppUsage = trackAppUsage
+        self.browserTracking = browserTracking
+        self.automations = automations
+        self.hotKeys = hotKeys
+        self.enableURLSchemeControl = enableURLSchemeControl
+        self.confirmPrivilegedURLActions = confirmPrivilegedURLActions
+    }
+
     enum CodingKeys: String, CodingKey {
         case schemaVersion
         case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode
@@ -816,7 +977,7 @@ public struct AppSettings: Codable, Equatable {
         case idlePauseThresholdSeconds, naturalBreakIdleThresholdSeconds, naturalBreakRestartThresholdSeconds, showNaturalBreakToast
         case officeHours, plannedBreaks
         case breakScreenStyle, coverBackground, splitTexture, blurIntensity, showClockDuringBreak
-        case showMotivationalMessage, showBreathingRing, showSecondaryScreenTimer, customBreakMessages, standBreakMessages
+        case showMotivationalMessage, showBreathingRing, showSecondaryScreenTimer, pauseAnimations, customBreakMessages, standBreakMessages
         case wellness
         case breakStartSound, breakEndSound, preBreakSound, soundVolume
         case trackAppUsage, browserTracking
@@ -880,6 +1041,7 @@ public struct AppSettings: Codable, Equatable {
         showMotivationalMessage: true,
         showBreathingRing: true,
         showSecondaryScreenTimer: true,
+        pauseAnimations: false,
         customBreakMessages: [
             "Look at something 20 feet away and soften your gaze.",
             "Blink slowly and let your eyes recover from the glow.",
@@ -904,148 +1066,6 @@ public struct AppSettings: Codable, Equatable {
         enableURLSchemeControl: false,
         confirmPrivilegedURLActions: true
     )
-
-    public init(
-        hasCompletedOnboarding: Bool,
-        launchAtLogin: Bool,
-        menuBarDisplayMode: MenuBarDisplayMode,
-        preset: BreakPreset,
-        workIntervalMinutes: Int,
-        shortBreakSeconds: Int,
-        longBreakEnabled: Bool,
-        longBreakEveryNBreaks: Int,
-        longBreakSeconds: Int,
-        standBreakEnabled: Bool,
-        standBreakEveryNBreaks: Int,
-        standBreakSeconds: Int,
-        showPreBreakWarning: Bool,
-        preBreakWarningSeconds: Int,
-        preBreakVisibleSeconds: Int,
-        showCursorCountdown: Bool,
-        showOvertimeNudge: Bool,
-        overtimeNudgeMinutes: Int,
-        autoDismissNotifications: Bool = true,
-        naturalBreakToastDurationSeconds: Int = 8,
-        overtimeNudgeDurationSeconds: Int = 9,
-        skipDifficulty: SkipDifficulty,
-        skipDelaySeconds: Int,
-        allowEndBreakEarly: Bool,
-        endBreakEarlyRatio: Double,
-        lockMacOnBreakStart: Bool,
-        dailyPostponeLimit: Int,
-        allowAdvanceSkip: Bool,
-        dailyAdvanceSkipLimit: Int,
-        holdWhileTypingOrDragging: Bool,
-        pauseDuringMeetings: Bool,
-        pauseOnCameraOnly: Bool,
-        ignoredMicUIDs: [String],
-        excludedMeetingBundleIDs: [String],
-        pauseDuringVideo: Bool,
-        videoDetectionMode: VideoDetectionMode,
-        pauseDuringScreenRecording: Bool,
-        excludedRecordingBundleIDs: [String],
-        pauseDuringFullscreenGames: Bool,
-        pauseDuringCalendarEvents: Bool,
-        deepFocusRules: [DeepFocusAppRule],
-        smartPauseCooldownSeconds: Int,
-        idlePauseThresholdSeconds: Int,
-        naturalBreakIdleThresholdSeconds: Int,
-        naturalBreakRestartThresholdSeconds: Int,
-        showNaturalBreakToast: Bool,
-        officeHours: OfficeHoursConfig,
-        plannedBreaks: [PlannedBreak],
-        breakScreenStyle: BreakScreenStyle,
-        coverBackground: CoverBackgroundType,
-        splitTexture: SplitTexturePreset,
-        blurIntensity: Double,
-        showClockDuringBreak: Bool,
-        showMotivationalMessage: Bool,
-        showBreathingRing: Bool,
-        showSecondaryScreenTimer: Bool,
-        customBreakMessages: [String],
-        standBreakMessages: [String],
-        wellness: WellnessConfig,
-        breakStartSound: SoundChoice,
-        breakEndSound: SoundChoice,
-        preBreakSound: SoundChoice,
-        soundVolume: Double,
-        trackAppUsage: Bool,
-        browserTracking: [BrowserTrackingPreference],
-        automations: [AutomationRule],
-        hotKeys: HotKeysConfig,
-        enableURLSchemeControl: Bool = false,
-        confirmPrivilegedURLActions: Bool = true
-    ) {
-        self.hasCompletedOnboarding = hasCompletedOnboarding
-        self.launchAtLogin = launchAtLogin
-        self.menuBarDisplayMode = menuBarDisplayMode
-        self.preset = preset
-        self.workIntervalMinutes = workIntervalMinutes
-        self.shortBreakSeconds = shortBreakSeconds
-        self.longBreakEnabled = longBreakEnabled
-        self.longBreakEveryNBreaks = longBreakEveryNBreaks
-        self.longBreakSeconds = longBreakSeconds
-        self.standBreakEnabled = standBreakEnabled
-        self.standBreakEveryNBreaks = standBreakEveryNBreaks
-        self.standBreakSeconds = standBreakSeconds
-        self.showPreBreakWarning = showPreBreakWarning
-        self.preBreakWarningSeconds = preBreakWarningSeconds
-        self.preBreakVisibleSeconds = preBreakVisibleSeconds
-        self.showCursorCountdown = showCursorCountdown
-        self.showOvertimeNudge = showOvertimeNudge
-        self.overtimeNudgeMinutes = overtimeNudgeMinutes
-        self.autoDismissNotifications = autoDismissNotifications
-        self.naturalBreakToastDurationSeconds = naturalBreakToastDurationSeconds
-        self.overtimeNudgeDurationSeconds = overtimeNudgeDurationSeconds
-        self.skipDifficulty = skipDifficulty
-        self.skipDelaySeconds = skipDelaySeconds
-        self.allowEndBreakEarly = allowEndBreakEarly
-        self.endBreakEarlyRatio = endBreakEarlyRatio
-        self.lockMacOnBreakStart = lockMacOnBreakStart
-        self.dailyPostponeLimit = dailyPostponeLimit
-        self.allowAdvanceSkip = allowAdvanceSkip
-        self.dailyAdvanceSkipLimit = dailyAdvanceSkipLimit
-        self.holdWhileTypingOrDragging = holdWhileTypingOrDragging
-        self.pauseDuringMeetings = pauseDuringMeetings
-        self.pauseOnCameraOnly = pauseOnCameraOnly
-        self.ignoredMicUIDs = ignoredMicUIDs
-        self.excludedMeetingBundleIDs = excludedMeetingBundleIDs
-        self.pauseDuringVideo = pauseDuringVideo
-        self.videoDetectionMode = videoDetectionMode
-        self.pauseDuringScreenRecording = pauseDuringScreenRecording
-        self.excludedRecordingBundleIDs = excludedRecordingBundleIDs
-        self.pauseDuringFullscreenGames = pauseDuringFullscreenGames
-        self.pauseDuringCalendarEvents = pauseDuringCalendarEvents
-        self.deepFocusRules = deepFocusRules
-        self.smartPauseCooldownSeconds = smartPauseCooldownSeconds
-        self.idlePauseThresholdSeconds = idlePauseThresholdSeconds
-        self.naturalBreakIdleThresholdSeconds = naturalBreakIdleThresholdSeconds
-        self.naturalBreakRestartThresholdSeconds = naturalBreakRestartThresholdSeconds
-        self.showNaturalBreakToast = showNaturalBreakToast
-        self.officeHours = officeHours
-        self.plannedBreaks = plannedBreaks
-        self.breakScreenStyle = breakScreenStyle
-        self.coverBackground = coverBackground
-        self.splitTexture = splitTexture
-        self.blurIntensity = blurIntensity
-        self.showClockDuringBreak = showClockDuringBreak
-        self.showMotivationalMessage = showMotivationalMessage
-        self.showBreathingRing = showBreathingRing
-        self.showSecondaryScreenTimer = showSecondaryScreenTimer
-        self.customBreakMessages = customBreakMessages
-        self.standBreakMessages = standBreakMessages
-        self.wellness = wellness
-        self.breakStartSound = breakStartSound
-        self.breakEndSound = breakEndSound
-        self.preBreakSound = preBreakSound
-        self.soundVolume = soundVolume
-        self.trackAppUsage = trackAppUsage
-        self.browserTracking = browserTracking
-        self.automations = automations
-        self.hotKeys = hotKeys
-        self.enableURLSchemeControl = enableURLSchemeControl
-        self.confirmPrivilegedURLActions = confirmPrivilegedURLActions
-    }
 
 }
 
@@ -1080,9 +1100,7 @@ extension AppSettings {
         self.showOvertimeNudge = try container.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
         self.overtimeNudgeMinutes = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
         self.autoDismissNotifications = try container.decodeIfPresent(Bool.self, forKey: .autoDismissNotifications) ?? d.autoDismissNotifications
-        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(
-            Int.self, forKey: .naturalBreakToastDurationSeconds
-        ) ?? d.naturalBreakToastDurationSeconds
+        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakToastDurationSeconds) ?? d.naturalBreakToastDurationSeconds
         self.overtimeNudgeDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeDurationSeconds) ?? d.overtimeNudgeDurationSeconds
 
         // Discipline & Enforcement
@@ -1110,14 +1128,8 @@ extension AppSettings {
         self.deepFocusRules = try container.decodeIfPresent([DeepFocusAppRule].self, forKey: .deepFocusRules) ?? d.deepFocusRules
         self.smartPauseCooldownSeconds = try container.decodeIfPresent(Int.self, forKey: .smartPauseCooldownSeconds) ?? d.smartPauseCooldownSeconds
         self.idlePauseThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .idlePauseThresholdSeconds) ?? d.idlePauseThresholdSeconds
-        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(
-            Int.self,
-            forKey: .naturalBreakIdleThresholdSeconds
-        ) ?? d.naturalBreakIdleThresholdSeconds
-        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(
-            Int.self,
-            forKey: .naturalBreakRestartThresholdSeconds
-        ) ?? d.naturalBreakRestartThresholdSeconds
+        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakIdleThresholdSeconds) ?? d.naturalBreakIdleThresholdSeconds
+        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakRestartThresholdSeconds) ?? d.naturalBreakRestartThresholdSeconds
         self.showNaturalBreakToast = try container.decodeIfPresent(Bool.self, forKey: .showNaturalBreakToast) ?? d.showNaturalBreakToast
 
         // Schedules
@@ -1133,6 +1145,7 @@ extension AppSettings {
         self.showMotivationalMessage = try container.decodeIfPresent(Bool.self, forKey: .showMotivationalMessage) ?? d.showMotivationalMessage
         self.showBreathingRing = try container.decodeIfPresent(Bool.self, forKey: .showBreathingRing) ?? d.showBreathingRing
         self.showSecondaryScreenTimer = try container.decodeIfPresent(Bool.self, forKey: .showSecondaryScreenTimer) ?? d.showSecondaryScreenTimer
+        self.pauseAnimations = try container.decodeIfPresent(Bool.self, forKey: .pauseAnimations) ?? d.pauseAnimations
         self.customBreakMessages = try container.decodeIfPresent([String].self, forKey: .customBreakMessages) ?? d.customBreakMessages
         self.standBreakMessages = try container.decodeIfPresent([String].self, forKey: .standBreakMessages) ?? d.standBreakMessages
 

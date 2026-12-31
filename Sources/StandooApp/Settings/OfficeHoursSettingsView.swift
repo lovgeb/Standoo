@@ -4,6 +4,9 @@ import SwiftUI
 struct OfficeHoursSettingsView: View {
     @Bindable var coordinator: AppCoordinator
 
+    @ScaledMetric(relativeTo: .body) private var weekdayMinWidth: CGFloat = 120
+    @ScaledMetric(relativeTo: .body) private var timePickerMinWidth: CGFloat = 58
+
     var body: some View {
         Form {
             Section {
@@ -18,18 +21,30 @@ struct OfficeHoursSettingsView: View {
                     ForEach($coordinator.settings.officeHours.schedules) { $day in
                         HStack(spacing: 12) {
                             Toggle(day.weekdayName, isOn: $day.isEnabled)
-                                .frame(width: 120, alignment: .leading)
+                                .frame(minWidth: weekdayMinWidth, alignment: .leading)
                             if day.isEnabled {
-                                timePicker(hour: $day.startHour, minute: $day.startMinute)
-                                Text("→").foregroundStyle(.secondary)
-                                timePicker(hour: $day.endHour, minute: $day.endMinute)
+                                timePicker(
+                                    dayName: day.weekdayName,
+                                    boundary: "start",
+                                    hour: $day.startHour,
+                                    minute: $day.startMinute
+                                )
+                                Text("→")
+                                    .foregroundStyle(.secondary)
+                                    .decorativeAccessibilityHidden()
+                                timePicker(
+                                    dayName: day.weekdayName,
+                                    boundary: "end",
+                                    hour: $day.endHour,
+                                    minute: $day.endMinute
+                                )
                                 if day.isOvernight {
                                     Text("Overnight")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(DesignTokens.accentIndigo)
+                                        .font(DesignTokens.Typography.caption2Emphasis)
+                                        .foregroundStyle(DesignTokens.textIndigo)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Capsule().fill(DesignTokens.accentIndigo.opacity(0.14)))
+                                        .background(Capsule().fill(DesignTokens.overnightPillFill))
                                 }
                             } else {
                                 Text("Off")
@@ -45,23 +60,29 @@ struct OfficeHoursSettingsView: View {
         .formStyle(.grouped)
     }
 
-    private func timePicker(hour: Binding<Int>, minute: Binding<Int>) -> some View {
+    private func timePicker(
+        dayName: String,
+        boundary: String,
+        hour: Binding<Int>,
+        minute: Binding<Int>
+    ) -> some View {
         HStack(spacing: 2) {
-            Picker("", selection: hour) {
+            HiddenLabelPicker("\(dayName) \(boundary) hour", selection: hour) {
                 ForEach(0..<24, id: \.self) { h in
                     Text(String(format: "%02d", h)).tag(h)
                 }
             }
-            .labelsHidden()
-            .frame(width: 58)
+            .frame(minWidth: timePickerMinWidth)
+
             Text(":")
-            Picker("", selection: minute) {
+                .decorativeAccessibilityHidden()
+
+            HiddenLabelPicker("\(dayName) \(boundary) minute", selection: minute) {
                 ForEach([0, 15, 30, 45], id: \.self) { m in
                     Text(String(format: "%02d", m)).tag(m)
                 }
             }
-            .labelsHidden()
-            .frame(width: 58)
+            .frame(minWidth: timePickerMinWidth)
         }
     }
 }

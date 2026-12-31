@@ -23,7 +23,7 @@ public final class WellnessOverlayController {
 
     public init() {}
 
-    public func show(reminders: [DueWellnessReminder], config: WellnessConfig) {
+    public func show(reminders: [DueWellnessReminder], config: WellnessConfig, pauseAnimations: Bool = false) {
         guard !reminders.isEmpty else { return }
         state.activeConfig = config
 

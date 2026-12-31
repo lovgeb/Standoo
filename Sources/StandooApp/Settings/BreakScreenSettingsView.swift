@@ -44,6 +44,7 @@ struct BreakScreenSettingsView: View {
                     SplitTextureSurfaceView(texture: coordinator.settings.splitTexture)
                         .frame(height: 84)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .decorativeAccessibilityHidden()
                 } else {
                     Picker("Background", selection: Binding(
                         get: { backgroundSelectionKey },
@@ -54,18 +55,35 @@ struct BreakScreenSettingsView: View {
                         ForEach(AnimatedBackgroundPreset.allCases) { preset in
                             Text("Animated · \(preset.displayName)").tag("anim.\(preset.rawValue)")
                         }
-                        Text("Custom Image…").tag("custom")
+                        Text("Custom Image").tag("custom")
                     }
 
                     if case .animated(let preset) = coordinator.settings.coverBackground {
-                        AnimatedBackgroundView(preset: preset)
-                            .frame(height: 110)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        AnimatedBackgroundView(
+                            preset: preset,
+                            isPaused: $coordinator.settings.pauseAnimations,
+                            showsPauseControl: true
+                        )
+                        .frame(height: 110)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    if case .customImage(let path) = coordinator.settings.coverBackground {
+                        HStack {
+                            Text("Selected Image")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(path.isEmpty ? "No image selected" : URL(fileURLWithPath: path).lastPathComponent)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(path.isEmpty ? .secondary : .primary)
+                        }
                     }
 
                     Slider(value: $coordinator.settings.blurIntensity, in: 0.1...1.0) {
                         Text("Blur Intensity")
                     }
+                    .accessibilityValue("\(Int(coordinator.settings.blurIntensity * 100)) percent")
 
                     Button("Choose Custom Image…") {
                         pickCustomImage()
@@ -78,20 +96,22 @@ struct BreakScreenSettingsView: View {
                     Label("Preview Break Screen (8s)", systemImage: "play.rectangle.fill")
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
+                .tint(DesignTokens.ctaTeal)
             }
 
-            Section("Overlay Elements") {
+            Section("Overlay Elements & Motion") {
                 Toggle("Show current clock time", isOn: $coordinator.settings.showClockDuringBreak)
                 Toggle("Show motivational message", isOn: $coordinator.settings.showMotivationalMessage)
                 Toggle("Show breathing ring animation", isOn: $coordinator.settings.showBreathingRing)
                 Toggle("Show minimal countdown on secondary displays", isOn: $coordinator.settings.showSecondaryScreenTimer)
+                Toggle("Pause Animations", isOn: $coordinator.settings.pauseAnimations)
             }
 
             Section("Eye Break Messages (one per line)") {
                 TextEditor(text: $eyeMessagesText)
-                    .frame(height: 82)
+                    .frame(minHeight: 82)
                     .font(.caption)
+                    .accessibilityLabel("Eye break messages, one per line")
                     .onChange(of: eyeMessagesText) { _, newText in
                         guard hasLoadedBuffers else { return }
                         let parsed = Self.parseMessages(newText)
@@ -103,8 +123,9 @@ struct BreakScreenSettingsView: View {
 
             Section("Stand-Up Break Messages (one per line)") {
                 TextEditor(text: $standMessagesText)
-                    .frame(height: 82)
+                    .frame(minHeight: 82)
                     .font(.caption)
+                    .accessibilityLabel("Stand-up break messages, one per line")
                     .onChange(of: standMessagesText) { _, newText in
                         guard hasLoadedBuffers else { return }
                         let parsed = Self.parseMessages(newText)
@@ -194,7 +215,10 @@ struct BreakScreenSettingsView: View {
                   let preset = AnimatedBackgroundPreset(rawValue: String(key.dropFirst(5))) {
             coordinator.settings.coverBackground = .animated(preset)
         } else if key == "custom" {
-            pickCustomImage()
+            if case .customImage = coordinator.settings.coverBackground {
+                return
+            }
+            coordinator.settings.coverBackground = .customImage(path: "")
         }
     }
 

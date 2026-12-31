@@ -8,6 +8,8 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private unowned let coordinator: AppCoordinator
     private var lastDisplayState: StatusBarDisplayState?
+    private var lastAccessibilityLabel: String?
+    private var lastAccessibilityValue: String?
     private var imageCache: [String: NSImage] = [:]
 
     public init(coordinator: AppCoordinator) {
@@ -29,8 +31,17 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func configurePopover() {
         popover.behavior = .transient
-        popover.animates = true
+        popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
+        popover.contentSize = NSSize(width: 332, height: 420)
         popover.delegate = self
+    }
+
+    private func updatePopoverSize() {
+        guard let view = popover.contentViewController?.view else { return }
+        popover.contentSize = PanelSizingHelper.clampedSize(
+            for: view,
+            minSize: CGSize(width: 332, height: 380)
+        )
     }
 
     public func togglePopover() {
@@ -38,11 +49,13 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
             if popover.contentViewController == nil {
                 let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
                 hostingController.sizingOptions = .intrinsicContentSize
                 popover.contentViewController = hostingController
             }
+            updatePopoverSize()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
         }
@@ -60,35 +73,48 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
 
     public func updateDisplay() {
         guard let button = statusItem.button else { return }
+        let state = coordinator.engineState
+        let seconds = coordinator.secondsUntilNextBreak
         let newState = StatusBarDisplayState.compute(
             mode: coordinator.settings.menuBarDisplayMode,
-            state: coordinator.engineState,
-            secondsUntilNextBreak: coordinator.secondsUntilNextBreak
+            state: state,
+            secondsUntilNextBreak: seconds
         )
-        guard newState != lastDisplayState else { return }
 
-        let previous = lastDisplayState
-        if previous == nil || newState.symbolName != previous?.symbolName {
-            if let symbolName = newState.symbolName {
-                button.image = cachedSymbolImage(named: symbolName)
-            } else {
-                button.image = nil
+        if newState != lastDisplayState {
+            let previous = lastDisplayState
+            if previous == nil || newState.symbolName != previous?.symbolName {
+                if let symbolName = newState.symbolName {
+                    button.image = cachedSymbolImage(named: symbolName)
+                } else {
+                    button.image = nil
+                }
             }
+            if previous == nil || newState.title != previous?.title {
+                button.title = newState.title
+            }
+            if previous == nil || newState.appearsDisabled != previous?.appearsDisabled {
+                button.appearsDisabled = newState.appearsDisabled
+            }
+            lastDisplayState = newState
         }
-        if previous == nil || newState.title != previous?.title {
-            button.title = newState.title
+
+        let a11y = StatusBarAccessibilityFormatter.format(state: state, secondsUntilNextBreak: seconds)
+        if a11y.label != lastAccessibilityLabel {
+            button.setAccessibilityLabel(a11y.label)
+            lastAccessibilityLabel = a11y.label
         }
-        if previous == nil || newState.appearsDisabled != previous?.appearsDisabled {
-            button.appearsDisabled = newState.appearsDisabled
+        if a11y.value != lastAccessibilityValue {
+            button.setAccessibilityValue(a11y.value)
+            lastAccessibilityValue = a11y.value
         }
-        lastDisplayState = newState
     }
 
     private func cachedSymbolImage(named symbolName: String) -> NSImage? {
         if let cached = imageCache[symbolName] {
             return cached
         }
-        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo") else {
+        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) else {
             return nil
         }
         image.isTemplate = true

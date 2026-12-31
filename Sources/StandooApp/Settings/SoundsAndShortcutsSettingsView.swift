@@ -126,13 +126,12 @@ struct SoundsAndShortcutsSettingsView: View {
                 .controlSize(.small)
                 .disabled(binding == slot.defaultBinding)
 
-                Toggle("", isOn: Binding(
+                HiddenLabelToggle("Enable \(slot.displayName)", isOn: Binding(
                     get: { coordinator.settings.hotKeys[slot].isEnabled },
                     set: { enabled in
                         coordinator.settings.hotKeys[slot].isEnabled = enabled
                     }
                 ))
-                .labelsHidden()
                 .disabled(!binding.isAssigned)
             }
 
