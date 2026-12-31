@@ -846,8 +846,6 @@ public struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: Bool,
         launchAtLogin: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
-        showMenuBarIconOnAllDisplays: Bool,
-        preferredLanguage: String,
         preset: BreakPreset,
         workIntervalMinutes: Int,
         shortBreakSeconds: Int,
@@ -918,8 +916,6 @@ public struct AppSettings: Codable, Equatable {
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.launchAtLogin = launchAtLogin
         self.menuBarDisplayMode = menuBarDisplayMode
-        self.showMenuBarIconOnAllDisplays = showMenuBarIconOnAllDisplays
-        self.preferredLanguage = preferredLanguage
         self.preset = preset
         self.workIntervalMinutes = workIntervalMinutes
         self.shortBreakSeconds = shortBreakSeconds
