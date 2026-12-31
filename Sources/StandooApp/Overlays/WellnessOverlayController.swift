@@ -54,21 +54,6 @@ public final class WellnessOverlayController {
         scheduleAutoDismissIfNeeded()
     }
 
-    public func hideAll() {
-        dismissTimer.cancel()
-        if let panel = panel {
-            OverlayFocusCoordinator.shared.releaseFocus(for: panel)
-            panel.orderOut(nil)
-        }
-        ripplePanel?.orderOut(nil)
-        if let orb = orbPanel {
-            OverlayFocusCoordinator.shared.releaseFocus(for: orb)
-            orb.orderOut(nil)
-        }
-        state.activeReminders.removeAll()
-        state.foldedCheckOffReminders.removeAll()
-    }
-
     @discardableResult
     public func focusIfVisible() -> Bool {
         if let panel = panel, panel.isVisible {
@@ -146,10 +131,9 @@ public final class WellnessOverlayController {
     private func dismissCurrent(foldPersistent: Bool) {
         dismissTimer.cancel()
         if foldPersistent {
-            for item in state.activeReminders where item.staysUntilCheckedOff {
-                if !state.foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
-                    state.foldedCheckOffReminders.append(item)
-                }
+            for item in state.activeReminders
+            where item.staysUntilCheckedOff && !state.foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
+                state.foldedCheckOffReminders.append(item)
             }
             if !state.foldedCheckOffReminders.isEmpty {
                 showFoldedOrb()

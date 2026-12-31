@@ -1,5 +1,3 @@
-import Foundation
-
 public enum ScreenScoreCalculator {
     public static let maxSessionDiscipline = 60
     public static let maxBreakAdherence = 40

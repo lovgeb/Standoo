@@ -22,13 +22,37 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         let config = OfficeHoursConfig(isEnabled: true, schedules: schedules)
 
         // Wed 2026-12-30 at 23:00 -> in shift
-        XCTAssertTrue(OfficeHoursEvaluator.isWithinOfficeHours(at: date(year: 2026, month: 12, day: 30, hour: 23, minute: 0), config: config, calendar: calendar))
+        XCTAssertTrue(
+            OfficeHoursEvaluator.isWithinOfficeHours(
+                at: date(year: 2026, month: 12, day: 30, hour: 23, minute: 0),
+                config: config,
+                calendar: calendar
+            )
+        )
         // Thu 2026-12-31 at 02:30 -> in Wed's overnight tail
-        XCTAssertTrue(OfficeHoursEvaluator.isWithinOfficeHours(at: date(year: 2026, month: 12, day: 31, hour: 2, minute: 30), config: config, calendar: calendar))
+        XCTAssertTrue(
+            OfficeHoursEvaluator.isWithinOfficeHours(
+                at: date(year: 2026, month: 12, day: 31, hour: 2, minute: 30),
+                config: config,
+                calendar: calendar
+            )
+        )
         // Thu 2026-12-31 at 06:00 -> outside
-        XCTAssertFalse(OfficeHoursEvaluator.isWithinOfficeHours(at: date(year: 2026, month: 12, day: 31, hour: 6, minute: 0), config: config, calendar: calendar))
+        XCTAssertFalse(
+            OfficeHoursEvaluator.isWithinOfficeHours(
+                at: date(year: 2026, month: 12, day: 31, hour: 6, minute: 0),
+                config: config,
+                calendar: calendar
+            )
+        )
         // Thu 2026-12-31 at 10:00 -> inside Thu daytime
-        XCTAssertTrue(OfficeHoursEvaluator.isWithinOfficeHours(at: date(year: 2026, month: 12, day: 31, hour: 10, minute: 0), config: config, calendar: calendar))
+        XCTAssertTrue(
+            OfficeHoursEvaluator.isWithinOfficeHours(
+                at: date(year: 2026, month: 12, day: 31, hour: 10, minute: 0),
+                config: config,
+                calendar: calendar
+            )
+        )
     }
 
     func testPlannedBreakDefersDuringMeetingAndCreditsIdleTime() {

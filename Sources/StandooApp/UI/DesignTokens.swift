@@ -17,8 +17,13 @@ enum DesignTokens {
 
     /// Adaptive Overnight badge background fill (14% light, 16% dark).
     static let overnightPillFill = Color(nsColor: NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) == .darkAqua
-            || appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) == .accessibilityHighContrastDarkAqua
+        let match = appearance.bestMatch(from: [
+            .aqua,
+            .darkAqua,
+            .accessibilityHighContrastAqua,
+            .accessibilityHighContrastDarkAqua
+        ])
+        let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
         let srgb = isDark ? SemanticColorCatalog.overnightPillDarkFill : SemanticColorCatalog.overnightPillLightFill
         return nsColor(from: srgb)
     })

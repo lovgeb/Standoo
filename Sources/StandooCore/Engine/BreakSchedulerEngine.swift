@@ -409,10 +409,6 @@ public final class BreakSchedulerEngine {
         return [.statsUpdated]
     }
 
-    public func clearNaturalBreakDecision() {
-        lastNaturalBreakDecision = nil
-    }
-
     public func tick(now: Date, snapshot: ActivitySnapshot) -> [EngineEffect] {
         syncDayIfNeeded(now: now)
 

@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import CoreAudio
 import CoreMediaIO
-import Foundation
 import StandooCore
 
 public struct AudioInputDeviceInfo: Identifiable, Equatable {

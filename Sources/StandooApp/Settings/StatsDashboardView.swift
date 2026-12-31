@@ -78,9 +78,24 @@ struct StatsDashboardView: View {
                     .accessibilityValue(score.hasActivity ? "\(score.totalScore) out of 100, \(score.gradeLabel)" : score.gradeLabel)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.textTeal, hasActivity: score.hasActivity)
-                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.textMint, hasActivity: score.hasActivity)
-                        Text("Advance skips deduct 4 points; regular skips deduct 6 points. Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm.")
+                        scoreBar(
+                            title: "Session Discipline",
+                            value: score.sessionDisciplineScore,
+                            max: 60,
+                            color: DesignTokens.textTeal,
+                            hasActivity: score.hasActivity
+                        )
+                        scoreBar(
+                            title: "Break Adherence",
+                            value: score.breakAdherenceScore,
+                            max: 40,
+                            color: DesignTokens.textMint,
+                            hasActivity: score.hasActivity
+                        )
+                        Text(
+                            "Advance skips deduct 4 points; regular skips deduct 6 points. "
+                                + "Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm."
+                        )
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

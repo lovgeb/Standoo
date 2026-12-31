@@ -56,7 +56,12 @@ final class ActiveUsageTrackerTests: XCTestCase {
         )
 
         // At t=10s, query fires and returns unchanged domain -> backoff doubles to 20s.
-        guard case .startQuery(_, _, let gen2, _, _) = state.evaluateTick(frontmostBundleID: "com.google.Chrome", browserPreferences: prefs, now: t0.addingTimeInterval(10)) else {
+        let tick2 = state.evaluateTick(
+            frontmostBundleID: "com.google.Chrome",
+            browserPreferences: prefs,
+            now: t0.addingTimeInterval(10)
+        )
+        guard case .startQuery(_, _, let gen2, _, _) = tick2 else {
             return XCTFail("Expected second query at t=10s")
         }
         state.completeQuery(generation: gen2, result: .success(domain: "github.com"))
@@ -69,7 +74,12 @@ final class ActiveUsageTrackerTests: XCTestCase {
         )
 
         // At t=30s (20s since t=10s), unchanged again -> capped at 30s.
-        guard case .startQuery(_, _, let gen3, _, _) = state.evaluateTick(frontmostBundleID: "com.google.Chrome", browserPreferences: prefs, now: t0.addingTimeInterval(30)) else {
+        let tick3 = state.evaluateTick(
+            frontmostBundleID: "com.google.Chrome",
+            browserPreferences: prefs,
+            now: t0.addingTimeInterval(30)
+        )
+        guard case .startQuery(_, _, let gen3, _, _) = tick3 else {
             return XCTFail("Expected third query at t=30s")
         }
         state.completeQuery(generation: gen3, result: .success(domain: "github.com"))

@@ -9,7 +9,10 @@ struct PlannedBreaksSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Text("Planned Breaks occur at fixed clock times (such as lunch, an afternoon walk, or end-of-day). They wait politely during meetings, credit idle time away, and suppress nearby interval breaks.")
+                Text(
+                    "Planned Breaks occur at fixed clock times (such as lunch, an afternoon walk, or end-of-day). "
+                        + "They wait politely during meetings, credit idle time away, and suppress nearby interval breaks."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

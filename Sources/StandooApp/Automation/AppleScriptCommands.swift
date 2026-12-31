@@ -1,5 +1,4 @@
 import Foundation
-import StandooCore
 
 // Objective-C class names match <cocoa class="..."/> in Resources/Standoo.sdef 1:1.
 

@@ -140,12 +140,12 @@ final class WellnessAndURLCommandTests: XCTestCase {
 
     func testAppSettingsBackwardCompatibleDecoding() throws {
         // Legacy JSON payload omitting enableURLSchemeControl and confirmPrivilegedURLActions
-        let legacyJSON = """
+        let legacyJSON = Data("""
         {
             "workIntervalMinutes": 25,
             "shortBreakSeconds": 30
         }
-        """.data(using: .utf8)!
+        """.utf8)
 
         let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyJSON)
         XCTAssertEqual(decoded.workIntervalMinutes, 25)

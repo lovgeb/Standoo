@@ -27,7 +27,10 @@ struct BreakScreenSettingsView: View {
                 .pickerStyle(.segmented)
 
                 if coordinator.settings.breakScreenStyle == .splitScreen {
-                    Text("Split the Screen slides your live desktop apart top & bottom. If Screen Recording permission isn't granted, Standoo smoothly uses your blurred wallpaper instead.")
+                    Text(
+                        "Split the Screen slides your live desktop apart top & bottom. "
+                            + "If Screen Recording permission isn't granted, Standoo smoothly uses your blurred wallpaper instead."
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
 

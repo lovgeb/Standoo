@@ -59,7 +59,7 @@ public final class GlobalHotKeyManager {
     private var lastConfig: HotKeysConfig?
     private var isSuspended: Bool = false
 
-    private static let signature: OSType = 0x53544E44 // "STND"
+    private static let signature: OSType = 0x5354_4E44 // "STND"
 
     private init() {
         installEventHandler()

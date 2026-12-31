@@ -132,7 +132,11 @@ struct GeneralSettingsView: View {
                         }
                         Text(calendarSubtitle)
                             .font(.caption)
-                            .foregroundStyle(permissions.calendarState == .denied || permissions.calendarState == .restricted ? DesignTokens.accentAmber : .secondary)
+                            .foregroundStyle(
+                                permissions.calendarState == .denied || permissions.calendarState == .restricted
+                                    ? DesignTokens.accentAmber
+                                    : .secondary
+                            )
                     }
                     Spacer()
                     if permissions.calendarState == .notDetermined {

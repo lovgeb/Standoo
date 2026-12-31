@@ -7,7 +7,7 @@ import SwiftUI
 /// Respects macOS Reduce Motion and in-app Pause Animations, rendering a static frame at t = 0 when reduced/paused.
 struct AnimatedBackgroundView: View {
     let preset: AnimatedBackgroundPreset
-    var isPaused: Binding<Bool>? = nil
+    var isPaused: Binding<Bool>?
     var isPausedValue: Bool = false
     var showsPauseControl: Bool = false
 
@@ -327,18 +327,24 @@ final class SplitTextureCache {
         return ctx.makeImage()
     }
 
-    static func baseRGBA(for preset: SplitTexturePreset) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+    struct RGBComponents {
+        let r: CGFloat
+        let g: CGFloat
+        let b: CGFloat
+    }
+
+    static func baseRGBA(for preset: SplitTexturePreset) -> RGBComponents {
         switch preset {
-        case .linen: return (0.24, 0.23, 0.21)
-        case .leatherDark: return (0.16, 0.12, 0.10)
-        case .leatherSaddle: return (0.30, 0.18, 0.11)
-        case .leatherOlive: return (0.17, 0.21, 0.15)
-        case .cuttingMatGreen: return (0.08, 0.25, 0.21)
-        case .cuttingMatNavy: return (0.09, 0.16, 0.27)
-        case .cuttingMatCharcoal: return (0.15, 0.16, 0.18)
-        case .cuttingMatTerracotta: return (0.35, 0.18, 0.14)
-        case .cuttingMatSand: return (0.33, 0.29, 0.23)
-        case .brushedMetal: return (0.22, 0.24, 0.27)
+        case .linen: return RGBComponents(r: 0.24, g: 0.23, b: 0.21)
+        case .leatherDark: return RGBComponents(r: 0.16, g: 0.12, b: 0.10)
+        case .leatherSaddle: return RGBComponents(r: 0.30, g: 0.18, b: 0.11)
+        case .leatherOlive: return RGBComponents(r: 0.17, g: 0.21, b: 0.15)
+        case .cuttingMatGreen: return RGBComponents(r: 0.08, g: 0.25, b: 0.21)
+        case .cuttingMatNavy: return RGBComponents(r: 0.09, g: 0.16, b: 0.27)
+        case .cuttingMatCharcoal: return RGBComponents(r: 0.15, g: 0.16, b: 0.18)
+        case .cuttingMatTerracotta: return RGBComponents(r: 0.35, g: 0.18, b: 0.14)
+        case .cuttingMatSand: return RGBComponents(r: 0.33, g: 0.29, b: 0.23)
+        case .brushedMetal: return RGBComponents(r: 0.22, g: 0.24, b: 0.27)
         }
     }
 
@@ -375,7 +381,7 @@ final class SplitTextureCache {
             let offset: CGFloat = (row % 2 == 0) ? 0 : step * 0.5
             var x: CGFloat = -offset
             while x < size.width {
-                let seed = sin(Double(x * 12.9898 + y * 78.233)) * 43758.5453
+                let seed = sin(Double(x * 12.9898 + y * 78.233)) * 43_758.5453
                 let frac = seed - floor(seed)
                 let opacity = CGFloat(0.03 + frac * 0.05)
                 if frac > 0.5 {
@@ -449,7 +455,7 @@ final class SplitTextureCache {
         ctx.saveGState()
         var y: CGFloat = 0
         while y < size.height {
-            let seed = sin(Double(y * 19.19)) * 12345.67
+            let seed = sin(Double(y * 19.19)) * 12_345.67
             let frac = seed - floor(seed)
             if frac > 0.5 {
                 ctx.setFillColor(CGColor(colorSpace: colorSpace, components: [1, 1, 1, CGFloat(0.03 + frac * 0.04)])!)

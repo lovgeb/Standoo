@@ -24,7 +24,10 @@ struct SoundsAndShortcutsSettingsView: View {
             }
 
             Section {
-                Text("Click any shortcut to record a new key combination (Esc cancels). Standoo's own global shortcuts never trigger the typing-hold Smart Pause check.")
+                Text(
+                    "Click any shortcut to record a new key combination (Esc cancels). "
+                        + "Standoo's own global shortcuts never trigger the typing-hold Smart Pause check."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

@@ -1,5 +1,4 @@
 import AppKit
-import Foundation
 import SwiftUI
 
 public enum SettingsTab: String, CaseIterable, Identifiable {

@@ -61,7 +61,7 @@ struct BreakOverlayView: View {
             if let wp = model.capturedDesktopImage ?? model.wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
                     .blur(radius: CGFloat(12 + settings.blurIntensity * 32))
                     .overlay(Color.black.opacity(0.32))
             } else {
@@ -73,7 +73,7 @@ struct BreakOverlayView: View {
             if let img = model.customBackdropImage {
                 Image(nsImage: img)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
                     .blur(radius: CGFloat(settings.blurIntensity * 18))
                     .overlay(Color.black.opacity(0.32))
             } else {
@@ -121,12 +121,12 @@ struct BreakOverlayView: View {
             if let img = model.capturedDesktopImage {
                 Image(nsImage: img)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
                     .frame(width: size.width, height: size.height)
             } else if let wp = model.wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
                     .frame(width: size.width, height: size.height)
                     .blur(radius: 14)
             } else {

@@ -21,7 +21,10 @@ struct AutomationsSettingsView: View {
     var body: some View {
         Form {
             Section("Break Event Hooks") {
-                Text("Automatically run Apple Shortcuts, AppleScripts, or Shell scripts when breaks start or end. Shell scripts receive STANDOO_EVENT, STANDOO_BREAK_KIND, and STANDOO_DURATION_SECONDS.")
+                Text(
+                    "Automatically run Apple Shortcuts, AppleScripts, or Shell scripts when breaks start or end. "
+                        + "Shell scripts receive STANDOO_EVENT, STANDOO_BREAK_KIND, and STANDOO_DURATION_SECONDS."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -84,7 +87,10 @@ struct AutomationsSettingsView: View {
                 Toggle("Enable standoo:// URL Scheme Control", isOn: $coordinator.settings.enableURLSchemeControl)
                 Toggle("Confirm Privileged URL Commands", isOn: $coordinator.settings.confirmPrivilegedURLActions)
                     .disabled(!coordinator.settings.enableURLSchemeControl)
-                Text("When enabled, external apps and links can trigger Standoo via standoo:// URLs. Keep confirmation enabled to prevent unintended breaks, pauses, or automations.")
+                Text(
+                    "When enabled, external apps and links can trigger Standoo via standoo:// URLs. "
+                        + "Keep confirmation enabled to prevent unintended breaks, pauses, or automations."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

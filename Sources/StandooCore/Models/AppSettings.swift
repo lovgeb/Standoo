@@ -189,16 +189,6 @@ public enum SplitTexturePreset: String, Codable, CaseIterable, Identifiable {
         case .brushedMetal: return "Brushed Metal"
         }
     }
-
-    public var categoryName: String {
-        switch self {
-        case .linen: return "Linen"
-        case .leatherDark, .leatherSaddle, .leatherOlive: return "Leather"
-        case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
-            return "Cutting Mat"
-        case .brushedMetal: return "Brushed Metal"
-        }
-    }
 }
 
 public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
@@ -476,10 +466,6 @@ public struct DaySchedule: Codable, Equatable, Identifiable {
         }
     }
 
-    public var shortName: String {
-        String(weekdayName.prefix(3))
-    }
-
     public var isOvernight: Bool {
         let startTotal = startHour * 60 + startMinute
         let endTotal = endHour * 60 + endMinute
@@ -728,8 +714,6 @@ public struct AppSettings: Codable, Equatable {
     public var hasCompletedOnboarding: Bool
     public var launchAtLogin: Bool
     public var menuBarDisplayMode: MenuBarDisplayMode
-    public var showMenuBarIconOnAllDisplays: Bool
-    public var preferredLanguage: String
 
     // Break Engine
     public var preset: BreakPreset
@@ -823,8 +807,6 @@ public struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: Bool,
         launchAtLogin: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
-        showMenuBarIconOnAllDisplays: Bool,
-        preferredLanguage: String,
         preset: BreakPreset,
         workIntervalMinutes: Int,
         shortBreakSeconds: Int,
@@ -897,8 +879,6 @@ public struct AppSettings: Codable, Equatable {
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.launchAtLogin = launchAtLogin
         self.menuBarDisplayMode = menuBarDisplayMode
-        self.showMenuBarIconOnAllDisplays = showMenuBarIconOnAllDisplays
-        self.preferredLanguage = preferredLanguage
         self.preset = preset
         self.workIntervalMinutes = workIntervalMinutes
         self.shortBreakSeconds = shortBreakSeconds
@@ -970,7 +950,7 @@ public struct AppSettings: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
-        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode, showMenuBarIconOnAllDisplays, preferredLanguage
+        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode
         case preset, workIntervalMinutes, shortBreakSeconds, longBreakEnabled, longBreakEveryNBreaks, longBreakSeconds
         case standBreakEnabled, standBreakEveryNBreaks, standBreakSeconds
         case showPreBreakWarning, preBreakWarningSeconds, preBreakVisibleSeconds, showCursorCountdown
@@ -994,8 +974,6 @@ public struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: false,
         launchAtLogin: false,
         menuBarDisplayMode: .iconAndTime,
-        showMenuBarIconOnAllDisplays: false,
-        preferredLanguage: "system",
         preset: .standooErgonomic,
         workIntervalMinutes: 20,
         shortBreakSeconds: 20,
@@ -1074,7 +1052,6 @@ public struct AppSettings: Codable, Equatable {
         enableURLSchemeControl: false,
         confirmPrivilegedURLActions: true
     )
-
 }
 
 extension AppSettings {
@@ -1088,8 +1065,6 @@ extension AppSettings {
         self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? d.hasCompletedOnboarding
         self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         self.menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? d.menuBarDisplayMode
-        self.showMenuBarIconOnAllDisplays = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIconOnAllDisplays) ?? d.showMenuBarIconOnAllDisplays
-        self.preferredLanguage = try container.decodeIfPresent(String.self, forKey: .preferredLanguage) ?? d.preferredLanguage
 
         // Break Engine
         self.preset = try container.decodeIfPresent(BreakPreset.self, forKey: .preset) ?? d.preset
@@ -1110,7 +1085,9 @@ extension AppSettings {
         self.showOvertimeNudge = try container.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
         self.overtimeNudgeMinutes = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
         self.autoDismissNotifications = try container.decodeIfPresent(Bool.self, forKey: .autoDismissNotifications) ?? d.autoDismissNotifications
-        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakToastDurationSeconds) ?? d.naturalBreakToastDurationSeconds
+        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(
+            Int.self, forKey: .naturalBreakToastDurationSeconds
+        ) ?? d.naturalBreakToastDurationSeconds
         self.overtimeNudgeDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeDurationSeconds) ?? d.overtimeNudgeDurationSeconds
 
         // Discipline & Enforcement
@@ -1138,8 +1115,14 @@ extension AppSettings {
         self.deepFocusRules = try container.decodeIfPresent([DeepFocusAppRule].self, forKey: .deepFocusRules) ?? d.deepFocusRules
         self.smartPauseCooldownSeconds = try container.decodeIfPresent(Int.self, forKey: .smartPauseCooldownSeconds) ?? d.smartPauseCooldownSeconds
         self.idlePauseThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .idlePauseThresholdSeconds) ?? d.idlePauseThresholdSeconds
-        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakIdleThresholdSeconds) ?? d.naturalBreakIdleThresholdSeconds
-        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .naturalBreakRestartThresholdSeconds) ?? d.naturalBreakRestartThresholdSeconds
+        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(
+            Int.self,
+            forKey: .naturalBreakIdleThresholdSeconds
+        ) ?? d.naturalBreakIdleThresholdSeconds
+        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(
+            Int.self,
+            forKey: .naturalBreakRestartThresholdSeconds
+        ) ?? d.naturalBreakRestartThresholdSeconds
         self.showNaturalBreakToast = try container.decodeIfPresent(Bool.self, forKey: .showNaturalBreakToast) ?? d.showNaturalBreakToast
 
         // Schedules

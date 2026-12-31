@@ -244,16 +244,22 @@ struct AccessibleWeekdayToggle: View {
 }
 
 struct AccessibleWeekdayPicker: View {
+    private struct WeekdayOption {
+        let code: Int
+        let short: String
+        let full: String
+    }
+
     @Binding var selectedWeekdays: Set<Int>
 
-    private static let weekdays: [(code: Int, short: String, full: String)] = [
-        (2, "M", "Monday"),
-        (3, "T", "Tuesday"),
-        (4, "W", "Wednesday"),
-        (5, "T", "Thursday"),
-        (6, "F", "Friday"),
-        (7, "S", "Saturday"),
-        (1, "S", "Sunday")
+    private static let weekdays: [WeekdayOption] = [
+        WeekdayOption(code: 2, short: "M", full: "Monday"),
+        WeekdayOption(code: 3, short: "T", full: "Tuesday"),
+        WeekdayOption(code: 4, short: "W", full: "Wednesday"),
+        WeekdayOption(code: 5, short: "T", full: "Thursday"),
+        WeekdayOption(code: 6, short: "F", full: "Friday"),
+        WeekdayOption(code: 7, short: "S", full: "Saturday"),
+        WeekdayOption(code: 1, short: "S", full: "Sunday")
     ]
 
     var body: some View {
