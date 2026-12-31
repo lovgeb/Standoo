@@ -17,7 +17,7 @@ public final class GlobalHotKeyManager {
     private var eventHandlerRef: EventHandlerRef?
     private var handler: ((HotKeyAction) -> Void)?
 
-    private static let signature: OSType = 0x53544E44 // "STND"
+    private static let signature: OSType = 0x5354_4E44 // "STND"
 
     private init() {
         installEventHandler()

@@ -271,7 +271,7 @@ struct SplitTextureSurfaceView: View {
             let offset: CGFloat = (row % 2 == 0) ? 0 : step * 0.5
             var x: CGFloat = -offset
             while x < size.width {
-                let seed = sin(Double(x * 12.9898 + y * 78.233)) * 43758.5453
+                let seed = sin(Double(x * 12.9898 + y * 78.233)) * 43_758.5453
                 let frac = seed - floor(seed)
                 let opacity = 0.03 + frac * 0.05
                 context.fill(
@@ -330,7 +330,7 @@ struct SplitTextureSurfaceView: View {
     private func drawBrushedMetal(context: inout GraphicsContext, size: CGSize) {
         var y: CGFloat = 0
         while y < size.height {
-            let seed = sin(Double(y * 19.19)) * 12345.67
+            let seed = sin(Double(y * 19.19)) * 12_345.67
             let frac = seed - floor(seed)
             let line = Path(CGRect(x: 0, y: y, width: size.width, height: 1.2))
             context.fill(line, with: .color(frac > 0.5 ? .white.opacity(0.03 + frac * 0.04) : .black.opacity(0.05)))
