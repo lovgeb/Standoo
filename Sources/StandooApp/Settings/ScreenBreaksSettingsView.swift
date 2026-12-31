@@ -3,101 +3,277 @@ import SwiftUI
 
 struct ScreenBreaksSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Form {
-            Section("Rhythm Presets") {
-                Picker("Preset", selection: Binding(
-                    get: { coordinator.settings.preset },
-                    set: { preset in
-                        var copy = coordinator.settings
-                        preset.apply(to: &copy)
-                        coordinator.settings = copy
-                    }
-                )) {
+        SettingsPageContainer(tab: .screenBreaks) {
+            // Rhythm Preset Visual Cards
+            SettingsSectionCard("Rhythm Presets") {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     ForEach(BreakPreset.allCases) { preset in
-                        VStack(alignment: .leading) {
-                            Text(preset.displayName)
-                        }.tag(preset)
+                        let isSelected = coordinator.settings.preset == preset
+                        Button {
+                            withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
+                                var copy = coordinator.settings
+                                preset.apply(to: &copy)
+                                coordinator.settings = copy
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(preset.displayName)
+                                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundStyle(DesignTokens.accentTeal)
+                                    }
+                                }
+                                Text(preset.subtitle)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(isSelected ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08) : DesignTokens.subtleSurface(for: colorScheme))
+                            )
+                            .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                     }
                 }
-                Text(coordinator.settings.preset.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .padding(.vertical, 10)
             }
 
-            Section("Intervals") {
-                Stepper("Focus duration: \(coordinator.settings.workIntervalMinutes) min",
-                        value: $coordinator.settings.workIntervalMinutes, in: 5...120)
-                Stepper("Short eye break: \(coordinator.settings.shortBreakSeconds) sec",
-                        value: $coordinator.settings.shortBreakSeconds, in: 10...180, step: 5)
-
-                Toggle("Enable Stand-Up & Stretch break", isOn: $coordinator.settings.standBreakEnabled)
+            // Intervals Card
+            SettingsSectionCard("Break Intervals") {
+                SettingsStepperRow(
+                    title: "Focus duration",
+                    subtitle: "Time between eye breaks.",
+                    value: $coordinator.settings.workIntervalMinutes,
+                    range: 5...120,
+                    formatValue: { "\($0) min" }
+                )
+                SettingsRowDivider()
+                SettingsStepperRow(
+                    title: "Short eye break",
+                    subtitle: "Follow the 20-20-20 rule to relax accommodation.",
+                    value: $coordinator.settings.shortBreakSeconds,
+                    range: 10...180,
+                    step: 5,
+                    formatValue: { "\($0) sec" }
+                )
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Stand-Up & Stretch Break",
+                    subtitle: "Periodically upgrades an eye break into a full posture reset.",
+                    icon: "figure.stand",
+                    iconColor: DesignTokens.accentWarmAmber,
+                    isOn: $coordinator.settings.standBreakEnabled
+                )
                 if coordinator.settings.standBreakEnabled {
-                    Stepper("Every \(coordinator.settings.standBreakEveryNBreaks) breaks",
-                            value: $coordinator.settings.standBreakEveryNBreaks, in: 2...8)
-                    Stepper("Stand duration: \(coordinator.settings.standBreakSeconds / 60) min",
-                            value: Binding(
-                                get: { max(1, coordinator.settings.standBreakSeconds / 60) },
-                                set: { coordinator.settings.standBreakSeconds = $0 * 60 }
-                            ), in: 1...15)
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Stand break frequency",
+                        value: $coordinator.settings.standBreakEveryNBreaks,
+                        range: 2...8,
+                        formatValue: { "Every \($0)" }
+                    )
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Stand duration",
+                        value: Binding(
+                            get: { max(1, coordinator.settings.standBreakSeconds / 60) },
+                            set: { coordinator.settings.standBreakSeconds = $0 * 60 }
+                        ),
+                        range: 1...15,
+                        formatValue: { "\($0) min" }
+                    )
                 }
-
-                Toggle("Enable Long Break", isOn: $coordinator.settings.longBreakEnabled)
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Long Recovery Break",
+                    subtitle: "Extended screen-free pause after multiple focus cycles.",
+                    icon: "leaf.fill",
+                    iconColor: DesignTokens.accentMint,
+                    isOn: $coordinator.settings.longBreakEnabled
+                )
                 if coordinator.settings.longBreakEnabled {
-                    Stepper("Every \(coordinator.settings.longBreakEveryNBreaks) breaks",
-                            value: $coordinator.settings.longBreakEveryNBreaks, in: 2...10)
-                    Stepper("Long duration: \(coordinator.settings.longBreakSeconds / 60) min",
-                            value: Binding(
-                                get: { max(1, coordinator.settings.longBreakSeconds / 60) },
-                                set: { coordinator.settings.longBreakSeconds = $0 * 60 }
-                            ), in: 1...30)
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Long break frequency",
+                        value: $coordinator.settings.longBreakEveryNBreaks,
+                        range: 2...10,
+                        formatValue: { "Every \($0)" }
+                    )
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Long duration",
+                        value: Binding(
+                            get: { max(1, coordinator.settings.longBreakSeconds / 60) },
+                            set: { coordinator.settings.longBreakSeconds = $0 * 60 }
+                        ),
+                        range: 1...30,
+                        formatValue: { "\($0) min" }
+                    )
                 }
             }
 
-            Section("Pre-Break & Nudges") {
-                Toggle("Show reminder before break appears", isOn: $coordinator.settings.showPreBreakWarning)
+            // Pre-Break & Nudges Card
+            SettingsSectionCard("Pre-Break & Nudges") {
+                SettingsToggleRow(
+                    title: "Show reminder before break appears",
+                    subtitle: "Floating glass heads-up pill so a break never surprises you.",
+                    icon: "bell.badge",
+                    iconColor: DesignTokens.accentIndigo,
+                    isOn: $coordinator.settings.showPreBreakWarning
+                )
                 if coordinator.settings.showPreBreakWarning {
-                    Stepper("Warn \(coordinator.settings.preBreakWarningSeconds)s in advance",
-                            value: $coordinator.settings.preBreakWarningSeconds, in: 15...180, step: 15)
-                    Stepper("Keep banner visible for \(coordinator.settings.preBreakVisibleSeconds)s",
-                            value: $coordinator.settings.preBreakVisibleSeconds, in: 5...30, step: 5)
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Advance warning lead time",
+                        value: $coordinator.settings.preBreakWarningSeconds,
+                        range: 15...180,
+                        step: 15,
+                        formatValue: { "\($0)s" }
+                    )
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Banner visible duration",
+                        value: $coordinator.settings.preBreakVisibleSeconds,
+                        range: 5...30,
+                        step: 5,
+                        formatValue: { "\($0)s" }
+                    )
                 }
-                Toggle("Floating countdown near cursor (last 15s)", isOn: $coordinator.settings.showCursorCountdown)
-                Toggle("Overtime nudge when stretching too long", isOn: $coordinator.settings.showOvertimeNudge)
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Floating countdown near cursor",
+                    subtitle: "Subtle luminous mini-ring during the final 15 seconds.",
+                    icon: "cursorarrow.rays",
+                    iconColor: DesignTokens.accentTeal,
+                    isOn: $coordinator.settings.showCursorCountdown
+                )
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Overtime nudge",
+                    subtitle: "Gentle check-in if you keep working far past a scheduled break.",
+                    icon: "hourglass",
+                    iconColor: DesignTokens.accentAmber,
+                    isOn: $coordinator.settings.showOvertimeNudge
+                )
                 if coordinator.settings.showOvertimeNudge {
-                    Stepper("Nudge after +\(coordinator.settings.overtimeNudgeMinutes) min overtime",
-                            value: $coordinator.settings.overtimeNudgeMinutes, in: 5...45, step: 5)
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Overtime threshold",
+                        value: $coordinator.settings.overtimeNudgeMinutes,
+                        range: 5...45,
+                        step: 5,
+                        formatValue: { "+\($0) min" }
+                    )
                 }
             }
 
-            Section("Skip Difficulty & Enforcement") {
-                Picker("Skip Difficulty", selection: $coordinator.settings.skipDifficulty) {
-                    ForEach(SkipDifficulty.allCases) { diff in
-                        Text(diff.displayName).tag(diff)
+            // Skip Difficulty & Enforcement
+            SettingsSectionCard("Skip Difficulty & Enforcement") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        ForEach(SkipDifficulty.allCases) { diff in
+                            let selected = coordinator.settings.skipDifficulty == diff
+                            Button {
+                                withAnimation(MotionTokens.settingsGridAndStep) {
+                                    coordinator.settings.skipDifficulty = diff
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(diff.displayName)
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        Spacer()
+                                        if selected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(skipColor(for: diff))
+                                        }
+                                    }
+                                    Text(diff.description)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .padding(11)
+                                .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(selected ? skipColor(for: diff).opacity(colorScheme == .dark ? 0.14 : 0.08) : DesignTokens.subtleSurface(for: colorScheme))
+                                )
+                                .selectableTile(isSelected: selected, cornerRadius: 12, accentColor: skipColor(for: diff))
+                            }
+                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                Text(coordinator.settings.skipDifficulty.description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
 
-                if coordinator.settings.skipDifficulty == .balanced {
-                    Stepper("Skip delay: \(coordinator.settings.skipDelaySeconds)s",
-                            value: $coordinator.settings.skipDelaySeconds, in: 2...30)
-                }
+                    if coordinator.settings.skipDifficulty == .balanced {
+                        SettingsRowDivider()
+                        SettingsStepperRow(
+                            title: "Mindful skip unlock delay",
+                            value: $coordinator.settings.skipDelaySeconds,
+                            range: 2...30,
+                            formatValue: { "\($0)s" }
+                        )
+                    }
 
-                Toggle("Allow \"End Break\" early when nearly done", isOn: $coordinator.settings.allowEndBreakEarly)
-                Toggle("Lock Mac automatically when a break starts", isOn: $coordinator.settings.lockMacOnBreakStart)
-                Stepper("Daily postpone limit: \(coordinator.settings.dailyPostponeLimit)",
-                        value: $coordinator.settings.dailyPostponeLimit, in: 0...20)
-                Toggle("Allow Advance Skips (-4 Screen Score each)", isOn: $coordinator.settings.allowAdvanceSkip)
-                if coordinator.settings.allowAdvanceSkip {
-                    Stepper("Advance skip daily limit: \(coordinator.settings.dailyAdvanceSkipLimit)",
-                            value: $coordinator.settings.dailyAdvanceSkipLimit, in: 1...10)
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title: "Allow \"End Break\" early when nearly done",
+                        isOn: $coordinator.settings.allowEndBreakEarly
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title: "Lock Mac automatically when a break starts",
+                        isOn: $coordinator.settings.lockMacOnBreakStart
+                    )
+                    SettingsRowDivider()
+                    SettingsStepperRow(
+                        title: "Daily postpone limit",
+                        value: $coordinator.settings.dailyPostponeLimit,
+                        range: 0...20,
+                        formatValue: { "\($0)" }
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title: "Allow Advance Skips",
+                        subtitle: "Skip an upcoming break ahead of time (-4 Screen Score each).",
+                        isOn: $coordinator.settings.allowAdvanceSkip
+                    )
+                    if coordinator.settings.allowAdvanceSkip {
+                        SettingsRowDivider()
+                        SettingsStepperRow(
+                            title: "Advance skip daily limit",
+                            value: $coordinator.settings.dailyAdvanceSkipLimit,
+                            range: 1...10,
+                            formatValue: { "\($0)" }
+                        )
+                    }
                 }
             }
         }
-        .formStyle(.grouped)
+    }
+
+    private func skipColor(for diff: SkipDifficulty) -> Color {
+        switch diff {
+        case .casual: return DesignTokens.accentMint
+        case .balanced: return DesignTokens.accentTeal
+        case .hardcore: return DesignTokens.accentCoral
+        }
     }
 }

@@ -10,33 +10,162 @@ struct BreakOverlayView: View {
     let wallpaperImage: NSImage?
     let isSplitOpen: Bool
     let canPostpone: Bool
+    var isRevealed: Bool = true
     let onSkip: () -> Void
     let onEndEarly: () -> Void
     let onPostponeFive: () -> Void
     let onLockScreen: () -> Void
 
-    @State private var breatheScale: CGFloat = 0.92
+    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+
+    @State private var breathePhase: Bool = false
+    @State private var controlsOpacity: Double = 1.0
+    @State private var controlsHideTask: Task<Void, Never>?
+    @State private var skipHoldProgress: CGFloat = 0.0
+    @State private var isHoldingSkip: Bool = false
+    @State private var skipHoldTask: Task<Void, Never>?
+    @State private var didTriggerSkipHold: Bool = false
+
+    private var accentColor: Color {
+        switch session.kind {
+        case .standUp: return DesignTokens.accentIndigo
+        case .long: return DesignTokens.accentTeal
+        case .planned: return DesignTokens.accentAmber
+        case .short, .custom: return DesignTokens.accentMint
+        }
+    }
+
+    private var secondaryAccentColor: Color {
+        switch session.kind {
+        case .standUp: return DesignTokens.accentOrchid
+        case .long: return DesignTokens.accentMint
+        case .planned: return DesignTokens.accentWarmAmber
+        case .short, .custom: return DesignTokens.accentTeal
+        }
+    }
+
+    private var guidedCueText: String {
+        switch session.kind {
+        case .short:
+            return "20-20-20 · Look 20 feet away · Soften your gaze & blink gently"
+        case .standUp:
+            return "Stand tall · Roll shoulders back · Open chest & hydrate"
+        case .long:
+            return "Step away from the screen · Deep slow breaths · Reset posture"
+        case .planned:
+            return "Intentional reset · Enjoy this planned step away"
+        case .custom:
+            return "Pause gently · Let your eyes and mind unwind"
+        }
+    }
+
+    private var shouldAnimateMotion: Bool {
+        !a11y.isReduceMotionEnabled
+    }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 switch settings.breakScreenStyle {
                 case .cover:
-                    coverBackdrop
-                    Color.black.opacity(0.28)
-                    overlayContent(isCompact: false)
+                    coverStage(size: geo.size)
                 case .splitScreen:
                     splitScreenLayout(size: geo.size)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active:
+                    revealControlsTemporarily()
+                case .ended:
+                    break
+                }
+            }
         }
         .ignoresSafeArea()
         .onAppear {
-            withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) {
-                breatheScale = 1.08
+            if shouldAnimateMotion {
+                withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
+                    breathePhase = true
+                }
             }
+            revealControlsTemporarily(initialDelay: 3.4)
+        }
+        .onDisappear {
+            controlsHideTask?.cancel()
+            skipHoldTask?.cancel()
+        }
+        .onChange(of: session.id) { _, _ in
+            skipHoldTask?.cancel()
+            isHoldingSkip = false
+            didTriggerSkipHold = false
+            skipHoldProgress = 0.0
+            revealControlsTemporarily(initialDelay: 3.4)
+        }
+    }
+
+    // MARK: - Cover Mode Stage
+
+    @ViewBuilder
+    private func coverStage(size: CGSize) -> some View {
+        ZStack {
+            coverBackdrop
+                .scaleEffect(shouldAnimateMotion ? (isRevealed ? 1.0 : 1.045) : 1.0)
+                .animation(MotionTokens.resolved(MotionTokens.curtainReveal, reduceMotion: a11y.isReduceMotionEnabled), value: isRevealed)
+
+            // Layered optical glass veil & calm radial vignette
+            RadialGradient(
+                colors: [
+                    Color.black.opacity(0.42),
+                    Color.black.opacity(0.26),
+                    Color.black.opacity(0.50)
+                ],
+                center: .center,
+                startRadius: min(size.width, size.height) * 0.08,
+                endRadius: max(size.width, size.height) * 0.72
+            )
+            .allowsHitTesting(false)
+
+            // Localized soft contrast scrim behind the center hero stack (keeps bright Aurora peaks calm)
+            Ellipse()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color.black.opacity(0.38),
+                            Color.black.opacity(0.18),
+                            .clear
+                        ],
+                        center: .center,
+                        startRadius: 24,
+                        endRadius: 340
+                    )
+                )
+                .frame(width: min(size.width * 0.78, 860), height: min(size.height * 0.68, 560))
+                .allowsHitTesting(false)
+
+            // Soft top & bottom atmospheric sheen for depth
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(0.04),
+                    Color.clear,
+                    Color.black.opacity(0.24)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+
+            overlayContent(isCompact: false)
+                .opacity(isRevealed ? 1.0 : 0.0)
+                .scaleEffect(shouldAnimateMotion ? (isRevealed ? 1.0 : 0.96) : 1.0)
+                .offset(y: shouldAnimateMotion ? (isRevealed ? 0 : 12) : 0)
+                .animation(
+                    MotionTokens.resolved(MotionTokens.curtainReveal.delay(0.06), reduceMotion: a11y.isReduceMotionEnabled),
+                    value: isRevealed
+                )
         }
     }
 
@@ -45,61 +174,129 @@ struct BreakOverlayView: View {
         switch settings.coverBackground {
         case .desktopBlur:
             ZStack {
-                VisualEffectBlur(material: .fullScreenUI, blendingMode: .behindWindow, state: .active)
-                Color(red: 0.05, green: 0.09, blue: 0.13)
-                    .opacity(max(0.2, min(0.85, 1.0 - settings.blurIntensity * 0.45)))
+                if a11y.isReduceTransparencyEnabled {
+                    Color(red: 0.06, green: 0.08, blue: 0.12)
+                } else {
+                    VisualEffectBlur(material: .fullScreenUI, blendingMode: .behindWindow, state: .active)
+                    Color(red: 0.04, green: 0.08, blue: 0.13)
+                        .opacity(max(0.26, min(0.84, 0.92 - settings.blurIntensity * 0.42)))
+                }
+                // Subtle breathing atmospheric tint
+                RadialGradient(
+                    colors: [accentColor.opacity(0.16), .clear],
+                    center: .center,
+                    startRadius: 20,
+                    endRadius: 560
+                )
+                .scaleEffect(shouldAnimateMotion ? (breathePhase ? 1.12 : 0.92) : 1.0)
             }
         case .wallpaper:
             if let wp = capturedDesktopImage ?? wallpaperImage {
                 Image(nsImage: wp)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .blur(radius: CGFloat(12 + settings.blurIntensity * 32))
-                    .overlay(Color.black.opacity(0.32))
+                    .blur(radius: CGFloat(14 + settings.blurIntensity * 34))
+                    .overlay(Color(red: 0.03, green: 0.05, blue: 0.09).opacity(0.42))
             } else {
-                AnimatedBackgroundView(preset: .aurora)
+                AnimatedBackgroundView(preset: .aurora, isAnimating: shouldAnimateMotion)
             }
         case .animated(let preset):
-            AnimatedBackgroundView(preset: preset)
+            AnimatedBackgroundView(preset: preset, isAnimating: shouldAnimateMotion)
         case .customImage(let path):
             if let img = NSImage(contentsOfFile: path) {
                 Image(nsImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .blur(radius: CGFloat(settings.blurIntensity * 18))
-                    .overlay(Color.black.opacity(0.32))
+                    .blur(radius: CGFloat(settings.blurIntensity * 22))
+                    .overlay(Color.black.opacity(0.38))
             } else {
-                AnimatedBackgroundView(preset: .oceanDrift)
+                AnimatedBackgroundView(preset: .oceanDrift, isAnimating: shouldAnimateMotion)
             }
         }
     }
 
+    // MARK: - Split the Screen Stage
+
     @ViewBuilder
     private func splitScreenLayout(size: CGSize) -> some View {
-        let bandHeight = min(max(size.height * 0.46, 320), 460)
+        let bandHeight = min(max(size.height * 0.48, 340), 490)
         let halfShift = isSplitOpen ? bandHeight * 0.5 : 0
+        let splitAnimation: Animation = a11y.isReduceMotionEnabled
+            ? MotionTokens.reduceMotionContainer
+            : .spring(response: 0.68, dampingFraction: 0.84, blendDuration: 0.0)
 
         ZStack {
-            // Middle textured band revealed when the desktop slides apart
+            // Tactile textured center band revealed as the desktop parts
             SplitTextureSurfaceView(texture: settings.splitTexture)
                 .frame(width: size.width, height: size.height)
+                .overlay(
+                    RadialGradient(
+                        colors: [accentColor.opacity(0.08), Color.black.opacity(0.28)],
+                        center: .center,
+                        startRadius: 40,
+                        endRadius: max(size.width, bandHeight) * 0.65
+                    )
+                    .allowsHitTesting(false)
+                )
 
             overlayContent(isCompact: true)
-                .frame(maxWidth: 760, maxHeight: bandHeight - 24)
+                .frame(maxWidth: 820, maxHeight: bandHeight - 20)
                 .opacity(isSplitOpen ? 1.0 : 0.0)
-                .animation(.easeOut(duration: 0.35).delay(isSplitOpen ? 0.18 : 0), value: isSplitOpen)
+                .scaleEffect(shouldAnimateMotion ? (isSplitOpen ? 1.0 : 0.96) : 1.0)
+                .animation(
+                    a11y.isReduceMotionEnabled
+                        ? .easeInOut(duration: 0.2)
+                        : .easeOut(duration: 0.36).delay(isSplitOpen ? 0.16 : 0.0),
+                    value: isSplitOpen
+                )
 
-            // Top curtain half
+            // Top curtain half with beveled light seam
             splitCurtainHalf(size: size, isTop: true)
+                .overlay(alignment: .center) {
+                    VStack(spacing: 0) {
+                        Spacer()
+                        splitSeamEdge(isTop: true)
+                        Spacer()
+                    }
+                    .opacity(isSplitOpen ? 1.0 : 0.0)
+                }
                 .offset(y: -halfShift)
-                .shadow(color: .black.opacity(isSplitOpen ? 0.45 : 0), radius: 22, y: 10)
+                .shadow(color: .black.opacity(isSplitOpen ? 0.52 : 0), radius: 26, x: 0, y: 12)
 
-            // Bottom curtain half
+            // Bottom curtain half with beveled light seam
             splitCurtainHalf(size: size, isTop: false)
+                .overlay(alignment: .center) {
+                    VStack(spacing: 0) {
+                        Spacer()
+                        splitSeamEdge(isTop: false)
+                        Spacer()
+                    }
+                    .opacity(isSplitOpen ? 1.0 : 0.0)
+                }
                 .offset(y: halfShift)
-                .shadow(color: .black.opacity(isSplitOpen ? 0.45 : 0), radius: 22, y: -10)
+                .shadow(color: .black.opacity(isSplitOpen ? 0.52 : 0), radius: 26, x: 0, y: -12)
         }
-        .animation(.spring(response: 0.65, dampingFraction: 0.86), value: isSplitOpen)
+        .animation(splitAnimation, value: isSplitOpen)
+    }
+
+    private func splitSeamEdge(isTop: Bool) -> some View {
+        Rectangle()
+            .fill(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.06),
+                        Color.white.opacity(0.32),
+                        accentColor.opacity(0.28),
+                        Color.white.opacity(0.32),
+                        Color.white.opacity(0.06)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+            .frame(height: 1.5)
+            .offset(y: isTop ? -0.75 : 0.75)
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -111,18 +308,41 @@ struct BreakOverlayView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size.width, height: size.height)
+                    .overlay(Color.black.opacity(isSplitOpen ? 0.14 : 0.0))
             } else if let wp = wallpaperImage {
-                Image(nsImage: wp)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: size.width, height: size.height)
-                    .blur(radius: 14)
+                // Seamless fallback when Screen Recording permission is not granted
+                ZStack {
+                    Image(nsImage: wp)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: size.width, height: size.height)
+                        .blur(radius: 18)
+                    Color(red: 0.05, green: 0.08, blue: 0.12).opacity(0.42)
+                    LinearGradient(
+                        colors: isTop
+                            ? [Color.white.opacity(0.04), Color.black.opacity(0.22)]
+                            : [Color.black.opacity(0.22), Color.white.opacity(0.04)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .frame(width: size.width, height: size.height)
             } else {
-                LinearGradient(
-                    colors: [Color(red: 0.08, green: 0.11, blue: 0.15), Color(red: 0.05, green: 0.07, blue: 0.10)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                ZStack {
+                    LinearGradient(
+                        colors: isTop
+                            ? [Color(red: 0.09, green: 0.12, blue: 0.17), Color(red: 0.05, green: 0.07, blue: 0.11)]
+                            : [Color(red: 0.05, green: 0.07, blue: 0.11), Color(red: 0.09, green: 0.12, blue: 0.17)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    RadialGradient(
+                        colors: [accentColor.opacity(0.10), .clear],
+                        center: isTop ? .bottom : .top,
+                        startRadius: 20,
+                        endRadius: size.width * 0.45
+                    )
+                }
                 .frame(width: size.width, height: size.height)
             }
         }
@@ -142,155 +362,493 @@ struct BreakOverlayView: View {
             )
     }
 
+    // MARK: - Break Overlay Content
+
     @ViewBuilder
     private func overlayContent(isCompact: Bool) -> some View {
         if !isPrimaryScreen {
             if settings.showSecondaryScreenTimer {
-                VStack(spacing: 14) {
-                    Image(systemName: session.kind.symbolName)
-                        .font(.system(size: isCompact ? 34 : 44, weight: .light))
-                        .foregroundStyle(.white.opacity(0.85))
-                    Text(TimeFormatting.formatCountdown(session.remainingSeconds))
-                        .font(.system(size: isCompact ? 52 : 68, weight: .light, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.92))
-                    Text(session.title)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
-                }
+                secondaryScreenContent(isCompact: isCompact)
             } else {
                 EmptyView()
             }
         } else {
-            VStack(spacing: isCompact ? 16 : 26) {
-                // Header clock pill
-                if settings.showClockDuringBreak {
-                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                        Text(ctx.date, style: .time)
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.70))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(.white.opacity(0.10)))
-                    }
-                }
+            VStack(spacing: isCompact ? 14 : 24) {
+                headerPillsRow(isCompact: isCompact)
 
-                // Icon + breathing ring + title
-                ZStack {
-                    if settings.showBreathingRing {
-                        Circle()
-                            .stroke(DesignTokens.accentMint.opacity(0.25), lineWidth: 2)
-                            .frame(width: isCompact ? 76 : 112, height: isCompact ? 76 : 112)
-                            .scaleEffect(breatheScale)
-                        Circle()
-                            .fill(DesignTokens.accentTeal.opacity(0.14))
-                            .frame(width: isCompact ? 62 : 90, height: isCompact ? 62 : 90)
-                            .scaleEffect(2.0 - breatheScale)
-                    }
-                    Image(systemName: session.kind.symbolName)
-                        .font(.system(size: isCompact ? 32 : 44, weight: .light))
-                        .foregroundStyle(DesignTokens.accentMint)
-                }
+                luminousFocalRing(isCompact: isCompact)
 
-                VStack(spacing: 8) {
-                    if session.isPreview {
-                        Text("PREVIEW MODE")
-                            .font(.system(size: 11, weight: .semibold))
-                            .tracking(1.6)
-                            .foregroundStyle(DesignTokens.accentAmber)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(DesignTokens.accentAmber.opacity(0.18)))
-                    }
-                    Text(session.title)
-                        .font(.system(size: isCompact ? 32 : 44, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                    if settings.showMotivationalMessage {
-                        Text(session.subtitle)
-                            .font(.system(size: isCompact ? 16 : 20, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.80))
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 600)
-                    }
-                }
+                titleAndCueBlock(isCompact: isCompact)
 
-                // Countdown & progress bar
-                VStack(spacing: 12) {
-                    Text(TimeFormatting.formatCountdown(session.remainingSeconds))
-                        .font(.system(size: isCompact ? 56 : 78, weight: .thin, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
+                countdownAndProgressBlock(isCompact: isCompact)
 
-                    ProgressView(value: session.progress)
-                        .progressViewStyle(.linear)
-                        .tint(DesignTokens.accentMint)
-                        .frame(width: isCompact ? 260 : 320)
-                }
-
-                // Action controls respecting SkipDifficulty
-                HStack(spacing: 12) {
-                    if session.isPreview || session.isCustom {
-                        actionButton(title: "End Break", icon: "checkmark.circle.fill", primary: true, action: onEndEarly)
-                    } else if session.canEndEarly {
-                        actionButton(title: "End Break", icon: "checkmark.circle", primary: true, action: onEndEarly)
-                    } else if settings.skipDifficulty == .hardcore {
-                        Label("Break Locked", systemImage: "lock.fill")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.70))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(Capsule().fill(.white.opacity(0.10)))
-                    } else if session.canSkip {
-                        actionButton(title: "Skip Break", icon: "forward.fill", primary: false, action: onSkip)
-                        if canPostpone {
-                            actionButton(title: "+5m", icon: "clock.arrow.circlepath", primary: false, action: onPostponeFive)
-                        }
-                    } else {
-                        Label("Skip in \(session.skipUnlockRemaining)s", systemImage: "hourglass")
-                            .font(.system(size: 13, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.75))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
-                            .background(Capsule().fill(.white.opacity(0.10)))
-                    }
-
-                    if !session.isPreview {
-                        Button(action: onLockScreen) {
-                            Image(systemName: "lock.display")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .padding(10)
-                                .background(Circle().fill(.white.opacity(0.14)))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Lock Mac Screen")
-                    }
-                }
-                .padding(.top, 4)
+                floatingControlPill(isCompact: isCompact)
             }
-            .padding(24)
+            .padding(.horizontal, isCompact ? 24 : 36)
+            .padding(.vertical, isCompact ? 16 : 28)
         }
     }
 
-    private func actionButton(title: String, icon: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func secondaryScreenContent(isCompact: Bool) -> some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 2.5)
+                    .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
+                Circle()
+                    .trim(from: 0, to: CGFloat(session.progress))
+                    .stroke(
+                        LinearGradient(colors: [accentColor, secondaryAccentColor], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: 3.0, lineCap: .round)
+                    )
+                    .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
+                    .rotationEffect(.degrees(-90))
+                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
+
+                Image(systemName: session.kind.symbolName)
+                    .font(.system(size: isCompact ? 34 : 44, weight: .light))
+                    .foregroundStyle(.white.opacity(0.86))
+            }
+
+            countdownText(size: isCompact ? 48 : 64, weight: .thin)
+
+            Text(session.title)
+                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.68))
+        }
+    }
+
+    @ViewBuilder
+    private func headerPillsRow(isCompact: Bool) -> some View {
+        HStack(spacing: 10) {
+            if settings.showClockDuringBreak {
+                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
+                        Text(ctx.date, style: .time)
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.78))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .opticalGlassCapsule(.clear, showsDropShadow: false, showsAmbientGlow: false)
+                }
+            }
+
+            if session.isPreview {
+                Text("PREVIEW MODE")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .tracking(1.4)
+                    .foregroundStyle(DesignTokens.accentAmber)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.accentAmber.opacity(0.40), lineWidth: 1))
+            }
+        }
+    }
+
+    private func luminousFocalRing(isCompact: Bool) -> some View {
+        let outerSize: CGFloat = isCompact ? 92 : 138
+        let coreSize: CGFloat = isCompact ? 68 : 98
+        let breatheScaleOuter: CGFloat = shouldAnimateMotion ? (breathePhase ? 1.12 : 0.92) : 1.0
+        let breatheScaleInner: CGFloat = shouldAnimateMotion ? (breathePhase ? 0.92 : 1.08) : 1.0
+
+        return ZStack {
+            if settings.showBreathingRing {
+                // Soft ambient radial halo behind ring
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [accentColor.opacity(0.28), secondaryAccentColor.opacity(0.10), .clear],
+                            center: .center,
+                            startRadius: 4,
+                            endRadius: outerSize * 0.85
+                        )
+                    )
+                    .frame(width: outerSize * 1.45, height: outerSize * 1.45)
+                    .scaleEffect(breatheScaleOuter)
+                    .allowsHitTesting(false)
+
+                // Outer breathing halo ring
+                Circle()
+                    .stroke(
+                        LinearGradient(
+                            colors: [accentColor.opacity(0.35), secondaryAccentColor.opacity(0.18)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.5
+                    )
+                    .frame(width: outerSize, height: outerSize)
+                    .scaleEffect(breatheScaleOuter)
+
+                // Progress arc hugging the focal ring
+                Circle()
+                    .stroke(Color.white.opacity(0.10), lineWidth: isCompact ? 2.5 : 3.0)
+                    .frame(width: coreSize + 18, height: coreSize + 18)
+
+                Circle()
+                    .trim(from: 0, to: CGFloat(session.progress))
+                    .stroke(
+                        LinearGradient(
+                            colors: [accentColor, secondaryAccentColor],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        style: StrokeStyle(lineWidth: isCompact ? 2.8 : 3.4, lineCap: .round)
+                    )
+                    .frame(width: coreSize + 18, height: coreSize + 18)
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: accentColor.opacity(0.45), radius: 8)
+                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
+
+                // Inner breathing translucent lens
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [accentColor.opacity(0.24), Color.white.opacity(0.05)],
+                            center: .topLeading,
+                            startRadius: 2,
+                            endRadius: coreSize * 0.7
+                        )
+                    )
+                    .frame(width: coreSize, height: coreSize)
+                    .scaleEffect(breatheScaleInner)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.35), Color.white.opacity(0.06)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1
+                            )
+                            .scaleEffect(breatheScaleInner)
+                    )
+            }
+
+            Image(systemName: session.kind.symbolName)
+                .font(.system(size: isCompact ? 28 : 40, weight: .light))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.white, accentColor],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .shadow(color: accentColor.opacity(0.35), radius: 10)
+        }
+        .frame(height: isCompact ? 106 : 152)
+    }
+
+    private func titleAndCueBlock(isCompact: Bool) -> some View {
+        VStack(spacing: isCompact ? 6 : 10) {
+            if shouldAnimateMotion && session.title.split(separator: " ").count <= 4 {
+                StaggerTextEffect(
+                    text: session.title,
+                    font: .system(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded),
+                    color: .white,
+                    isShown: settings.breakScreenStyle == .splitScreen ? isSplitOpen : isRevealed,
+                    staggerStep: 0.045
+                )
+            } else {
+                Text(session.title)
+                    .font(.system(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+            }
+
+            if settings.showMotivationalMessage {
+                Text(session.subtitle)
+                    .font(.system(size: isCompact ? 15 : 19, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .frame(maxWidth: 620)
+                    .shadow(color: .black.opacity(0.38), radius: 10, x: 0, y: 2)
+            }
+
+            // Guided ergonomic cue chip with dark frosted backing for guaranteed contrast
+            HStack(spacing: 6) {
+                Image(systemName: session.kind == .standUp ? "figure.stand" : "sparkles")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(accentColor)
+                Text(guidedCueText)
+                    .font(.system(size: isCompact ? 11.5 : 12.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Capsule(style: .continuous).fill(Color.black.opacity(0.34)))
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.20), lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 3)
+            .padding(.top, 2)
+        }
+    }
+
+    private func countdownAndProgressBlock(isCompact: Bool) -> some View {
+        VStack(spacing: isCompact ? 10 : 14) {
+            countdownText(size: isCompact ? 56 : 82, weight: .thin)
+
+            // Slender luminous capsule progress track
+            let trackWidth: CGFloat = isCompact ? 260 : 340
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: trackWidth, height: 5)
+                Capsule(style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [accentColor, secondaryAccentColor],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(5, trackWidth * CGFloat(session.progress)), height: 5)
+                    .shadow(color: accentColor.opacity(0.55), radius: 6)
+                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func countdownText(size: CGFloat, weight: Font.Weight) -> some View {
+        let label = TimeFormatting.formatCountdown(session.remainingSeconds)
+        if shouldAnimateMotion {
+            Text(label)
+                .font(.system(size: size, weight: weight, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 14, x: 0, y: 4)
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.easeInOut(duration: 0.22), value: session.remainingSeconds)
+        } else {
+            Text(label)
+                .font(.system(size: size, weight: weight, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 14, x: 0, y: 4)
+        }
+    }
+
+    // MARK: - Whisper-Quiet Floating Control Pill
+
+    private func floatingControlPill(isCompact: Bool) -> some View {
+        HStack(spacing: 8) {
+            if session.isPreview || session.isCustom {
+                pillActionButton(title: "End Break", icon: "checkmark.circle.fill", isPrimary: true, action: onEndEarly)
+            } else if session.canEndEarly {
+                pillActionButton(title: "End Break", icon: "checkmark.circle.fill", isPrimary: true, action: onEndEarly)
+            } else if settings.skipDifficulty == .hardcore {
+                HStack(spacing: 7) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(DesignTokens.accentAmber)
+                    Text("Break Locked")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.84))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            } else if session.canSkip {
+                if settings.skipDifficulty == .balanced {
+                    holdToSkipControl
+                } else {
+                    pillActionButton(title: "Skip Break", icon: "forward.fill", isPrimary: false, action: onSkip)
+                }
+                if canPostpone {
+                    pillActionButton(title: "+5m", icon: "clock.arrow.circlepath", isPrimary: false, action: onPostponeFive)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.18), lineWidth: 2)
+                            .frame(width: 18, height: 18)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(unlockProgress))
+                            .stroke(accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .frame(width: 18, height: 18)
+                            .rotationEffect(.degrees(-90))
+                            .animation(shouldAnimateMotion ? .linear(duration: 0.4) : nil, value: session.skipUnlockRemaining)
+                    }
+                    Text("Skip in \(session.skipUnlockRemaining)s")
+                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }
+
+            if !session.isPreview {
+                Rectangle()
+                    .fill(Color.white.opacity(0.16))
+                    .frame(width: 1, height: 20)
+                    .padding(.horizontal, 2)
+
+                Button(action: onLockScreen) {
+                    Image(systemName: "lock.display")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                }
+                .buttonStyle(.pressShrink)
+                .help("Lock Mac Screen")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Capsule(style: .continuous).fill(Color.black.opacity(0.32)))
+        .opticalGlassCapsule(.clear, interactive: true, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: false)
+        .opacity(isHoldingSkip || session.isPreview ? 1.0 : controlsOpacity)
+        .animation(.easeInOut(duration: 0.35), value: controlsOpacity)
+        .padding(.top, isCompact ? 2 : 6)
+    }
+
+    private var unlockProgress: Double {
+        let total = Double(max(1, settings.skipDelaySeconds))
+        let remaining = Double(session.skipUnlockRemaining)
+        return min(1.0, max(0.0, 1.0 - remaining / total))
+    }
+
+    private var holdToSkipControl: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.22), lineWidth: 2.2)
+                    .frame(width: 20, height: 20)
+                Circle()
+                    .trim(from: 0, to: skipHoldProgress)
+                    .stroke(
+                        LinearGradient(colors: [accentColor, .white], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                    )
+                    .frame(width: 20, height: 20)
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+            Text(isHoldingSkip ? "Keep holding…" : "Hold to Skip")
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.94))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(
+            Capsule(style: .continuous)
+                .fill(isHoldingSkip ? accentColor.opacity(0.24) : Color.white.opacity(0.14))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(isHoldingSkip ? accentColor.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
+        )
+        .scaleEffect(isHoldingSkip ? 0.96 : 1.0)
+        .animation(MotionTokens.pressShrink, value: isHoldingSkip)
+        .contentShape(Capsule(style: .continuous))
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    beginSkipHoldIfNeeded()
+                }
+                .onEnded { _ in
+                    cancelSkipHold()
+                }
+        )
+        .accessibilityLabel("Hold to skip break")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            onSkip()
+        }
+    }
+
+    private func pillActionButton(title: String, icon: String, isPrimary: Bool, action: @escaping () -> Void) -> some View {
+        let primaryInk = Color(red: 0.027, green: 0.102, blue: 0.098) // crisp #071A19 dark ink on luminous pill
+        return Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
             }
-            .foregroundStyle(primary ? Color.black.opacity(0.88) : .white.opacity(0.92))
-            .padding(.horizontal, 18)
-            .padding(.vertical, 9)
+            .foregroundStyle(isPrimary ? primaryInk : .white.opacity(0.95))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .background(
-                Capsule().fill(primary ? DesignTokens.accentMint : Color.white.opacity(0.16))
+                Capsule(style: .continuous)
+                    .fill(
+                        isPrimary
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [Color(red: 0.56, green: 0.94, blue: 0.85), accentColor],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            : AnyShapeStyle(Color.white.opacity(0.16))
+                    )
             )
             .overlay(
-                Capsule().strokeBorder(Color.white.opacity(primary ? 0.0 : 0.22), lineWidth: 1)
+                Capsule(style: .continuous)
+                    .strokeBorder(Color.white.opacity(isPrimary ? 0.35 : 0.24), lineWidth: 1)
             )
+            .shadow(color: isPrimary ? accentColor.opacity(0.35) : .clear, radius: 10, x: 0, y: 2)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressShrink)
+    }
+
+    // MARK: - Interaction Helpers
+
+    private func revealControlsTemporarily(initialDelay: Double = 3.0) {
+        controlsHideTask?.cancel()
+        controlsOpacity = 1.0
+        guard !session.isPreview, !isHoldingSkip else { return }
+        controlsHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(initialDelay * 1_000_000_000))
+            guard !Task.isCancelled, !isHoldingSkip else { return }
+            // Whisper-quiet rest opacity keeps controls calm yet effortlessly discoverable
+            controlsOpacity = 0.62
+        }
+    }
+
+    private func beginSkipHoldIfNeeded() {
+        guard !isHoldingSkip, !didTriggerSkipHold else { return }
+        isHoldingSkip = true
+        controlsOpacity = 1.0
+        controlsHideTask?.cancel()
+        skipHoldTask?.cancel()
+
+        let duration: Double = 0.90
+        let tickCount = 30
+        let stepInterval = duration / Double(tickCount)
+
+        skipHoldTask = Task { @MainActor in
+            for step in 1...tickCount {
+                try? await Task.sleep(nanoseconds: UInt64(stepInterval * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                skipHoldProgress = CGFloat(step) / CGFloat(tickCount)
+            }
+            didTriggerSkipHold = true
+            isHoldingSkip = false
+            onSkip()
+        }
+    }
+
+    private func cancelSkipHold() {
+        skipHoldTask?.cancel()
+        skipHoldTask = nil
+        isHoldingSkip = false
+        guard !didTriggerSkipHold else { return }
+        withAnimation(MotionTokens.customLightBounce) {
+            skipHoldProgress = 0.0
+        }
+        revealControlsTemporarily(initialDelay: 2.2)
     }
 }

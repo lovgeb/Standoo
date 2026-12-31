@@ -198,11 +198,179 @@ public struct PlannedBreak: Codable, Equatable, Identifiable {
     ]
 }
 
-public enum WellnessReminderKind: String, Codable, Equatable {
+public enum WellnessReminderKind: String, Codable, Equatable, Sendable {
     case blink
     case posture
     case standUp
     case custom
+
+    /// Audio-visual phase-lock delay aligned to the visual climax frame (LookAway v2.5.2 `0x10050cc10`).
+    public var syncDelaySeconds: Double {
+        switch self {
+        case .blink: return 0.65
+        case .posture: return 0.85
+        case .standUp: return 0.80
+        case .custom: return 0.545
+        }
+    }
+}
+
+public struct StandUpErgonomicPrompt: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var headline: String
+    public var instruction: String
+    public var symbolName: String
+    public var durationSeconds: Int
+
+    public init(
+        id: String,
+        headline: String,
+        instruction: String,
+        symbolName: String,
+        durationSeconds: Int = 30
+    ) {
+        self.id = id
+        self.headline = headline
+        self.instruction = instruction
+        self.symbolName = symbolName
+        self.durationSeconds = max(5, durationSeconds)
+    }
+}
+
+public struct ReminderCoPlacementSlot: Equatable, Sendable {
+    public let reminderID: UUID
+    public let sourceId: String
+    public let slotIndex: Int
+    /// Symmetric horizontal parking slot (`index - (count - 1) * 0.5`, e.g. `-0.5, +0.5` or `-1, 0, +1`).
+    public let parkedSlot: Double
+    /// Normalized offset multiplier derived from `parkedSlot`.
+    public let horizontalOffsetFactor: Double
+    /// True when another parked pill is currently active/expanded and this pill should step aside.
+    public let isSteppedAside: Bool
+
+    public init(
+        reminderID: UUID,
+        sourceId: String,
+        slotIndex: Int,
+        parkedSlot: Double,
+        horizontalOffsetFactor: Double,
+        isSteppedAside: Bool
+    ) {
+        self.reminderID = reminderID
+        self.sourceId = sourceId
+        self.slotIndex = slotIndex
+        self.parkedSlot = parkedSlot
+        self.horizontalOffsetFactor = horizontalOffsetFactor
+        self.isSteppedAside = isSteppedAside
+    }
+}
+
+/// Pure-Foundation gathering, timing, deduplication, and co-placement rules matching LookAway v2.5.2.
+public enum ReminderGathering {
+    public struct Upcoming: Equatable, Sendable {
+        public let sourceId: String
+        public let kind: WellnessReminderKind
+        public let dueInSeconds: Int
+        public let intervalSeconds: Int
+
+        public init(sourceId: String, kind: WellnessReminderKind, dueInSeconds: Int, intervalSeconds: Int) {
+            self.sourceId = sourceId
+            self.kind = kind
+            self.dueInSeconds = max(0, dueInSeconds)
+            self.intervalSeconds = max(60, intervalSeconds)
+        }
+    }
+
+    public static let shortLookaheadSeconds = 60
+    public static let longLookaheadSeconds = 600
+    public static let preBreakAvoidanceSeconds = 8
+    public static let recentLookbackSeconds: TimeInterval = 8.0
+    public static let mergeDelaySeconds: TimeInterval = 3.0
+    public static let microSpacingSeconds: TimeInterval = 0.1
+    public static let autoDismissSeconds: TimeInterval = 3.5
+    public static let holdReleaseGateSeconds: TimeInterval = 3.4
+    public static let sameHoldMinReplaceSeconds: TimeInterval = 6.5
+    public static let heldQueueDelaySeconds: TimeInterval = 5.0
+    public static let minimizedDrainIntervalSeconds: TimeInterval = 0.45
+    public static let sessionResetThresholdSeconds: TimeInterval = 3600.0
+    public static let pairMinimumSpacingPoints: Double = 24.0
+    public static let edgeGuardPoints: Double = 8.0
+
+    /// Idempotent merge keeping the latest entry per `sourceId` while preserving first-seen order.
+    public static func deduplicate(_ reminders: [DueWellnessReminder]) -> [DueWellnessReminder] {
+        var indexBySource: [String: Int] = [:]
+        var result: [DueWellnessReminder] = []
+        result.reserveCapacity(reminders.count)
+
+        for reminder in reminders {
+            if let existingIdx = indexBySource[reminder.sourceId] {
+                result[existingIdx] = reminder
+            } else {
+                indexBySource[reminder.sourceId] = result.count
+                result.append(reminder)
+            }
+        }
+        return result
+    }
+
+    /// Assigns symmetric horizontal parking slots matching LookAway `0x1005d9cfc` & `0x1005d9730`.
+    public static func computeParkedSlots(
+        for reminders: [DueWellnessReminder],
+        activeSourceID: String? = nil
+    ) -> [ReminderCoPlacementSlot] {
+        let count = reminders.count
+        guard count > 0 else { return [] }
+        let center = Double(count - 1) * 0.5
+        return reminders.enumerated().map { index, reminder in
+            let slot = Double(index) - center
+            let steppedAside = activeSourceID.map { $0 != reminder.sourceId } ?? false
+            return ReminderCoPlacementSlot(
+                reminderID: reminder.id,
+                sourceId: reminder.sourceId,
+                slotIndex: index,
+                parkedSlot: slot,
+                horizontalOffsetFactor: slot,
+                isSteppedAside: steppedAside
+            )
+        }
+    }
+}
+
+/// Plans overdue wellness reminders after returning from idle or system sleep (`0x1005cf164`).
+public struct ReminderReturnPlan: Equatable, Sendable {
+    public struct Overdue: Equatable, Sendable {
+        public let sourceId: String
+        public let kind: WellnessReminderKind
+        public let overdueSeconds: Int
+        public let intervalSeconds: Int
+
+        public init(sourceId: String, kind: WellnessReminderKind, overdueSeconds: Int, intervalSeconds: Int) {
+            self.sourceId = sourceId
+            self.kind = kind
+            self.overdueSeconds = max(0, overdueSeconds)
+            self.intervalSeconds = max(60, intervalSeconds)
+        }
+    }
+
+    public enum Outcome: Equatable, Sendable {
+        case resetSession
+        case showNow([Overdue])
+        case nextTurn([Overdue])
+    }
+
+    public static func plan(awayDurationSeconds: TimeInterval, overdue: [Overdue]) -> Outcome {
+        if awayDurationSeconds >= ReminderGathering.sessionResetThresholdSeconds {
+            return .resetSession
+        }
+        if overdue.isEmpty {
+            return .nextTurn([])
+        }
+        // Short away (< 10 min): show overdue reminders gracefully; longer away: defer to next turn.
+        if awayDurationSeconds < TimeInterval(ReminderGathering.longLookaheadSeconds) {
+            return .showNow(overdue)
+        }
+        return .nextTurn(overdue)
+    }
 }
 
 public struct CustomWellnessReminder: Codable, Equatable, Identifiable {
@@ -240,6 +408,24 @@ public struct CustomWellnessReminder: Codable, Equatable, Identifiable {
         self.staysUntilCheckedOff = staysUntilCheckedOff
         self.isEnabled = isEnabled
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, message, symbolName, intervalMinutes, size, position, sound, staysUntilCheckedOff, isEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? "Wellness Reminder"
+        self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+        self.symbolName = try container.decodeIfPresent(String.self, forKey: .symbolName) ?? "drop.fill"
+        self.intervalMinutes = max(1, try container.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 45)
+        self.size = try container.decodeIfPresent(ReminderSize.self, forKey: .size) ?? .medium
+        self.position = try container.decodeIfPresent(ReminderPosition.self, forKey: .position) ?? .topCenter
+        self.sound = try container.decodeIfPresent(SoundChoice.self, forKey: .sound) ?? .waterDrop
+        self.staysUntilCheckedOff = try container.decodeIfPresent(Bool.self, forKey: .staysUntilCheckedOff) ?? false
+        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+    }
 }
 
 public struct DueWellnessReminder: Equatable, Identifiable {
@@ -254,6 +440,10 @@ public struct DueWellnessReminder: Equatable, Identifiable {
     public var position: ReminderPosition
     public var staysUntilCheckedOff: Bool
     public var triggeredAt: Date
+    public var syncDelaySeconds: Double
+    public var parkedSlot: Double
+    public var isSteppedAside: Bool
+    public var ergonomicCue: String?
 
     public init(
         id: UUID = UUID(),
@@ -266,7 +456,11 @@ public struct DueWellnessReminder: Equatable, Identifiable {
         size: ReminderSize,
         position: ReminderPosition,
         staysUntilCheckedOff: Bool,
-        triggeredAt: Date
+        triggeredAt: Date,
+        syncDelaySeconds: Double? = nil,
+        parkedSlot: Double = 0.0,
+        isSteppedAside: Bool = false,
+        ergonomicCue: String? = nil
     ) {
         self.id = id
         self.sourceId = sourceId
@@ -279,6 +473,10 @@ public struct DueWellnessReminder: Equatable, Identifiable {
         self.position = position
         self.staysUntilCheckedOff = staysUntilCheckedOff
         self.triggeredAt = triggeredAt
+        self.syncDelaySeconds = syncDelaySeconds ?? kind.syncDelaySeconds
+        self.parkedSlot = parkedSlot
+        self.isSteppedAside = isSteppedAside
+        self.ergonomicCue = ergonomicCue
     }
 }
 

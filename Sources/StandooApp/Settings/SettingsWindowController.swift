@@ -31,6 +31,21 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
+    public var subtitle: String {
+        switch self {
+        case .stats: return "Your daily Screen Score, rhythm trends, and local app insights."
+        case .screenBreaks: return "Tune your 20-20-20 cadence, stand-up breaks, and skip discipline."
+        case .plannedBreaks: return "Protect fixed moments like lunch, afternoon walks, and end of day."
+        case .breakScreen: return "Choose atmospheric Cover shaders or tactile Split-the-Screen textures."
+        case .wellness: return "Gentle peripheral cues for blinking, posture, standing, and custom habits."
+        case .smartPause: return "Stay uninterrupted during meetings, video, recordings, and deep focus."
+        case .officeHours: return "Restrict reminders to your working hours, including overnight shifts."
+        case .soundsAndShortcuts: return "Phase-locked acoustic cues, volume calibration, and global keycaps."
+        case .automations: return "Connect Shortcuts, AppleScript, shell hooks, and URL commands."
+        case .general: return "Menu bar appearance, optional permissions, local storage, and walkthrough."
+        }
+    }
+
     public var symbolName: String {
         switch self {
         case .stats: return "chart.bar.xaxis"
@@ -43,6 +58,21 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .soundsAndShortcuts: return "speaker.wave.2"
         case .automations: return "bolt.horizontal"
         case .general: return "gearshape"
+        }
+    }
+
+    var accentColor: Color {
+        switch self {
+        case .stats: return DesignTokens.accentMint
+        case .screenBreaks: return DesignTokens.accentTeal
+        case .plannedBreaks: return DesignTokens.accentIndigo
+        case .breakScreen: return DesignTokens.accentOrchid
+        case .wellness: return DesignTokens.accentMagenta
+        case .smartPause: return DesignTokens.accentAmber
+        case .officeHours: return Color(red: 0.36, green: 0.62, blue: 0.96)
+        case .soundsAndShortcuts: return DesignTokens.accentWarmAmber
+        case .automations: return DesignTokens.accentCoral
+        case .general: return Color.secondary
         }
     }
 
@@ -83,15 +113,18 @@ public final class SettingsWindowController {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 880, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Standoo Settings"
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.minSize = NSSize(width: 780, height: 540)
+        window.toolbarStyle = .unified
+        window.minSize = NSSize(width: 820, height: 560)
         window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
         window.center()
         window.contentView = NSHostingView(rootView: SettingsRootView(coordinator: coordinator))
         settingsWindow = window
@@ -107,19 +140,24 @@ public final class SettingsWindowController {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 580),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Welcome to Standoo"
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1.0)
         window.center()
-        window.contentView = NSHostingView(rootView: OnboardingView(coordinator: coordinator) { [weak self] in
-            self?.onboardingWindow?.close()
-            self?.onboardingWindow = nil
-        })
+        window.contentView = NSHostingView(
+            rootView: OnboardingView(coordinator: coordinator) { [weak self] in
+                self?.onboardingWindow?.close()
+                self?.onboardingWindow = nil
+            }
+        )
         onboardingWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

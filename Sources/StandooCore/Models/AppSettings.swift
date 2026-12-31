@@ -233,7 +233,7 @@ public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-public enum ReminderSize: String, Codable, CaseIterable, Identifiable {
+public enum ReminderSize: String, Codable, CaseIterable, Identifiable, Sendable {
     case small
     case medium
     case large
@@ -414,6 +414,20 @@ public struct BuiltInWellnessConfig: Codable, Equatable {
         self.sound = sound
         self.message = message
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled, intervalMinutes, size, position, sound, message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        self.intervalMinutes = max(1, try container.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 15)
+        self.size = try container.decodeIfPresent(ReminderSize.self, forKey: .size) ?? .medium
+        self.position = try container.decodeIfPresent(ReminderPosition.self, forKey: .position) ?? .topCenter
+        self.sound = try container.decodeIfPresent(SoundChoice.self, forKey: .sound) ?? .gentlePulse
+        self.message = try container.decodeIfPresent(String.self, forKey: .message) ?? ""
+    }
 }
 
 public struct WellnessConfig: Codable, Equatable {
@@ -425,6 +439,60 @@ public struct WellnessConfig: Codable, Equatable {
     public var combineDueReminders: Bool
     public var rippleScreenOnReminder: Bool
     public var displayDurationSeconds: Int
+    public var muteDuringScreenRecording: Bool
+    public var preBreakAvoidanceSeconds: Int
+
+    public init(
+        blink: BuiltInWellnessConfig,
+        posture: BuiltInWellnessConfig,
+        standUp: BuiltInWellnessConfig,
+        customReminders: [CustomWellnessReminder] = [],
+        resetTimersAfterBreak: Bool = false,
+        combineDueReminders: Bool = true,
+        rippleScreenOnReminder: Bool = true,
+        displayDurationSeconds: Int = 6,
+        muteDuringScreenRecording: Bool = true,
+        preBreakAvoidanceSeconds: Int = 8
+    ) {
+        self.blink = blink
+        self.posture = posture
+        self.standUp = standUp
+        self.customReminders = customReminders
+        self.resetTimersAfterBreak = resetTimersAfterBreak
+        self.combineDueReminders = combineDueReminders
+        self.rippleScreenOnReminder = rippleScreenOnReminder
+        self.displayDurationSeconds = max(1, displayDurationSeconds)
+        self.muteDuringScreenRecording = muteDuringScreenRecording
+        self.preBreakAvoidanceSeconds = max(0, preBreakAvoidanceSeconds)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case blink
+        case posture
+        case standUp
+        case customReminders
+        case resetTimersAfterBreak
+        case combineDueReminders
+        case rippleScreenOnReminder
+        case displayDurationSeconds
+        case muteDuringScreenRecording
+        case preBreakAvoidanceSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let defaults = WellnessConfig.default
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.blink = try container.decodeIfPresent(BuiltInWellnessConfig.self, forKey: .blink) ?? defaults.blink
+        self.posture = try container.decodeIfPresent(BuiltInWellnessConfig.self, forKey: .posture) ?? defaults.posture
+        self.standUp = try container.decodeIfPresent(BuiltInWellnessConfig.self, forKey: .standUp) ?? defaults.standUp
+        self.customReminders = try container.decodeIfPresent([CustomWellnessReminder].self, forKey: .customReminders) ?? defaults.customReminders
+        self.resetTimersAfterBreak = try container.decodeIfPresent(Bool.self, forKey: .resetTimersAfterBreak) ?? defaults.resetTimersAfterBreak
+        self.combineDueReminders = try container.decodeIfPresent(Bool.self, forKey: .combineDueReminders) ?? defaults.combineDueReminders
+        self.rippleScreenOnReminder = try container.decodeIfPresent(Bool.self, forKey: .rippleScreenOnReminder) ?? defaults.rippleScreenOnReminder
+        self.displayDurationSeconds = max(1, try container.decodeIfPresent(Int.self, forKey: .displayDurationSeconds) ?? defaults.displayDurationSeconds)
+        self.muteDuringScreenRecording = try container.decodeIfPresent(Bool.self, forKey: .muteDuringScreenRecording) ?? defaults.muteDuringScreenRecording
+        self.preBreakAvoidanceSeconds = max(0, try container.decodeIfPresent(Int.self, forKey: .preBreakAvoidanceSeconds) ?? defaults.preBreakAvoidanceSeconds)
+    }
 
     public static let `default` = WellnessConfig(
         blink: BuiltInWellnessConfig(
@@ -455,7 +523,9 @@ public struct WellnessConfig: Codable, Equatable {
         resetTimersAfterBreak: false,
         combineDueReminders: true,
         rippleScreenOnReminder: true,
-        displayDurationSeconds: 6
+        displayDurationSeconds: 6,
+        muteDuringScreenRecording: true,
+        preBreakAvoidanceSeconds: 8
     )
 
     public static let maxCustomReminders = 5

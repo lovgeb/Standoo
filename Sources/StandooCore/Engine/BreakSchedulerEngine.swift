@@ -478,6 +478,13 @@ public final class BreakSchedulerEngine {
             wasLockedDuringIdle = false
 
             if totalIdle >= settings.naturalBreakIdleThresholdSeconds {
+                if TimeInterval(totalIdle) >= ReminderGathering.sessionResetThresholdSeconds {
+                    _ = wellnessEngine.handleReturnFromAway(
+                        awayDurationSeconds: TimeInterval(totalIdle),
+                        config: settings.wellness,
+                        now: now
+                    )
+                }
                 let decision = NaturalBreakClassifier.classify(
                     idleDurationSeconds: totalIdle,
                     wasScreenLocked: wasLocked,
@@ -561,21 +568,7 @@ public final class BreakSchedulerEngine {
             effects.append(.statsUpdated)
         }
 
-        // 9. Wellness Reminders (independent of interval break resets unless user opts in).
-        let dueReminders = wellnessEngine.tick(
-            now: now,
-            elapsedSeconds: delta,
-            config: settings.wellness,
-            isSuppressed: false
-        )
-        if !dueReminders.isEmpty {
-            effects.append(.showWellnessReminders(dueReminders))
-            if let firstSound = dueReminders.first(where: { $0.sound != .none })?.sound {
-                effects.append(.playSound(firstSound))
-            }
-        }
-
-        // 10. Check if interval break should be suppressed due to imminent Planned Break.
+        // 9. Check if interval break should be suppressed due to imminent Planned Break.
         let suppressForPlanned = plannedBreakScheduler.shouldSuppressIntervalBreak(
             now: now,
             plannedBreaks: settings.plannedBreaks,
@@ -584,6 +577,23 @@ public final class BreakSchedulerEngine {
 
         let remaining = currentIntervalTargetSeconds - elapsedWorkSeconds
         let upcomingKind = nextBreakKind
+
+        // 10. Wellness Reminders with -8s pre-break avoidance (independent of interval break resets unless user opts in).
+        let upcomingBreakSeconds: Int? = suppressForPlanned ? nil : max(0, remaining)
+        let dueReminders = wellnessEngine.tick(
+            now: now,
+            elapsedSeconds: delta,
+            config: settings.wellness,
+            isSuppressed: false,
+            secondsUntilNextBreak: upcomingBreakSeconds
+        )
+        if !dueReminders.isEmpty {
+            effects.append(.showWellnessReminders(dueReminders))
+            let muteWellnessSound = settings.wellness.muteDuringScreenRecording && snapshot.isScreenRecording
+            if !muteWellnessSound, let firstSound = dueReminders.first(where: { $0.sound != .none })?.sound {
+                effects.append(.playSound(firstSound))
+            }
+        }
 
         // 11. Overtime nudge.
         if settings.showOvertimeNudge && !overtimeNudgeShownForCycle {

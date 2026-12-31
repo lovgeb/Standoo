@@ -1,332 +1,468 @@
 import AppKit
+import Combine
 import StandooCore
 import SwiftUI
 
-/// LookAway 2.5-inspired glass orb & capsule wellness nudges with optional edge screen ripple,
-/// persistent tick-off orb folding, and combined reminder presentation.
+/// Orchestrates LookAway-grade full-screen passthrough wellness overlays across all displays:
+/// - `FullScreenPassthroughWindow` (level 999 / 998 darkening, Space-change re-pinning)
+/// - 60 Hz weak-lock `PointerHitTestCoordinator` toggling `ignoresMouseEvents` only over orbs/cards
+/// - `MomentPlacementEngine` dual-round autoscale & 24 pt horizontal collision avoidance
+/// - `MomentBackdropView` L6 smooth-max radial dimming cutout with multi-orb light morphing
+/// - Symmetric multi-Hold docking (`0.45 s` drain stagger) & `ScreenEdgeGlowController`
+/// - Exact choreographies: Blink, Posture, Stand-Up, Custom Fold/Hold.
 @MainActor
 public final class WellnessOverlayController {
-    private var panel: NSPanel?
-    private var ripplePanel: NSPanel?
-    private var orbPanel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
-    private var activeReminders: [DueWellnessReminder] = []
-    private var foldedCheckOffReminders: [DueWellnessReminder] = []
+    private struct ActiveEntry: Identifiable {
+        let id: String
+        let reminder: DueWellnessReminder
+        let hold: ReminderHold?
+        var isDocked: Bool
+        var isHovered: Bool
+    }
+
+    private final class OverlayState: ObservableObject {
+        @Published var entries: [ActiveEntry] = []
+        @Published var placements: [String: MomentPlacementEngine.PlacedItem] = [:]
+        @Published var rippleTrigger: Int = 0
+        @Published var showBackdrop: Bool = false
+        @Published var soundVolume: Double = 0.65
+        @Published var playsAudio: Bool = true
+        @Published var isDarkeningActive: Bool = false
+    }
+
+    private var overlayWindows: [CGDirectDisplayID: FullScreenPassthroughWindow] = [:]
+    private var hitTester = PointerHitTestCoordinator()
+    private let placementEngine = MomentPlacementEngine()
+    private let spaceObserver = SpaceChangeObserver()
+    private let edgeGlowController = ScreenEdgeGlowController()
+    private var cancellables: Set<AnyCancellable> = []
+
+    private let state = OverlayState()
     private var lastConfig: WellnessConfig = .default
+    private var darkeningRestoreWorkItem: DispatchWorkItem?
+    private var cleanupWorkItem: DispatchWorkItem?
 
     public var onCheckOff: ((String) -> Void)?
 
-    public init() {}
+    public init() {
+        spaceObserver.spaceDidChange
+            .sink { [weak self] in
+                self?.handleSpaceChange()
+            }
+            .store(in: &cancellables)
+    }
 
-    public func show(reminders: [DueWellnessReminder], config: WellnessConfig) {
-        guard !reminders.isEmpty else { return }
+    /// Presents one or more due wellness reminders using MomentPlacement + full-screen passthrough orchestration.
+    public func show(
+        reminders: [DueWellnessReminder],
+        config: WellnessConfig,
+        soundVolume: Double = 0.65,
+        playsAudio: Bool = true
+    ) {
+        let deduplicated = ReminderGathering.deduplicate(reminders)
+        guard !deduplicated.isEmpty else { return }
+
         lastConfig = config
+        state.soundVolume = soundVolume
+        state.playsAudio = playsAudio
+        cleanupWorkItem?.cancel()
 
-        // If an earlier persistent reminder was still waiting, fold it into the top orb.
-        let existingPersistent = activeReminders.filter { $0.staysUntilCheckedOff }
-        for item in existingPersistent where !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
-            foldedCheckOffReminders.append(item)
-        }
-        if !foldedCheckOffReminders.isEmpty {
-            showFoldedOrb()
+        // Dock any currently active persistent custom reminder before adding new ones.
+        for idx in state.entries.indices {
+            if state.entries[idx].reminder.staysUntilCheckedOff && !state.entries[idx].isDocked {
+                state.entries[idx].isDocked = true
+                state.entries[idx].hold?.isMinimized = true
+            }
         }
 
-        activeReminders = reminders
-        dismissWorkItem?.cancel()
+        // Merge incoming reminders idempotently by sourceId.
+        for reminder in deduplicated {
+            if let existingIdx = state.entries.firstIndex(where: { $0.id == reminder.sourceId }) {
+                let existing = state.entries[existingIdx]
+                state.entries[existingIdx] = ActiveEntry(
+                    id: reminder.sourceId,
+                    reminder: reminder,
+                    hold: existing.hold,
+                    isDocked: false,
+                    isHovered: existing.isHovered
+                )
+            } else {
+                let hold: ReminderHold? = reminder.staysUntilCheckedOff
+                    ? ReminderHold(
+                        id: reminder.sourceId,
+                        duration: MomentTimingConstants.customTotalHoldAnchor,
+                        onRelease: { [weak self] ticked in
+                            if ticked {
+                                self?.onCheckOff?(reminder.sourceId)
+                            }
+                        }
+                    )
+                    : nil
+                state.entries.append(
+                    ActiveEntry(
+                        id: reminder.sourceId,
+                        reminder: reminder,
+                        hold: hold,
+                        isDocked: false,
+                        isHovered: false
+                    )
+                )
+            }
+        }
+
+        recomputeSymmetricParkingSlots()
+        ensureWindowsAndPresent()
+        recomputePlacements()
 
         if config.rippleScreenOnReminder {
-            playScreenRipple()
+            state.rippleTrigger &+= 1
         }
+        state.showBackdrop = true
+    }
 
-        renderActivePanel()
+    /// Triggers a display edge glow highlight (e.g., when hovering a monitor tile in Settings).
+    public func highlightDisplay(_ screen: NSScreen) {
+        edgeGlowController.show(
+            on: screen,
+            content: ScreenEdgeGlowView(
+                cornerRadius: 12,
+                lineWidth: 20,
+                blurRadius: 22,
+                glowOpacity: 0.88,
+                isActive: true
+            )
+        )
+    }
 
-        let hasPersistent = reminders.contains { $0.staysUntilCheckedOff }
-        if !hasPersistent {
-            let work = DispatchWorkItem { [weak self] in
-                self?.dismissCurrent(foldPersistent: false)
-            }
-            dismissWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(max(3, config.displayDurationSeconds)), execute: work)
+    public func hideDisplayHighlight() {
+        edgeGlowController.hide()
+    }
+
+    /// Lowers overlay level briefly when MomentDarkening takes precedence (`level 998`, restores after `6.0 s`).
+    public func beginDarkeningDefer() {
+        state.isDarkeningActive = true
+        for window in overlayWindows.values {
+            window.level = FullScreenPassthroughWindow.darkeningLevel
+        }
+        darkeningRestoreWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.endDarkeningDefer()
+        }
+        darkeningRestoreWorkItem = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + MomentTimingConstants.darkeningRestoreSeconds,
+            execute: work
+        )
+    }
+
+    public func endDarkeningDefer() {
+        darkeningRestoreWorkItem?.cancel()
+        darkeningRestoreWorkItem = nil
+        state.isDarkeningActive = false
+        for window in overlayWindows.values {
+            window.level = FullScreenPassthroughWindow.overlayLevel
         }
     }
 
     public func hideAll() {
-        dismissWorkItem?.cancel()
-        panel?.orderOut(nil)
-        ripplePanel?.orderOut(nil)
-        activeReminders.removeAll()
+        cleanupWorkItem?.cancel()
+        darkeningRestoreWorkItem?.cancel()
+        hitTester.detach()
+        for entry in state.entries {
+            entry.hold?.cancelPending()
+        }
+        state.entries.removeAll()
+        state.placements.removeAll()
+        state.showBackdrop = false
+        for window in overlayWindows.values {
+            window.orderOut(nil)
+        }
     }
 
-    private func renderActivePanel() {
-        guard !activeReminders.isEmpty else {
-            panel?.orderOut(nil)
-            return
-        }
-        let primary = activeReminders[0]
-        let dims = panelSize(for: primary.size, count: activeReminders.count)
-        let targetPanel = ensurePanel(size: dims)
-        let view = WellnessBannerView(
-            reminders: activeReminders,
-            onCheckOff: { [weak self] sourceId in
-                self?.checkOff(sourceId: sourceId)
-            },
-            onDismiss: { [weak self] in
-                self?.dismissCurrent(foldPersistent: true)
+    private func handleSpaceChange() {
+        guard !state.entries.isEmpty else { return }
+        for screen in NSScreen.screens {
+            let id = screenID(for: screen)
+            if let window = overlayWindows[id] {
+                window.reposition(for: screen)
+                window.bringToFrontPreservingLevel()
             }
-        )
-        targetPanel.contentView = NSHostingView(rootView: view)
-        if let screen = NSScreen.main {
-            let frame = computeFrame(size: dims, position: primary.position, in: screen.visibleFrame)
-            targetPanel.setFrame(frame, display: true)
         }
-        targetPanel.alphaValue = 0
-        targetPanel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.28
-            targetPanel.animator().alphaValue = 1
-        }
+        recomputePlacements()
     }
 
-    private func checkOff(sourceId: String) {
-        onCheckOff?(sourceId)
-        activeReminders.removeAll { $0.sourceId == sourceId }
-        foldedCheckOffReminders.removeAll { $0.sourceId == sourceId }
-        if activeReminders.isEmpty {
-            dismissWorkItem?.cancel()
-            panel?.orderOut(nil)
-        } else {
-            renderActivePanel()
-        }
-        if foldedCheckOffReminders.isEmpty {
-            orbPanel?.orderOut(nil)
-        } else {
-            showFoldedOrb()
-        }
-    }
+    private func ensureWindowsAndPresent() {
+        let screens = NSScreen.screens
+        let primaryScreen = NSScreen.main ?? screens.first
+        let validIDs = Set(screens.map { screenID(for: $0) })
 
-    private func dismissCurrent(foldPersistent: Bool) {
-        if foldPersistent {
-            for item in activeReminders where item.staysUntilCheckedOff {
-                if !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
-                    foldedCheckOffReminders.append(item)
+        // Clean up disconnected display windows.
+        for (id, win) in overlayWindows where !validIDs.contains(id) {
+            win.orderOut(nil)
+            overlayWindows.removeValue(forKey: id)
+        }
+
+        // Present on active/primary display (matching LookAway wellness focus without visual duplication).
+        guard let targetScreen = primaryScreen else { return }
+        let targetID = screenID(for: targetScreen)
+        let window: FullScreenPassthroughWindow
+        if let existing = overlayWindows[targetID] {
+            window = existing
+            window.reposition(for: targetScreen)
+        } else {
+            let level = state.isDarkeningActive
+                ? FullScreenPassthroughWindow.darkeningLevel
+                : FullScreenPassthroughWindow.overlayLevel
+            window = FullScreenPassthroughWindow(screen: targetScreen, level: level)
+            let rootView = WellnessStageHostView(
+                state: state,
+                onCheckOff: { [weak self] sourceId in
+                    self?.completeEntry(sourceId: sourceId, checkOff: true)
+                },
+                onDismiss: { [weak self] sourceId in
+                    self?.completeEntry(sourceId: sourceId, checkOff: false)
+                },
+                onRegionUpdated: { [weak self] sourceId, frame in
+                    self?.hitTester.updateRegion(
+                        PointerHitTestCoordinator.InteractiveRegion(
+                            sourceId: sourceId,
+                            frameInView: frame,
+                            hitPadding: 10
+                        )
+                    )
                 }
-            }
-            if !foldedCheckOffReminders.isEmpty {
-                showFoldedOrb()
-            }
-        }
-        panel?.orderOut(nil)
-        activeReminders.removeAll()
-    }
-
-    private func showFoldedOrb() {
-        guard let first = foldedCheckOffReminders.first else {
-            orbPanel?.orderOut(nil)
-            return
-        }
-        let p = ensureOrbPanel()
-        let view = Button { [weak self] in
-            guard let self = self else { return }
-            let pending = self.foldedCheckOffReminders
-            self.foldedCheckOffReminders.removeAll()
-            self.orbPanel?.orderOut(nil)
-            self.show(reminders: pending, config: self.lastConfig)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: first.symbolName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DesignTokens.accentMint)
-                Text("\(foldedCheckOffReminders.count)")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(.ultraThickMaterial))
-            .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.55), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-
-        p.contentView = NSHostingView(rootView: view)
-        if let screen = NSScreen.main {
-            p.setFrame(NSRect(x: screen.visibleFrame.midX - 28, y: screen.visibleFrame.maxY - 38, width: 56, height: 28), display: true)
-        }
-        p.orderFrontRegardless()
-    }
-
-    private func playScreenRipple() {
-        guard let screen = NSScreen.main else { return }
-        if ripplePanel == nil {
-            let rp = NSPanel(
-                contentRect: screen.frame,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false,
-                screen: screen
             )
-            rp.level = .screenSaver
-            rp.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            rp.isOpaque = false
-            rp.backgroundColor = .clear
-            rp.ignoresMouseEvents = true
-            ripplePanel = rp
+            let host = NSHostingView(rootView: rootView)
+            host.frame = NSRect(origin: .zero, size: targetScreen.frame.size)
+            window.contentView = host
+            overlayWindows[targetID] = window
         }
-        guard let rp = ripplePanel else { return }
-        rp.setFrame(screen.frame, display: true)
-        rp.contentView = NSHostingView(rootView: ScreenRippleView())
-        rp.alphaValue = 1
-        rp.orderFrontRegardless()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) { [weak rp] in
-            rp?.orderOut(nil)
+
+        let isPreviewOnly = state.entries.allSatisfy { $0.id.hasPrefix("preview.") }
+        let shouldExcludeFromCapture = !isPreviewOnly
+            && lastConfig.muteDuringScreenRecording
+            && SoundEngine.shared.isScreenCaptureActive
+        window.setExcludedFromScreenCapture(shouldExcludeFromCapture)
+        window.bringToFrontPreservingLevel()
+
+        hitTester.attach(window: window) { [weak self] sourceId, isHovered in
+            self?.handleHoverChange(sourceId: sourceId, isHovered: isHovered)
         }
     }
 
-    private func panelSize(for size: ReminderSize, count: Int) -> CGSize {
-        let baseW: CGFloat
-        let rowH: CGFloat
-        switch size {
-        case .small:
-            baseW = 280
-            rowH = 58
-        case .medium:
-            baseW = 340
-            rowH = 68
-        case .large:
-            baseW = 410
-            rowH = 82
+    private func handleHoverChange(sourceId: String, isHovered: Bool) {
+        guard let idx = state.entries.firstIndex(where: { $0.id == sourceId }) else { return }
+        state.entries[idx].isHovered = isHovered
+        state.entries[idx].hold?.setPointerOver(isHovered)
+
+        // When one parked custom card is hovered/active, step sibling cards aside (`isSteppedAside`).
+        let hasActiveCustom = isHovered && state.entries[idx].reminder.kind == .custom
+        for i in state.entries.indices where state.entries[i].reminder.kind == .custom {
+            let stepped = hasActiveCustom && state.entries[i].id != sourceId
+            state.entries[i].hold?.isSteppedAside = stepped
         }
-        return CGSize(width: baseW, height: rowH + CGFloat(max(0, count - 1)) * 52)
     }
 
-    private func computeFrame(size: CGSize, position: ReminderPosition, in rect: NSRect) -> NSRect {
-        let margin: CGFloat = 26
-        let x: CGFloat
-        let y: CGFloat
-        switch position {
-        case .topCenter:
-            x = rect.midX - size.width * 0.5
-            y = rect.maxY - size.height - margin
-        case .center:
-            x = rect.midX - size.width * 0.5
-            y = rect.midY - size.height * 0.5
-        case .bottomCenter:
-            x = rect.midX - size.width * 0.5
-            y = rect.minY + margin
-        case .topRight:
-            x = rect.maxX - size.width - margin
-            y = rect.maxY - size.height - margin
-        case .bottomRight:
-            x = rect.maxX - size.width - margin
-            y = rect.minY + margin
+    private func completeEntry(sourceId: String, checkOff: Bool) {
+        if checkOff {
+            onCheckOff?(sourceId)
         }
-        return NSRect(x: x, y: y, width: size.width, height: size.height)
+        hitTester.removeRegion(sourceId: sourceId)
+        if let idx = state.entries.firstIndex(where: { $0.id == sourceId }) {
+            state.entries[idx].hold?.cancelPending()
+            state.entries.remove(at: idx)
+        }
+        recomputeSymmetricParkingSlots()
+        recomputePlacements()
+
+        if state.entries.isEmpty {
+            state.showBackdrop = false
+            cleanupWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.state.entries.isEmpty else { return }
+                self.hitTester.detach()
+                for window in self.overlayWindows.values {
+                    window.orderOut(nil)
+                }
+            }
+            cleanupWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
+        }
     }
 
-    private func ensurePanel(size: CGSize) -> NSPanel {
-        if let existing = panel { return existing }
-        let p = NSPanel(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
+    private func recomputeSymmetricParkingSlots() {
+        let dockedIndices = state.entries.indices.filter { state.entries[$0].reminder.kind == .custom }
+        let count = dockedIndices.count
+        for (order, entryIndex) in dockedIndices.enumerated() {
+            state.entries[entryIndex].hold?.parkedSlot = MomentOrchestratorHelpers.parkedSlot(
+                index: order,
+                count: count
+            )
+        }
+    }
+
+    private func recomputePlacements() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let insets = ScreenSafeInsets.detect(for: screen)
+        let safeRect = CGRect(
+            x: insets.leading,
+            y: insets.top,
+            width: max(320, screen.frame.width - insets.leading - insets.trailing),
+            height: max(240, screen.frame.height - insets.top - insets.bottom)
         )
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        panel = p
-        return p
+
+        let specs = state.entries.map { entry in
+            MomentPlacementEngine.ItemSpec(
+                sourceId: entry.id,
+                kind: entry.reminder.kind,
+                anchor: MomentAnchor(from: entry.reminder.position),
+                size: entry.reminder.size
+            )
+        }
+        let result = placementEngine.place(specs: specs, in: safeRect)
+        var map: [String: MomentPlacementEngine.PlacedItem] = [:]
+        for item in result.items {
+            map[item.sourceId] = item
+        }
+        state.placements = map
     }
 
-    private func ensureOrbPanel() -> NSPanel {
-        if let existing = orbPanel { return existing }
-        let p = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 56, height: 28),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        orbPanel = p
-        return p
+    private func screenID(for screen: NSScreen) -> CGDirectDisplayID {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        return (screen.deviceDescription[key] as? NSNumber)?.uint32Value ?? 0
     }
-}
 
-private struct WellnessBannerView: View {
-    let reminders: [DueWellnessReminder]
-    let onCheckOff: (String) -> Void
-    let onDismiss: () -> Void
+    // MARK: - SwiftUI Full-Screen Overlay Stage
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(reminders) { item in
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(DesignTokens.accentTeal.opacity(0.22))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: item.symbolName)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(DesignTokens.accentMint)
+    private struct WellnessStageHostView: View {
+        @ObservedObject var state: OverlayState
+        let onCheckOff: (String) -> Void
+        let onDismiss: (String) -> Void
+        let onRegionUpdated: (String, CGRect) -> Void
+
+        var body: some View {
+            GeometryReader { geo in
+                let lights = buildLights(in: geo.size)
+                ZStack {
+                    // L6 smooth-max radial dimming cutout backdrop (supports multi-orb morphing)
+                    MomentBackdropView(
+                        lights: lights,
+                        maxOpacity: 0.42,
+                        isVisible: state.showBackdrop && !state.entries.isEmpty,
+                        ambientDimOpacity: 0.14
+                    )
+
+                    // Optional subtle full-screen edge chromatic ripple
+                    if state.rippleTrigger > 0 {
+                        ScreenEdgeGlowView(
+                            cornerRadius: 18,
+                            lineWidth: 16,
+                            blurRadius: 20,
+                            glowOpacity: 0.45,
+                            isActive: state.showBackdrop
+                        )
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(item.message)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 4)
-                    if item.staysUntilCheckedOff {
-                        Button("Done") {
-                            onCheckOff(item.sourceId)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(DesignTokens.accentTeal)
-                        .controlSize(.small)
+
+                    // Active choreographed reminders positioned by MomentPlacementEngine
+                    ForEach(state.entries) { entry in
+                        let placed = state.placements[entry.id]
+                        let scaleFactor = placed?.scaleFactor ?? MomentScaleTable.builtInScale(for: entry.reminder.size)
+                        let center = placed.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+                            ?? CGPoint(x: geo.size.width * 0.5, y: 120)
+
+                        reminderView(for: entry, scale: scaleFactor)
+                            .background(
+                                GeometryReader { itemGeo in
+                                    Color.clear
+                                        .onAppear {
+                                            onRegionUpdated(entry.id, itemGeo.frame(in: .global))
+                                        }
+                                        .onChange(of: itemGeo.frame(in: .global)) { _, newFrame in
+                                            onRegionUpdated(entry.id, newFrame)
+                                        }
+                                }
+                            )
+                            .position(center)
                     }
                 }
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.regularMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(DesignTokens.accentMint.opacity(0.32), lineWidth: 1)
-        )
-        .overlay(alignment: .topTrailing) {
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .padding(8)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
-private struct ScreenRippleView: View {
-    @State private var expand = false
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: expand ? 10 : 28, style: .continuous)
-            .stroke(DesignTokens.accentMint.opacity(expand ? 0.0 : 0.45), lineWidth: expand ? 2 : 12)
-            .padding(expand ? 0 : 12)
             .ignoresSafeArea()
-            .onAppear {
-                withAnimation(.easeOut(duration: 0.95)) {
-                    expand = true
-                }
+        }
+
+        private func buildLights(in size: CGSize) -> [MomentLight] {
+            var lights: [MomentLight] = []
+            for entry in state.entries {
+                guard let placed = state.placements[entry.id] else { continue }
+                let capsuleLights = MomentBackdropView.lightsForCapsule(
+                    rect: placed.frame,
+                    in: size,
+                    idPrefix: entry.id,
+                    isHeld: entry.hold != nil && !entry.isDocked
+                )
+                lights.append(contentsOf: capsuleLights)
             }
+            return lights
+        }
+
+        @ViewBuilder
+        private func reminderView(for entry: ActiveEntry, scale: CGFloat) -> some View {
+            let visualScale = max(0.65, min(1.25, scale * 1.15))
+            switch entry.reminder.kind {
+            case .blink:
+                BlinkChoreographyView(
+                    forPreview: false,
+                    isPlaying: true,
+                    scale: visualScale,
+                    message: entry.reminder.message,
+                    isHoveringExternal: entry.isHovered,
+                    playsAudio: state.playsAudio,
+                    soundVolume: state.soundVolume,
+                    onFinished: { onDismiss(entry.id) }
+                )
+            case .posture:
+                PostureChoreographyView(
+                    forPreview: false,
+                    isPlaying: true,
+                    scale: visualScale,
+                    message: entry.reminder.message,
+                    isHoveringExternal: entry.isHovered,
+                    playsAudio: state.playsAudio,
+                    soundVolume: state.soundVolume,
+                    onFinished: { onDismiss(entry.id) }
+                )
+            case .standUp:
+                StandUpChoreographyView(
+                    forPreview: false,
+                    isPlaying: true,
+                    scale: visualScale,
+                    message: entry.reminder.message,
+                    ergonomicCue: entry.reminder.ergonomicCue,
+                    showsCheckOff: entry.reminder.staysUntilCheckedOff,
+                    isHoveringExternal: entry.isHovered,
+                    playsAudio: state.playsAudio,
+                    soundVolume: state.soundVolume,
+                    onCheckOff: { onCheckOff(entry.id) },
+                    onFinished: { onDismiss(entry.id) }
+                )
+            case .custom:
+                CustomReminderFoldView(
+                    title: entry.reminder.title,
+                    message: entry.reminder.message,
+                    symbolName: entry.reminder.symbolName,
+                    staysUntilCheckedOff: entry.reminder.staysUntilCheckedOff,
+                    forPreview: false,
+                    isPlaying: true,
+                    scale: max(0.7, min(1.1, scale)),
+                    parkedSlot: entry.hold?.parkedSlot ?? entry.reminder.parkedSlot,
+                    isSteppedAside: entry.hold?.isSteppedAside ?? entry.reminder.isSteppedAside,
+                    isHoveringExternal: entry.isHovered,
+                    playsAudio: state.playsAudio,
+                    soundVolume: state.soundVolume,
+                    hold: entry.hold,
+                    onCheckOff: { onCheckOff(entry.id) },
+                    onDismiss: { onDismiss(entry.id) }
+                )
+            }
+        }
     }
 }

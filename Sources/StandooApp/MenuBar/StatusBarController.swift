@@ -8,6 +8,9 @@ public final class StatusBarController: NSObject {
     private let popover = NSPopover()
     private unowned let coordinator: AppCoordinator
     private var lastSymbolName: String?
+    private var lastSymbolTint: NSColor?
+    private var warningBlinkPhase: Bool = false
+    private let monoTitleFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .medium)
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -29,7 +32,7 @@ public final class StatusBarController: NSObject {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 332, height: 420)
+        popover.contentSize = NSSize(width: 348, height: 500)
         popover.contentViewController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
     }
 
@@ -54,8 +57,10 @@ public final class StatusBarController: NSObject {
         let mode = coordinator.settings.menuBarDisplayMode
         let state = coordinator.engineState
         let seconds = coordinator.secondsUntilNextBreak
+        let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
 
         let symbolName: String
+        var symbolTint: NSColor? = nil
         switch state {
         case .stopped:
             symbolName = "eye.slash"
@@ -65,10 +70,17 @@ public final class StatusBarController: NSObject {
             symbolName = "moon.zzz"
         case .onBreak(let session):
             symbolName = session.kind.symbolName
+            symbolTint = NSColor(red: 0.44, green: 0.89, blue: 0.78, alpha: 1.0)
         case .idleAway, .outsideOfficeHours:
             symbolName = "eye.circle"
         case .preBreakWarning:
-            symbolName = "eye.trianglebadge.exclamationmark"
+            if !reduceMotion {
+                warningBlinkPhase.toggle()
+            } else {
+                warningBlinkPhase = false
+            }
+            symbolName = warningBlinkPhase ? "eye.fill" : "eye.trianglebadge.exclamationmark"
+            symbolTint = NSColor(red: 0.94, green: 0.68, blue: 0.30, alpha: 1.0)
         case .running, .holdingForInput:
             symbolName = "eye"
         }
@@ -76,26 +88,37 @@ public final class StatusBarController: NSObject {
         if mode == .timeOnly {
             button.image = nil
             lastSymbolName = nil
-            button.title = TimeFormatting.formatCompactMenuBar(seconds)
+            lastSymbolTint = nil
+            setAttributedTitle(TimeFormatting.formatCompactMenuBar(seconds), on: button)
         } else {
-            if lastSymbolName != symbolName {
-                let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
-                img?.isTemplate = true
-                button.image = img
+            if lastSymbolName != symbolName || lastSymbolTint != symbolTint {
+                let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+                let baseImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")?
+                    .withSymbolConfiguration(config)
+                if let tint = symbolTint, !AccessibilityMotionMonitor.shared.isDifferentiateWithoutColorEnabled {
+                    let colored = baseImage?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [tint]))
+                    colored?.isTemplate = false
+                    button.image = colored
+                } else {
+                    baseImage?.isTemplate = true
+                    button.image = baseImage
+                }
                 lastSymbolName = symbolName
+                lastSymbolTint = symbolTint
             }
+
             if mode == .iconAndTime {
                 switch state {
                 case .running, .preBreakWarning, .holdingForInput, .onBreak:
-                    button.title = " " + TimeFormatting.formatCompactMenuBar(seconds)
+                    setAttributedTitle(" " + TimeFormatting.formatCompactMenuBar(seconds), on: button)
                 case .manualPaused:
-                    button.title = " Paused"
+                    setAttributedTitle(" Paused", on: button)
                 case .stopped:
                     button.title = ""
                 case .smartPaused:
-                    button.title = " Smart"
+                    setAttributedTitle(" Smart", on: button)
                 case .idleAway:
-                    button.title = " Away"
+                    setAttributedTitle(" Away", on: button)
                 case .outsideOfficeHours:
                     button.title = ""
                 }
@@ -104,6 +127,13 @@ public final class StatusBarController: NSObject {
             }
         }
         button.appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
+    }
+
+    private func setAttributedTitle(_ string: String, on button: NSStatusBarButton) {
+        button.attributedTitle = NSAttributedString(
+            string: string,
+            attributes: [.font: monoTitleFont]
+        )
     }
 
     @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
@@ -124,6 +154,14 @@ public final class StatusBarController: NSObject {
         menu.addItem(makeItem("Take Next Break Now", action: #selector(menuStartNext)))
         menu.addItem(makeItem("Start Stand-Up Break", action: #selector(menuStartStand)))
         menu.addItem(makeItem("Start Long Break", action: #selector(menuStartLong)))
+
+        let wellnessMenu = NSMenu()
+        wellnessMenu.addItem(makeItem("Blink Cue", action: #selector(menuTriggerBlink)))
+        wellnessMenu.addItem(makeItem("Posture Cue", action: #selector(menuTriggerPosture)))
+        wellnessMenu.addItem(makeItem("Stand-Up Cue", action: #selector(menuTriggerStandUp)))
+        let wellnessParent = NSMenuItem(title: "Wellness Nudges", action: nil, keyEquivalent: "")
+        wellnessParent.submenu = wellnessMenu
+        menu.addItem(wellnessParent)
 
         let customMenu = NSMenu()
         for mins in [2, 5, 10, 15, 20] {
@@ -181,6 +219,9 @@ public final class StatusBarController: NSObject {
     @objc private func menuStartNext() { coordinator.startNextBreakNow() }
     @objc private func menuStartStand() { coordinator.startStandBreakNow() }
     @objc private func menuStartLong() { coordinator.startLongBreakNow() }
+    @objc private func menuTriggerBlink() { coordinator.previewBuiltInWellness(.blink) }
+    @objc private func menuTriggerPosture() { coordinator.previewBuiltInWellness(.posture) }
+    @objc private func menuTriggerStandUp() { coordinator.previewBuiltInWellness(.standUp) }
     @objc private func menuCustomBreak(_ sender: NSMenuItem) { coordinator.startCustomBreak(seconds: sender.tag, message: nil) }
     @objc private func menuPostpone5() { coordinator.postponeBreak(by: 300) }
     @objc private func menuAdvanceSkip() { coordinator.skipOrAdvanceSkip() }

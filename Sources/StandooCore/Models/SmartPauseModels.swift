@@ -93,6 +93,10 @@ public struct ActivitySnapshot: Equatable {
     public var isFocusFilterPaused: Bool
     public var activeBrowserDomain: String?
 
+    public var isScreenRecording: Bool {
+        screenRecordingAppName != nil || screenRecordingBundleID != nil
+    }
+
     public init(
         idleSeconds: Double = 0,
         isTyping: Bool = false,

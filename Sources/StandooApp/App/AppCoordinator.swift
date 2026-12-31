@@ -12,6 +12,7 @@ public final class AppCoordinator: ObservableObject {
         didSet {
             scheduleSettingsSave()
             engine.settings = settings
+            SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
             }
@@ -26,6 +27,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public private(set) var engineState: EngineState = .running
     @Published public private(set) var secondsUntilNextBreak: Int = 1200
     @Published public private(set) var nextBreakKind: BreakKind = .short
+    @Published public private(set) var completedBreaksInCycle: Int = 0
     @Published public private(set) var todayStats: DailyStats
     @Published public private(set) var currentScore: ScreenScoreBreakdown
     @Published public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
@@ -48,6 +50,7 @@ public final class AppCoordinator: ObservableObject {
     private var statsDirtyTicks: Int = 0
     private var cachedRecentStats: [DailyStats] = []
     private var hasStarted = false
+    private var previewStyleRestore: BreakScreenStyle?
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
@@ -67,12 +70,18 @@ public final class AppCoordinator: ObservableObject {
         self.currentScore = engine.screenScore
         self.secondsUntilNextBreak = engine.secondsUntilNextBreak
         self.nextBreakKind = engine.nextBreakKind
+        self.completedBreaksInCycle = engine.completedBreaksInCycle
         self.cachedRecentStats = statsStore.loadRecentDays(count: 7)
     }
 
     public func bootstrap() {
         guard !hasStarted else { return }
         hasStarted = true
+
+        SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
+        SoundEngine.shared.isScreenCaptureActiveProvider = {
+            WindowAndMediaMonitor.shared.detectStatus().screenRecordingBundleID != nil
+        }
 
         wireCallbacks()
         statusBarController = StatusBarController(coordinator: self)
@@ -115,9 +124,84 @@ public final class AppCoordinator: ObservableObject {
         syncPublishedState()
     }
 
-    public func previewBreakScreen() {
-        applyEffects(engine.startCustomBreak(seconds: 8, message: "Previewing your calm Standoo break screen.", isPreview: true))
+    public func previewBreakScreen(mode: BreakScreenStyle? = nil) {
+        if let mode {
+            previewStyleRestore = settings.breakScreenStyle
+            settings.breakScreenStyle = mode
+        }
+        let message = mode == .splitScreen
+            ? "Split the Screen — gently step back and soften your gaze."
+            : "Previewing your calm Standoo break screen."
+        applyEffects(engine.startCustomBreak(seconds: 8, message: message, isPreview: true))
         syncPublishedState()
+    }
+
+    /// Triggers any built-in wellness choreography (`blink`, `posture`, `standUp`) or sample custom banner immediately.
+    public func previewBuiltInWellness(_ kind: WellnessReminderKind, messageOverride: String? = nil, titleOverride: String? = nil, staysUntilCheckedOff: Bool? = nil) {
+        let now = Date()
+        let due: DueWellnessReminder
+        switch kind {
+        case .blink:
+            due = DueWellnessReminder(
+                sourceId: "preview.blink",
+                kind: .blink,
+                title: titleOverride ?? "Blink Reminder",
+                message: messageOverride ?? settings.wellness.blink.message,
+                symbolName: "eye",
+                sound: settings.wellness.blink.sound,
+                size: settings.wellness.blink.size,
+                position: settings.wellness.blink.position,
+                staysUntilCheckedOff: false,
+                triggeredAt: now
+            )
+        case .posture:
+            due = DueWellnessReminder(
+                sourceId: "preview.posture",
+                kind: .posture,
+                title: titleOverride ?? "Posture Check",
+                message: messageOverride ?? settings.wellness.posture.message,
+                symbolName: "figure.seated.side",
+                sound: settings.wellness.posture.sound,
+                size: settings.wellness.posture.size,
+                position: settings.wellness.posture.position,
+                staysUntilCheckedOff: false,
+                triggeredAt: now
+            )
+        case .standUp:
+            let prompt = engine.wellnessEngine.nextStandUpPrompt()
+            due = DueWellnessReminder(
+                sourceId: "preview.standup",
+                kind: .standUp,
+                title: titleOverride ?? prompt.headline,
+                message: messageOverride ?? prompt.instruction,
+                symbolName: prompt.symbolName,
+                sound: settings.wellness.standUp.sound,
+                size: settings.wellness.standUp.size,
+                position: settings.wellness.standUp.position,
+                staysUntilCheckedOff: staysUntilCheckedOff ?? false,
+                triggeredAt: now,
+                ergonomicCue: prompt.headline
+            )
+        case .custom:
+            due = DueWellnessReminder(
+                sourceId: "preview.custom",
+                kind: .custom,
+                title: titleOverride ?? "Hydrate & Breathe",
+                message: messageOverride ?? "Take a sip of water and drop your shoulders.",
+                symbolName: "drop.fill",
+                sound: .softChime,
+                size: .medium,
+                position: .topCenter,
+                staysUntilCheckedOff: staysUntilCheckedOff ?? true,
+                triggeredAt: now
+            )
+        }
+        wellnessOverlayController.show(
+            reminders: [due],
+            config: settings.wellness,
+            soundVolume: settings.soundVolume,
+            playsAudio: true
+        )
     }
 
     public func previewWellnessReminder(_ custom: CustomWellnessReminder) {
@@ -133,9 +217,19 @@ public final class AppCoordinator: ObservableObject {
             staysUntilCheckedOff: custom.staysUntilCheckedOff,
             triggeredAt: Date()
         )
-        wellnessOverlayController.show(reminders: [due], config: settings.wellness)
-        if custom.sound != .none {
-            SoundEngine.shared.play(custom.sound, volume: settings.soundVolume)
+        wellnessOverlayController.show(
+            reminders: [due],
+            config: settings.wellness,
+            soundVolume: settings.soundVolume,
+            playsAudio: custom.sound != .none
+        )
+    }
+
+    public func highlightDisplayForSettings(_ screen: NSScreen?) {
+        if let screen {
+            wellnessOverlayController.highlightDisplay(screen)
+        } else {
+            wellnessOverlayController.hideDisplayHighlight()
         }
     }
 
@@ -228,6 +322,10 @@ public final class AppCoordinator: ObservableObject {
     public func flushStatsBeforeTerminate() {
         settingsSaveWorkItem?.cancel()
         settingsSaveWorkItem = nil
+        if let restore = previewStyleRestore {
+            settings.breakScreenStyle = restore
+            previewStyleRestore = nil
+        }
         settingsStore.save(settings)
         statsStore.save(engine.dailyStats)
     }
@@ -242,7 +340,16 @@ public final class AppCoordinator: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
+    /// Handles both core `URLCommandParser` commands and deterministic preview routes for QA verification:
+    /// - `standoo://preview-wellness?kind=blink|posture|standup|custom`
+    /// - `standoo://onboarding`
+    /// - `standoo://preview-break?mode=cover|split`
+    /// - `standoo://settings?tab=wellness|breakScreen|stats|...`
+    /// - `standoo://quicklook`
     public func handleURL(_ url: URL) {
+        if handlePreviewURL(url) {
+            return
+        }
         guard let cmd = URLCommandParser.parse(url) else { return }
         switch cmd {
         case .startNextBreak: startNextBreakNow()
@@ -259,11 +366,70 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    private func handlePreviewURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "standoo" else { return false }
+        let host = (url.host ?? "").lowercased()
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let verb = host.isEmpty ? path : host
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+
+        func query(_ name: String) -> String? {
+            items.first(where: { $0.name.lowercased() == name.lowercased() })?.value
+        }
+
+        switch verb {
+        case "preview-wellness", "wellness-preview":
+            let kindRaw = (query("kind") ?? "blink").lowercased()
+            let title = query("title")
+            let msg = query("message")
+            let hold = query("hold").map { $0.lowercased() == "true" || $0 == "1" }
+            let kind: WellnessReminderKind
+            switch kindRaw {
+            case "posture": kind = .posture
+            case "standup", "stand-up", "stand": kind = .standUp
+            case "custom": kind = .custom
+            default: kind = .blink
+            }
+            previewBuiltInWellness(kind, messageOverride: msg, titleOverride: title, staysUntilCheckedOff: hold)
+            return true
+
+        case "hide-wellness":
+            wellnessOverlayController.hideAll()
+            return true
+
+        case "onboarding":
+            showOnboarding()
+            return true
+
+        case "preview-break", "break-preview":
+            let modeRaw = (query("mode") ?? "").lowercased()
+            let mode: BreakScreenStyle?
+            switch modeRaw {
+            case "split", "splitscreen": mode = .splitScreen
+            case "cover": mode = .cover
+            default: mode = nil
+            }
+            previewBreakScreen(mode: mode)
+            return true
+
+        case "end-break", "hide-break":
+            if engine.isOnBreak {
+                applyEffects(engine.skipCurrentBreak())
+                syncPublishedState()
+            }
+            return true
+
+        default:
+            return false
+        }
+    }
+
     public func statusJSONString() -> String {
         let payload: [String: Any] = [
             "state": engine.state.statusLabel,
             "secondsUntilNextBreak": engine.secondsUntilNextBreak,
             "nextBreakKind": engine.nextBreakKind.kindKey,
+            "completedBreaksInCycle": engine.completedBreaksInCycle,
             "screenScore": engine.screenScore.totalScore,
             "completedBreaksToday": engine.dailyStats.completedBreaks,
             "standBreaksToday": engine.dailyStats.standBreaksCompleted,
@@ -384,6 +550,16 @@ public final class AppCoordinator: ObservableObject {
     }
 
     private func applyEffects(_ effects: [EngineEffect]) {
+        // When wellness reminders fire in this batch, their choreography views emit phase-locked
+        // `SoundEngine.shared.playCue(...)` audio at the exact visual peak — skip the duplicate immediate chime.
+        let wellnessSoundsInBatch: Set<SoundChoice> = effects.reduce(into: []) { set, effect in
+            if case .showWellnessReminders(let reminders) = effect {
+                for r in reminders where r.sound != .none {
+                    set.insert(r.sound)
+                }
+            }
+        }
+
         for effect in effects {
             switch effect {
             case .showPreBreakHUD(let nextKind, let secondsRemaining, let visibleSeconds):
@@ -403,8 +579,14 @@ public final class AppCoordinator: ObservableObject {
                 overlayController.update(session: session, settings: settings, canPostpone: engine.canPostponeToday)
             case .endBreakOverlay:
                 overlayController.hide(settings: settings)
+                if let restore = previewStyleRestore {
+                    settings.breakScreenStyle = restore
+                    previewStyleRestore = nil
+                }
             case .playSound(let sound):
-                SoundEngine.shared.play(sound, volume: settings.soundVolume)
+                if !wellnessSoundsInBatch.contains(sound) {
+                    SoundEngine.shared.play(sound, volume: settings.soundVolume)
+                }
             case .triggerAutomation(let trigger, let kind, let durationSeconds):
                 AutomationExecutor.shared.execute(
                     rules: settings.automations,
@@ -413,7 +595,13 @@ public final class AppCoordinator: ObservableObject {
                     durationSeconds: durationSeconds
                 )
             case .showWellnessReminders(let reminders):
-                wellnessOverlayController.show(reminders: reminders, config: settings.wellness)
+                // Sound cues are phase-locked inside each choreography view to avoid double-playing.
+                wellnessOverlayController.show(
+                    reminders: reminders,
+                    config: settings.wellness,
+                    soundVolume: settings.soundVolume,
+                    playsAudio: true
+                )
             case .showNaturalBreakToast(let decision):
                 naturalBreakToastController.show(decision: decision)
             case .showOvertimeNudge(let overtimeSeconds):
@@ -436,6 +624,7 @@ public final class AppCoordinator: ObservableObject {
         engineState = engine.state
         secondsUntilNextBreak = engine.secondsUntilNextBreak
         nextBreakKind = engine.nextBreakKind
+        completedBreaksInCycle = engine.completedBreaksInCycle
         todayStats = engine.dailyStats
         currentScore = engine.screenScore
         lastNaturalBreakDecision = engine.lastNaturalBreakDecision
