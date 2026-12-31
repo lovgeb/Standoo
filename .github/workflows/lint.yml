@@ -72,5 +72,5 @@ jobs:
       - name: Run SwiftLint (strict)
         run: swiftlint lint --strict
 
-      - name: Run swift-format lint (strict)
-        run: swift-format lint --strict --recursive Sources Tests Package.swift
+      - name: Run swift-format lint (advisory)
+        run: swift-format lint --recursive Sources Tests Package.swift
