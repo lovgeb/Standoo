@@ -6,7 +6,15 @@ import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @State private var screenCaptureGranted: Bool = CGPreflightScreenCaptureAccess()
+    @ObservedObject var permissions: SystemPermissionsManager
+    @State private var eyeMessagesText: String = ""
+    @State private var standMessagesText: String = ""
+    @State private var hasLoadedBuffers = false
+
+    init(coordinator: AppCoordinator) {
+        self._coordinator = Bindable(wrappedValue: coordinator)
+        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+    }
 
     var body: some View {
         Form {
@@ -81,48 +89,68 @@ struct BreakScreenSettingsView: View {
             }
 
             Section("Eye Break Messages (one per line)") {
-                TextEditor(text: Binding(
-                    get: { coordinator.settings.customBreakMessages.joined(separator: "\n") },
-                    set: { text in
-                        coordinator.settings.customBreakMessages = text
-                            .components(separatedBy: "\n")
-                            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                TextEditor(text: $eyeMessagesText)
+                    .frame(height: 82)
+                    .font(.caption)
+                    .onChange(of: eyeMessagesText) { _, newText in
+                        guard hasLoadedBuffers else { return }
+                        let parsed = Self.parseMessages(newText)
+                        if coordinator.settings.customBreakMessages != parsed {
+                            coordinator.settings.customBreakMessages = parsed
+                        }
                     }
-                ))
-                .frame(height: 82)
-                .font(.caption)
             }
 
             Section("Stand-Up Break Messages (one per line)") {
-                TextEditor(text: Binding(
-                    get: { coordinator.settings.standBreakMessages.joined(separator: "\n") },
-                    set: { text in
-                        coordinator.settings.standBreakMessages = text
-                            .components(separatedBy: "\n")
-                            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                TextEditor(text: $standMessagesText)
+                    .frame(height: 82)
+                    .font(.caption)
+                    .onChange(of: standMessagesText) { _, newText in
+                        guard hasLoadedBuffers else { return }
+                        let parsed = Self.parseMessages(newText)
+                        if coordinator.settings.standBreakMessages != parsed {
+                            coordinator.settings.standBreakMessages = parsed
+                        }
                     }
-                ))
-                .frame(height: 82)
-                .font(.caption)
             }
         }
         .formStyle(.grouped)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            screenCaptureGranted = CGPreflightScreenCaptureAccess()
+        .onAppear {
+            eyeMessagesText = coordinator.settings.customBreakMessages.joined(separator: "\n")
+            standMessagesText = coordinator.settings.standBreakMessages.joined(separator: "\n")
+            hasLoadedBuffers = true
+            permissions.refreshSyncStatuses()
+        }
+        .onChange(of: coordinator.settings.customBreakMessages) { _, newValue in
+            if Self.parseMessages(eyeMessagesText) != newValue {
+                eyeMessagesText = newValue.joined(separator: "\n")
+            }
+        }
+        .onChange(of: coordinator.settings.standBreakMessages) { _, newValue in
+            if Self.parseMessages(standMessagesText) != newValue {
+                standMessagesText = newValue.joined(separator: "\n")
+            }
         }
     }
 
+    private static func parseMessages(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     private var screenRecordingPermissionCard: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: screenCaptureGranted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+        let granted = permissions.screenRecordingGranted
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                 .font(.system(size: 18))
-                .foregroundStyle(screenCaptureGranted ? DesignTokens.accentMint : DesignTokens.accentAmber)
+                .foregroundStyle(granted ? DesignTokens.accentMint : DesignTokens.accentAmber)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(screenCaptureGranted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
+                Text(granted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
                     .font(.subheadline.weight(.semibold))
                 Text(
-                    screenCaptureGranted
+                    granted
                         ? "Live Retina desktop curtains are active on all displays."
                         : "Grant access to split your live desktop. macOS may require relaunching Standoo after enabling."
                 )
@@ -132,14 +160,9 @@ struct BreakScreenSettingsView: View {
 
             Spacer(minLength: 8)
 
-            if !screenCaptureGranted {
+            if !granted {
                 Button("Request Access") {
-                    let granted = CGRequestScreenCaptureAccess()
-                    screenCaptureGranted = granted || CGPreflightScreenCaptureAccess()
-                    if !screenCaptureGranted,
-                       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                        NSWorkspace.shared.open(url)
-                    }
+                    permissions.requestScreenRecordingAccess()
                 }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)

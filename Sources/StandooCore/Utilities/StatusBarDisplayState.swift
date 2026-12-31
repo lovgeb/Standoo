@@ -14,7 +14,8 @@ public struct StatusBarDisplayState: Equatable {
     public static func compute(
         mode: MenuBarDisplayMode,
         state: EngineState,
-        secondsUntilNextBreak: Int
+        secondsUntilNextBreak: Int,
+        now: Date = Date()
     ) -> StatusBarDisplayState {
         let resolvedSymbol: String
         switch state {
@@ -34,33 +35,13 @@ public struct StatusBarDisplayState: Equatable {
             resolvedSymbol = "eye"
         }
 
-        let symbolName: String?
-        let title: String
-
-        if mode == .timeOnly {
-            symbolName = nil
-            title = TimeFormatting.formatCompactMenuBar(secondsUntilNextBreak)
-        } else {
-            symbolName = resolvedSymbol
-            if mode == .iconAndTime {
-                switch state {
-                case .running, .preBreakWarning, .holdingForInput, .onBreak:
-                    title = " " + TimeFormatting.formatCompactMenuBar(secondsUntilNextBreak)
-                case .manualPaused:
-                    title = " Paused"
-                case .stopped:
-                    title = ""
-                case .smartPaused:
-                    title = " Smart"
-                case .idleAway:
-                    title = " Away"
-                case .outsideOfficeHours:
-                    title = ""
-                }
-            } else {
-                title = ""
-            }
-        }
+        let symbolName: String? = (mode == .timeOnly) ? nil : resolvedSymbol
+        let title = MenuBarStateFormatter.title(
+            mode: mode,
+            state: state,
+            secondsUntilNextBreak: secondsUntilNextBreak,
+            now: now
+        )
 
         let appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
         return StatusBarDisplayState(

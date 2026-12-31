@@ -1,10 +1,22 @@
 import StandooCore
 import SwiftUI
 
+private enum AutomationSheetMode: Identifiable {
+    case create
+    case edit(AutomationRule)
+
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .edit(let rule): return rule.id.uuidString
+        }
+    }
+}
+
 struct AutomationsSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     @ObservedObject var executor = AutomationExecutor.shared
-    @State private var showingEditor = false
+    @State private var sheetMode: AutomationSheetMode?
 
     var body: some View {
         Form {
@@ -17,6 +29,8 @@ struct AutomationsSettingsView: View {
                     .foregroundStyle(.secondary)
 
                 ForEach($coordinator.settings.automations) { $rule in
+                    let ruleID = rule.id
+                    let ruleSnapshot = rule
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rule.name).font(.body.weight(.medium))
@@ -26,10 +40,32 @@ struct AutomationsSettingsView: View {
                         }
                         Spacer()
                         Button("Run") {
-                            executor.testRun(rule: rule)
+                            executor.testRun(rule: ruleSnapshot)
                         }
                         .controlSize(.small)
+                        Button("Edit") {
+                            sheetMode = .edit(ruleSnapshot)
+                        }
+                        .controlSize(.small)
+                        Button(role: .destructive) {
+                            coordinator.settings.automations.removeAll { $0.id == ruleID }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete Automation")
                         Toggle("", isOn: $rule.isEnabled).labelsHidden()
+                    }
+                    .contextMenu {
+                        Button("Run") {
+                            executor.testRun(rule: ruleSnapshot)
+                        }
+                        Button("Edit") {
+                            sheetMode = .edit(ruleSnapshot)
+                        }
+                        Button("Delete", role: .destructive) {
+                            coordinator.settings.automations.removeAll { $0.id == ruleID }
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -37,7 +73,7 @@ struct AutomationsSettingsView: View {
                 }
 
                 Button {
-                    showingEditor = true
+                    sheetMode = .create
                 } label: {
                     Label("Add Automation", systemImage: "plus")
                 }
@@ -84,29 +120,82 @@ struct AutomationsSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $showingEditor) {
-            NewAutomationSheet { rule in
-                coordinator.settings.automations.append(rule)
-                showingEditor = false
+        .sheet(item: $sheetMode) { mode in
+            let existing: AutomationRule? = {
+                if case .edit(let rule) = mode { return rule }
+                return nil
+            }()
+            NewAutomationSheet(existing: existing) { saved in
+                if let idx = coordinator.settings.automations.firstIndex(where: { $0.id == saved.id }) {
+                    coordinator.settings.automations[idx] = saved
+                } else {
+                    coordinator.settings.automations.append(saved)
+                }
+                sheetMode = nil
             } onCancel: {
-                showingEditor = false
+                sheetMode = nil
             }
         }
     }
 }
 
 private struct NewAutomationSheet: View {
-    @State private var name = "Pause Music on Break"
-    @State private var trigger: AutomationTrigger = .breakStart
-    @State private var kind: AutomationKind = .appleScript
-    @State private var payload = "if application \"Spotify\" is running then tell application \"Spotify\" to pause"
+    private let existingID: UUID?
+    private let preservedIsEnabled: Bool
+    private let initialSnapshot: DraftSnapshot
+
+    @State private var name: String
+    @State private var trigger: AutomationTrigger
+    @State private var kind: AutomationKind
+    @State private var payload: String
+    @State private var showDiscardAlert = false
 
     let onSave: (AutomationRule) -> Void
     let onCancel: () -> Void
 
+    private struct DraftSnapshot: Equatable {
+        let name: String
+        let trigger: AutomationTrigger
+        let kind: AutomationKind
+        let payload: String
+    }
+
+    init(
+        existing: AutomationRule?,
+        onSave: @escaping (AutomationRule) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.existingID = existing?.id
+        self.preservedIsEnabled = existing?.isEnabled ?? true
+        let initialName = existing?.name ?? "Pause Music on Break"
+        let initialTrigger = existing?.trigger ?? .breakStart
+        let initialKind = existing?.kind ?? .appleScript
+        let initialPayload = existing?.payload ?? "if application \"Spotify\" is running then tell application \"Spotify\" to pause"
+
+        _name = State(initialValue: initialName)
+        _trigger = State(initialValue: initialTrigger)
+        _kind = State(initialValue: initialKind)
+        _payload = State(initialValue: initialPayload)
+
+        self.initialSnapshot = DraftSnapshot(
+            name: initialName,
+            trigger: initialTrigger,
+            kind: initialKind,
+            payload: initialPayload
+        )
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    private var currentSnapshot: DraftSnapshot {
+        DraftSnapshot(name: name, trigger: trigger, kind: kind, payload: payload)
+    }
+
+    private var isEditing: Bool { existingID != nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add Automation").font(.headline)
+            Text(isEditing ? "Edit Automation" : "Add Automation").font(.headline)
             TextField("Name", text: $name)
             Picker("Trigger", selection: $trigger) {
                 ForEach(AutomationTrigger.allCases) { Text($0.displayName).tag($0) }
@@ -120,9 +209,22 @@ private struct NewAutomationSheet: View {
                 .frame(height: 110)
             HStack {
                 Spacer()
-                Button("Cancel", action: onCancel)
+                Button("Cancel") {
+                    if currentSnapshot != initialSnapshot {
+                        showDiscardAlert = true
+                    } else {
+                        onCancel()
+                    }
+                }
                 Button("Save") {
-                    onSave(AutomationRule(name: name, trigger: trigger, kind: kind, payload: payload, isEnabled: true))
+                    onSave(AutomationRule(
+                        id: existingID ?? UUID(),
+                        name: name,
+                        trigger: trigger,
+                        kind: kind,
+                        payload: payload,
+                        isEnabled: preservedIsEnabled
+                    ))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(DesignTokens.accentTeal)
@@ -131,5 +233,9 @@ private struct NewAutomationSheet: View {
         }
         .padding(20)
         .frame(width: 440)
+        .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
+            Button("Keep Editing", role: .cancel) {}
+            Button("Discard", role: .destructive, action: onCancel)
+        }
     }
 }

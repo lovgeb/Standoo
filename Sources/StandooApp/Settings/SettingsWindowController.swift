@@ -78,7 +78,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         coordinator.selectedSettingsTab = tab
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
@@ -97,18 +97,18 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.contentView = NSHostingView(rootView: SettingsRootView(coordinator: coordinator))
         settingsWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     public func showOnboarding() {
         if let existing = onboardingWindow {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -123,7 +123,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         })
         onboardingWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -136,6 +136,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
             closedWindow.contentView = nil
             closedWindow.delegate = nil
             onboardingWindow = nil
+            coordinator.completeOnboarding()
         }
     }
 }

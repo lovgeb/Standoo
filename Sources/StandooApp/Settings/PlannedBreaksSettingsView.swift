@@ -17,6 +17,8 @@ struct PlannedBreaksSettingsView: View {
                     .foregroundStyle(.secondary)
 
                 ForEach($coordinator.settings.plannedBreaks) { $item in
+                    let itemID = item.id
+                    let itemSnapshot = item
                     HStack(spacing: 12) {
                         Image(systemName: item.icon)
                             .font(.system(size: 16))
@@ -30,12 +32,28 @@ struct PlannedBreaksSettingsView: View {
                         }
                         Spacer()
                         Button("Edit") {
-                            editingItem = item
+                            editingItem = itemSnapshot
                             isPresentingEditor = true
                         }
                         .controlSize(.small)
+                        Button(role: .destructive) {
+                            coordinator.settings.plannedBreaks.removeAll { $0.id == itemID }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete Planned Break")
                         Toggle("", isOn: $item.isEnabled)
                             .labelsHidden()
+                    }
+                    .contextMenu {
+                        Button("Edit") {
+                            editingItem = itemSnapshot
+                            isPresentingEditor = true
+                        }
+                        Button("Delete", role: .destructive) {
+                            coordinator.settings.plannedBreaks.removeAll { $0.id == itemID }
+                        }
                     }
                 }
                 .onDelete { offsets in

@@ -283,6 +283,36 @@ public enum MenuBarDisplayMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+public enum HotKeySlot: String, Codable, CaseIterable, Identifiable {
+    case toggleQuickLook
+    case startNextBreak
+    case startCustomBreak
+    case togglePause
+    case restartCycle
+    case skipOrEndBreak
+    case postponeBreak
+    case focusActiveHUD
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .toggleQuickLook: return "Toggle Quick Look Popover"
+        case .startNextBreak: return "Start Next Break"
+        case .startCustomBreak: return "Start Custom Break (2m)"
+        case .togglePause: return "Pause / Resume Standoo"
+        case .restartCycle: return "Restart Session Cycle"
+        case .skipOrEndBreak: return "Skip / End Current Break"
+        case .postponeBreak: return "Postpone Break (+5m)"
+        case .focusActiveHUD: return "Focus Active HUD"
+        }
+    }
+
+    public var defaultBinding: HotKeyBinding {
+        HotKeysConfig.default[self]
+    }
+}
+
 public struct HotKeyBinding: Codable, Equatable {
     public var keyCode: UInt32
     public var modifiers: UInt32
@@ -295,6 +325,12 @@ public struct HotKeyBinding: Codable, Equatable {
         self.displayLabel = displayLabel
         self.isEnabled = isEnabled
     }
+
+    public var isAssigned: Bool {
+        !displayLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public static let unassigned = HotKeyBinding(keyCode: 0, modifiers: 0, displayLabel: "", isEnabled: false)
 }
 
 public struct HotKeysConfig: Codable, Equatable {
@@ -326,6 +362,33 @@ public struct HotKeysConfig: Codable, Equatable {
         self.skipOrEndBreak = skipOrEndBreak
         self.postponeBreak = postponeBreak
         self.focusActiveHUD = focusActiveHUD
+    }
+
+    public subscript(slot: HotKeySlot) -> HotKeyBinding {
+        get {
+            switch slot {
+            case .toggleQuickLook: return toggleQuickLook
+            case .startNextBreak: return startNextBreak
+            case .startCustomBreak: return startCustomBreak
+            case .togglePause: return togglePause
+            case .restartCycle: return restartCycle
+            case .skipOrEndBreak: return skipOrEndBreak
+            case .postponeBreak: return postponeBreak
+            case .focusActiveHUD: return focusActiveHUD
+            }
+        }
+        set {
+            switch slot {
+            case .toggleQuickLook: toggleQuickLook = newValue
+            case .startNextBreak: startNextBreak = newValue
+            case .startCustomBreak: startCustomBreak = newValue
+            case .togglePause: togglePause = newValue
+            case .restartCycle: restartCycle = newValue
+            case .skipOrEndBreak: skipOrEndBreak = newValue
+            case .postponeBreak: postponeBreak = newValue
+            case .focusActiveHUD: focusActiveHUD = newValue
+            }
+        }
     }
 
     public static let defaultSkipOrEndBreak = HotKeyBinding(
@@ -617,7 +680,7 @@ public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
         BrowserTrackingPreference(bundleIdentifier: "com.kagi.kagimacOS", displayName: "Orion", isEnabled: false, family: .safari),
         BrowserTrackingPreference(bundleIdentifier: "com.google.Chrome", displayName: "Google Chrome", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "company.thebrowser.Browser", displayName: "Arc", isEnabled: false, family: .chromium),
-        BrowserTrackingPreference(bundleIdentifier: "com.brave.Browser", displayName: "Brave", isEnabled: false, family: .chromium),
+        BrowserTrackingPreference(bundleIdentifier: "com.brave.Browser", displayName: "Brave Browser", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.microsoft.edgemac", displayName: "Microsoft Edge", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.vivaldi.Vivaldi", displayName: "Vivaldi", isEnabled: false, family: .chromium),
         BrowserTrackingPreference(bundleIdentifier: "com.operasoftware.Opera", displayName: "Opera", isEnabled: false, family: .chromium)
