@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsRootView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
 
     var body: some View {
         NavigationSplitView {

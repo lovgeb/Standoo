@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct AutomationsSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @ObservedObject var executor = AutomationExecutor.shared
     @State private var showingEditor = false
 

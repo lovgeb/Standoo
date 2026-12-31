@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct PlannedBreaksSettingsView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     @State private var editingItem: PlannedBreak?
     @State private var isPresentingEditor = false
 

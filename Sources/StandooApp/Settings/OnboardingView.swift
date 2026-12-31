@@ -2,7 +2,7 @@ import StandooCore
 import SwiftUI
 
 struct OnboardingView: View {
-    @ObservedObject var coordinator: AppCoordinator
+    @Bindable var coordinator: AppCoordinator
     let onFinish: () -> Void
     @State private var step = 0
 
