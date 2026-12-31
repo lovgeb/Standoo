@@ -1,11 +1,24 @@
-# AGENTS.md — Standoo Contributor & Coding Agent Guide
+# AGENTS.md — Standoo Contributor, Verification, Testing, and Packaging Guide
 
 Standoo is a native macOS 14+ (Swift 5.10) wellness and break-scheduler app structured into:
 
 - `Sources/StandooCore/` — Core domain models, scheduler engine, persistence, and utilities. **Must stay pure `Foundation`** (no `AppKit`, `SwiftUI`, `Carbon`, `AVFoundation`, or `ScreenCaptureKit` imports).
 - `Sources/StandooApp/` — macOS SwiftUI/AppKit application layer, overlays, system monitors, and AppleScript/AppIntents integrations.
 - `Tests/StandooCoreTests/` — XCTest suite covering `StandooCore`.
-- `scripts/` — Build, DMG packaging, icon generation, and static verification scripts.
+- `scripts/` — Build, Hardened Runtime signing, DMG packaging, icon generation, and static verification scripts.
+
+This repository uses a split CI pipeline (`.github/workflows/build-macos.yml`), a dedicated lint workflow (`.github/workflows/lint.yml`), and a tag release workflow (`.github/workflows/release.yml`). Run the commands below locally to match CI checks before pushing changes.
+
+## Architecture & CI Guardrails
+
+- Keep `Sources/StandooCore/` pure `Foundation` (no `AppKit`, `SwiftUI`, `Carbon`, `AVFoundation`, or `ScreenCaptureKit` imports); `scripts/verify_project.py` enforces this boundary.
+- Maintain Swift `5.10` and macOS `14.0` deployment target compatibility in `Package.swift` and `project.yml`.
+- Keep `StandooApp` gated behind `#if os(macOS)` in `Package.swift` so Linux SwiftPM resolves and tests `StandooCore` and `StandooCoreTests` cleanly.
+- Keep `Resources/Standoo.sdef` `<cocoa class="..."/>` bindings in sync with `@objc(...)` classes in `Sources/StandooApp/Automation/AppleScriptCommands.swift`.
+- Never use deprecated `codesign --deep`; always sign through `scripts/sign_app.sh` with Hardened Runtime (`--options runtime`) and `Resources/Standoo.entitlements`.
+- `swiftlint lint --strict` and `shellcheck` are strictly enforced in CI and must exit `0` without disabling rules or adding `continue-on-error: true`.
+- `swift-format lint` currently runs in advisory mode (without `--strict`) until a one-time `swift-format format -i --recursive Sources Tests Package.swift` baseline pass is run on macOS, at which point `--strict` can be enabled.
+- Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions`.
 
 ## Tool Installation (macOS)
 
@@ -29,36 +42,97 @@ Run every configured hook across the full repository (YAML, JSON, merge conflict
 pre-commit run --all-files
 ```
 
-## Local Verification Commands (Matching CI)
+## 1. Static Project Verification, Shell, and Python Lint (Linux & macOS)
 
-Run these commands locally before pushing a branch or opening a pull request:
+Strict mode (matches CI; requires `PyYAML`):
 
 ```bash
-# 1. Static project integrity checks (Swift delimiter balance, pure Foundation guard, SDEF/XML, icons)
-python3 scripts/verify_project.py
-
-# 2. Shell script syntax & ShellCheck
-bash -n scripts/*.sh
-shellcheck -x scripts/*.sh
-
-# 3. Python script syntax
-python3 -m py_compile scripts/*.py
-
-# 4. SwiftLint (strict) & swift-format (advisory, macOS)
-swiftlint lint --strict
-swift-format lint --recursive Sources Tests Package.swift
-
-# 5. Unit tests with code coverage
-swift test --enable-code-coverage
-
-# 6. Build Standoo.app (Release)
-scripts/build_app.sh
+python3 -m venv /tmp/verify-venv
+/tmp/verify-venv/bin/pip install --quiet PyYAML
+/tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml
 ```
 
-## Guardrails
+Basic fallback mode (when `PyYAML` is not installed locally; prints a warning and skips full YAML parsing):
 
-- `swiftlint lint --strict` and `shellcheck` are strictly enforced in CI and must exit `0` without disabling rules or adding `continue-on-error: true`.
-- `swift-format lint` currently runs in advisory mode (without `--strict`) until a one-time `swift-format format -i --recursive Sources Tests Package.swift` baseline pass is run on macOS, at which point `--strict` can be enabled.
-- Keep `Sources/StandooCore/` pure `Foundation`; `scripts/verify_project.py` enforces this boundary.
-- Keep `Resources/Standoo.sdef` `<cocoa class="..."/>` bindings in sync with `@objc(...)` classes in `Sources/StandooApp/Automation/AppleScriptCommands.swift`.
-- Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions`.
+```bash
+python3 scripts/verify_project.py
+```
+
+Validate all shell and Python scripts:
+
+```bash
+bash -n scripts/*.sh
+shellcheck -x scripts/*.sh
+python3 -m py_compile scripts/*.py
+```
+
+## 2. SwiftLint & `swift-format` (macOS)
+
+```bash
+swiftlint lint --strict
+swift-format lint --recursive Sources Tests Package.swift
+```
+
+## 3. SwiftPM Unit Tests & Code Coverage (Linux & macOS)
+
+Run the `StandooCoreTests` suite with coverage enabled:
+
+```bash
+swift test --enable-code-coverage
+```
+
+Generate a coverage report and export `dist/coverage.lcov`:
+
+```bash
+BIN_PATH="$(swift build --show-bin-path)"
+PROFDATA="${BIN_PATH}/codecov/default.profdata"
+TEST_BIN="${BIN_PATH}/StandooPackageTests.xctest"
+if [[ -d "${TEST_BIN}" ]]; then
+  TEST_BIN="${TEST_BIN}/Contents/MacOS/StandooPackageTests"
+fi
+LLVM_COV="$(command -v llvm-cov || xcrun -f llvm-cov)"
+
+"${LLVM_COV}" report "${TEST_BIN}" \
+  -instr-profile="${PROFDATA}" \
+  -ignore-filename-regex='\.build|Tests'
+
+mkdir -p dist
+"${LLVM_COV}" export "${TEST_BIN}" \
+  -instr-profile="${PROFDATA}" \
+  -ignore-filename-regex='\.build|Tests' \
+  -format=lcov > dist/coverage.lcov
+```
+
+## 4. XcodeGen & Xcode Unit Tests (macOS)
+
+```bash
+xcodegen generate
+xcodebuild test \
+  -project Standoo.xcodeproj \
+  -scheme Standoo \
+  -only-testing:StandooCoreTests \
+  -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO
+```
+
+## 5. Build, Hardened Runtime Signing, and DMG Packaging (macOS)
+
+Build and sign `dist/Standoo.app` (automatically invokes `scripts/sign_app.sh` with Hardened Runtime, `Resources/Standoo.entitlements`, and strict post-sign verification):
+
+```bash
+./scripts/build_app.sh
+```
+
+Verify signing independently (ad-hoc by default, or Developer ID when `APPLE_SIGNING_IDENTITY` is set):
+
+```bash
+./scripts/sign_app.sh dist/Standoo.app
+```
+
+Package `dist/Standoo.dmg`, `dist/Standoo-macOS.zip`, and `dist/SHA256SUMS.txt`:
+
+```bash
+./scripts/package_dmg.sh dist/Standoo.app
+ditto -c -k --sequesterRsrc --keepParent dist/Standoo.app dist/Standoo-macOS.zip
+(cd dist && shasum -a 256 Standoo.dmg Standoo-macOS.zip > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
+```
