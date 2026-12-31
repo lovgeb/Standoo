@@ -224,6 +224,7 @@ public final class AutomationProcessRunner {
             var didComplete = false
             var didTimeout = false
             var killWorkItem: DispatchWorkItem?
+            var isolatedProcessGroup = false
         }
 
         let state = RunState()
@@ -252,22 +253,27 @@ public final class AutomationProcessRunner {
                 return
             }
             state.didTimeout = true
+            let useProcessGroup = state.isolatedProcessGroup
             state.lock.unlock()
 
             if proc.isRunning {
-                proc.terminate()
                 let pid = proc.processIdentifier
+                if useProcessGroup && pid > 0 {
+                    Self.sendSignal(SIGTERM, toProcessGroup: pid)
+                } else {
+                    proc.terminate()
+                }
                 let killWork = DispatchWorkItem {
                     state.lock.lock()
                     let alreadyDone = state.didComplete
                     state.lock.unlock()
                     guard !alreadyDone else { return }
                     if proc.isRunning && pid > 0 {
-                        #if canImport(Darwin)
-                        _ = Darwin.kill(pid, SIGKILL)
-                        #elseif canImport(Glibc)
-                        _ = Glibc.kill(pid, SIGKILL)
-                        #endif
+                        if useProcessGroup {
+                            Self.sendSignal(SIGKILL, toProcessGroup: pid)
+                        } else {
+                            Self.sendSignal(SIGKILL, toProcess: pid)
+                        }
                     }
                 }
                 state.lock.lock()
@@ -352,6 +358,10 @@ public final class AutomationProcessRunner {
 
         do {
             try proc.run()
+            let isIsolatedGroup = Self.isIsolatedProcessGroup(pid: proc.processIdentifier)
+            state.lock.lock()
+            state.isolatedProcessGroup = isIsolatedGroup
+            state.lock.unlock()
             try? errWriteHandle.close()
             timeoutQueue.asyncAfter(deadline: .now() + timeoutSec, execute: timeoutWorkItem)
         } catch {
@@ -408,6 +418,39 @@ public final class AutomationProcessRunner {
             collected.append(contentsOf: temp[0..<bytesRead])
         }
         return collected
+    }
+
+    private static func isIsolatedProcessGroup(pid: Int32) -> Bool {
+        guard pid > 0 else { return false }
+        #if canImport(Darwin)
+        let pgid = Darwin.getpgid(pid)
+        let selfPgid = Darwin.getpgid(0)
+        return pgid == pid && pgid > 0 && pgid != selfPgid
+        #elseif canImport(Glibc)
+        let pgid = Glibc.getpgid(pid)
+        let selfPgid = Glibc.getpgid(0)
+        return pgid == pid && pgid > 0 && pgid != selfPgid
+        #else
+        return false
+        #endif
+    }
+
+    private static func sendSignal(_ signal: Int32, toProcessGroup pgid: Int32) {
+        guard pgid > 0 else { return }
+        #if canImport(Darwin)
+        _ = Darwin.kill(-pgid, signal)
+        #elseif canImport(Glibc)
+        _ = Glibc.kill(-pgid, signal)
+        #endif
+    }
+
+    private static func sendSignal(_ signal: Int32, toProcess pid: Int32) {
+        guard pid > 0 else { return }
+        #if canImport(Darwin)
+        _ = Darwin.kill(pid, signal)
+        #elseif canImport(Glibc)
+        _ = Glibc.kill(pid, signal)
+        #endif
     }
 
     private static func formatTimeout(_ seconds: TimeInterval) -> String {
