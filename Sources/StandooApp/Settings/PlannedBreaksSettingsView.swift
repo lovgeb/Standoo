@@ -9,7 +9,10 @@ struct PlannedBreaksSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Text("Planned Breaks occur at fixed clock times (such as lunch, an afternoon walk, or end-of-day). They wait politely during meetings, credit idle time away, and suppress nearby interval breaks.")
+                Text(
+                    "Planned Breaks occur at fixed clock times (such as lunch, an afternoon walk, or end-of-day). "
+                        + "They wait politely during meetings, credit idle time away, and suppress nearby interval breaks."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -130,7 +133,13 @@ private struct PlannedBreakEditorSheet: View {
                         } label: {
                             Image(systemName: sym)
                                 .frame(width: 30, height: 30)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(draft.icon == sym ? DesignTokens.accentTeal.opacity(0.35) : Color.primary.opacity(0.06)))
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6).fill(
+                                        draft.icon == sym
+                                            ? DesignTokens.accentTeal.opacity(0.35)
+                                            : Color.primary.opacity(0.06)
+                                    )
+                                )
                         }
                         .buttonStyle(.plain)
                     }

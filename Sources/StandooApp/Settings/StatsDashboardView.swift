@@ -52,7 +52,10 @@ struct StatsDashboardView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.accentTeal)
                         scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.accentMint)
-                        Text("Advance skips deduct 4 points; regular skips deduct 6 points. Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm.")
+                        Text(
+                            "Advance skips deduct 4 points; regular skips deduct 6 points. "
+                                + "Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm."
+                        )
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -72,7 +72,11 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
         // Meeting active at t=0
         _ = evaluator.evaluateWithCooldown(now: start, snapshot: ActivitySnapshot(isCameraActive: true), settings: settings)
         // Video overlaps at t=30
-        _ = evaluator.evaluateWithCooldown(now: start.addingTimeInterval(30), snapshot: ActivitySnapshot(isCameraActive: true, isVideoPlayingForeground: true), settings: settings)
+        _ = evaluator.evaluateWithCooldown(
+            now: start.addingTimeInterval(30),
+            snapshot: ActivitySnapshot(isCameraActive: true, isVideoPlayingForeground: true),
+            settings: settings
+        )
         // Both end at t=40 -> single cooldown of 60s
         let res = evaluator.evaluateWithCooldown(now: start.addingTimeInterval(40), snapshot: ActivitySnapshot(), settings: settings)
         XCTAssertEqual(res.cooldownRemaining, 50) // 60 - (40 - 30) = 50s, not 120s

@@ -9,7 +9,10 @@ struct AutomationsSettingsView: View {
     var body: some View {
         Form {
             Section("Break Event Hooks") {
-                Text("Automatically run Apple Shortcuts, AppleScripts, or Shell scripts when breaks start or end. Shell scripts receive STANDOO_EVENT, STANDOO_BREAK_KIND, and STANDOO_DURATION_SECONDS.")
+                Text(
+                    "Automatically run Apple Shortcuts, AppleScripts, or Shell scripts when breaks start or end. "
+                        + "Shell scripts receive STANDOO_EVENT, STANDOO_BREAK_KIND, and STANDOO_DURATION_SECONDS."
+                )
                     .font(.caption)
                     .foregroundStyle(.secondary)
 

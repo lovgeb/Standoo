@@ -39,8 +39,4 @@ public enum TimeFormatting {
             return "\(sec)s"
         }
     }
-
-    public static func formatTimeOfDay(hour: Int, minute: Int) -> String {
-        String(format: "%02d:%02d", hour, minute)
-    }
 }

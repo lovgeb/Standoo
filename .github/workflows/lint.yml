@@ -1,0 +1,76 @@
+name: Lint
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux-lint:
+    name: Static, Shell, Python & YAML Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run static project verifier
+        run: python3 scripts/verify_project.py
+
+      - name: Check Bash syntax and ShellCheck
+        run: |
+          bash -n scripts/*.sh
+          shellcheck -x scripts/*.sh
+
+      - name: Check Python script syntax
+        run: python3 -m py_compile scripts/*.py
+
+      - name: Validate YAML and JSON config files
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+          import yaml
+
+          yaml_files = [
+              Path("project.yml"),
+              Path(".pre-commit-config.yaml"),
+              Path(".swiftlint.yml"),
+              *sorted(Path(".github/workflows").glob("*.yml")),
+          ]
+          for path in yaml_files:
+              with path.open("r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"[OK] Valid YAML: {path}")
+
+          swift_format_path = Path(".swift-format")
+          with swift_format_path.open("r", encoding="utf-8") as fh:
+              json.load(fh)
+          print(f"[OK] Valid JSON: {swift_format_path}")
+          EOF
+
+  macos-swift-lint:
+    name: SwiftLint & swift-format
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install SwiftLint and swift-format
+        run: brew install swiftlint swift-format
+
+      - name: Run SwiftLint (strict)
+        run: swiftlint lint --strict
+
+      - name: Run swift-format lint (strict)
+        run: swift-format lint --strict --recursive Sources Tests Package.swift

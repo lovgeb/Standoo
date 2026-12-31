@@ -85,7 +85,9 @@ public final class MultiDisplayOverlayController {
             }
             let closingEntries = entries
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                closingEntries.forEach { $0.window.orderOut(nil) }
+                for entry in closingEntries {
+                    entry.window.orderOut(nil)
+                }
                 self?.entries.removeAll()
                 self?.capturedImages.removeAll()
                 self?.cachedWallpapers.removeAll()
@@ -102,7 +104,9 @@ public final class MultiDisplayOverlayController {
             }
         }, completionHandler: { [weak self] in
             Task { @MainActor in
-                closingEntries.forEach { $0.window.orderOut(nil) }
+                for entry in closingEntries {
+                    entry.window.orderOut(nil)
+                }
                 self?.entries.removeAll()
                 self?.capturedImages.removeAll()
                 self?.cachedWallpapers.removeAll()
@@ -113,7 +117,9 @@ public final class MultiDisplayOverlayController {
 
     private func presentWindows(session: ActiveBreakSession, settings: AppSettings) {
         guard currentSession?.id == session.id else { return }
-        entries.forEach { $0.window.orderOut(nil) }
+        for entry in entries {
+            entry.window.orderOut(nil)
+        }
         entries.removeAll()
 
         let screens = NSScreen.screens

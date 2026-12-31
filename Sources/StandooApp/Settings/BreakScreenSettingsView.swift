@@ -17,7 +17,10 @@ struct BreakScreenSettingsView: View {
                 .pickerStyle(.segmented)
 
                 if coordinator.settings.breakScreenStyle == .splitScreen {
-                    Text("Split the Screen slides your live desktop apart top & bottom. If Screen Recording permission isn't granted, Standoo smoothly uses your blurred wallpaper instead.")
+                    Text(
+                        "Split the Screen slides your live desktop apart top & bottom. "
+                            + "If Screen Recording permission isn't granted, Standoo smoothly uses your blurred wallpaper instead."
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Picker("Middle Texture", selection: $coordinator.settings.splitTexture) {
@@ -75,7 +78,11 @@ struct BreakScreenSettingsView: View {
             Section("Eye Break Messages (one per line)") {
                 TextEditor(text: Binding(
                     get: { coordinator.settings.customBreakMessages.joined(separator: "\n") },
-                    set: { coordinator.settings.customBreakMessages = $0.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
+                    set: { text in
+                        coordinator.settings.customBreakMessages = text
+                            .components(separatedBy: "\n")
+                            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    }
                 ))
                 .frame(height: 82)
                 .font(.caption)
@@ -84,7 +91,11 @@ struct BreakScreenSettingsView: View {
             Section("Stand-Up Break Messages (one per line)") {
                 TextEditor(text: Binding(
                     get: { coordinator.settings.standBreakMessages.joined(separator: "\n") },
-                    set: { coordinator.settings.standBreakMessages = $0.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
+                    set: { text in
+                        coordinator.settings.standBreakMessages = text
+                            .components(separatedBy: "\n")
+                            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    }
                 ))
                 .frame(height: 82)
                 .font(.caption)

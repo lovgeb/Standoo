@@ -26,7 +26,10 @@ struct OnboardingView: View {
                 case 0:
                     Text("Standoo gently protects your eyes and posture without breaking your flow.")
                         .font(.headline)
-                    Text("Built around the 20-20-20 rule and regular stand-up resets, it automatically pauses during meetings, video playback, screen recordings, typing, and deep-focus apps.")
+                    Text(
+                        "Built around the 20-20-20 rule and regular stand-up resets, it automatically pauses during "
+                            + "meetings, video playback, screen recordings, typing, and deep-focus apps."
+                    )
                         .foregroundStyle(.secondary)
                 case 1:
                     Text("Choose your daily rhythm").font(.headline)
@@ -48,7 +51,13 @@ struct OnboardingView: View {
                                 }
                             }
                             .padding(10)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(coordinator.settings.preset == preset ? DesignTokens.accentTeal.opacity(0.14) : Color.primary.opacity(0.04)))
+                            .background(
+                                RoundedRectangle(cornerRadius: 10).fill(
+                                    coordinator.settings.preset == preset
+                                        ? DesignTokens.accentTeal.opacity(0.14)
+                                        : Color.primary.opacity(0.04)
+                                )
+                            )
                         }
                         .buttonStyle(.plain)
                     }

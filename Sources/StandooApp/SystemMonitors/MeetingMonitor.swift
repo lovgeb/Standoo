@@ -1,7 +1,6 @@
 import AppKit
 import CoreAudio
 import CoreMediaIO
-import Foundation
 
 public struct AudioInputDeviceInfo: Identifiable, Equatable {
     public let uid: String

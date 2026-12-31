@@ -50,13 +50,6 @@ public final class WellnessOverlayController {
         }
     }
 
-    public func hideAll() {
-        dismissWorkItem?.cancel()
-        panel?.orderOut(nil)
-        ripplePanel?.orderOut(nil)
-        activeReminders.removeAll()
-    }
-
     private func renderActivePanel() {
         guard !activeReminders.isEmpty else {
             panel?.orderOut(nil)
@@ -106,10 +99,9 @@ public final class WellnessOverlayController {
 
     private func dismissCurrent(foldPersistent: Bool) {
         if foldPersistent {
-            for item in activeReminders where item.staysUntilCheckedOff {
-                if !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
-                    foldedCheckOffReminders.append(item)
-                }
+            for item in activeReminders
+            where item.staysUntilCheckedOff && !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
+                foldedCheckOffReminders.append(item)
             }
             if !foldedCheckOffReminders.isEmpty {
                 showFoldedOrb()

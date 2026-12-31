@@ -189,16 +189,6 @@ public enum SplitTexturePreset: String, Codable, CaseIterable, Identifiable {
         case .brushedMetal: return "Brushed Metal"
         }
     }
-
-    public var categoryName: String {
-        switch self {
-        case .linen: return "Linen"
-        case .leatherDark, .leatherSaddle, .leatherOlive: return "Leather"
-        case .cuttingMatGreen, .cuttingMatNavy, .cuttingMatCharcoal, .cuttingMatTerracotta, .cuttingMatSand:
-            return "Cutting Mat"
-        case .brushedMetal: return "Brushed Metal"
-        }
-    }
 }
 
 public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
@@ -345,10 +335,6 @@ public struct DaySchedule: Codable, Equatable, Identifiable {
         case 7: return "Saturday"
         default: return "Day \(weekday)"
         }
-    }
-
-    public var shortName: String {
-        String(weekdayName.prefix(3))
     }
 
     public var isOvernight: Bool {
@@ -499,8 +485,6 @@ public struct AppSettings: Codable, Equatable {
     public var hasCompletedOnboarding: Bool
     public var launchAtLogin: Bool
     public var menuBarDisplayMode: MenuBarDisplayMode
-    public var showMenuBarIconOnAllDisplays: Bool
-    public var preferredLanguage: String
 
     // Break Engine
     public var preset: BreakPreset
@@ -587,8 +571,6 @@ public struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: false,
         launchAtLogin: false,
         menuBarDisplayMode: .iconAndTime,
-        showMenuBarIconOnAllDisplays: false,
-        preferredLanguage: "system",
         preset: .standooErgonomic,
         workIntervalMinutes: 20,
         shortBreakSeconds: 20,

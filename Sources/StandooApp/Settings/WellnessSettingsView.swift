@@ -138,7 +138,13 @@ private struct CustomReminderSheet: View {
                     } label: {
                         Image(systemName: sym)
                             .frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(symbolName == sym ? DesignTokens.accentTeal.opacity(0.35) : Color.primary.opacity(0.06)))
+                            .background(
+                                RoundedRectangle(cornerRadius: 6).fill(
+                                    symbolName == sym
+                                        ? DesignTokens.accentTeal.opacity(0.35)
+                                        : Color.primary.opacity(0.06)
+                                )
+                            )
                     }
                     .buttonStyle(.plain)
                 }
