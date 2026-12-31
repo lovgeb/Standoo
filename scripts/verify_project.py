@@ -170,6 +170,45 @@ def check_forbidden_and_hygiene(path: Path) -> None:
                 if r"\(.applicationName)" not in phrase:
                     error(f"{rel}: AppShortcut phrase missing \\(.applicationName): '{phrase}'")
 
+    # Static WCAG 2.2 accessibility lint rules for SwiftUI views
+    if "Sources/StandooApp/" in str(rel).replace("\\", "/"):
+        check_accessibility_lint(path, text, rel)
+
+
+def check_accessibility_lint(path: Path, text: str, rel: Path) -> None:
+    lines = text.splitlines()
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.lstrip()
+        if stripped.startswith("//"):
+            continue
+        if re.search(r'\bToggle\(\s*""\s*,', line):
+            error(f"{rel}:{idx}: empty-label Toggle(\"\", ...) fails VoiceOver accessibility; use HiddenLabelToggle or a descriptive label")
+        if re.search(r'\bPicker\(\s*""\s*,', line):
+            error(f"{rel}:{idx}: empty-label Picker(\"\", ...) fails VoiceOver accessibility; use HiddenLabelPicker or a descriptive label")
+
+    # Skip shared primitive definitions where AccessibleIconButton / DismissIconButton wrap Button with .accessibilityLabel(label)
+    if path.name == "AccessibleControls.swift":
+        return
+
+    # Flag icon-only Buttons whose label renders only Image(systemName: ...) without .accessibilityLabel(...)
+    button_pattern = re.compile(
+        r"\bButton\s*(?:\([^)]*\))?\s*\{[^{}]*\}\s*label:\s*\{([^{}]*)\}|\bButton\s*\(action:[^)]*\)\s*\{([^{}]*)\}",
+        re.DOTALL,
+    )
+    for match in button_pattern.finditer(text):
+        label_body = match.group(1) if match.group(1) is not None else match.group(2)
+        if not label_body:
+            continue
+        if "Image(systemName:" in label_body and "Text(" not in label_body and "Label(" not in label_body:
+            # Look ahead up to 300 chars after the Button block for .accessibilityLabel(
+            lookahead = text[match.end():match.end() + 300]
+            if ".accessibilityLabel(" not in label_body and ".accessibilityLabel(" not in lookahead:
+                line_no = text[:match.start()].count("\n") + 1
+                error(
+                    f"{rel}:{line_no}: icon-only Button renders Image(systemName:) without .accessibilityLabel(...); "
+                    "use AccessibleIconButton, DismissIconButton, or add .accessibilityLabel(...)"
+                )
+
 
 def check_xml_and_sdef() -> None:
     xml_files = [

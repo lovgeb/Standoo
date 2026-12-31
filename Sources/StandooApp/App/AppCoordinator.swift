@@ -198,7 +198,7 @@ public final class AppCoordinator {
 
     public func previewWellnessReminder(_ custom: CustomWellnessReminder) {
         let due = custom.toDueReminder(sourceId: "preview.\(custom.id.uuidString)", triggeredAt: Date())
-        wellnessOverlayController.show(reminders: [due], config: settings.wellness)
+        wellnessOverlayController.show(reminders: [due], config: settings.wellness, pauseAnimations: settings.pauseAnimations)
         if custom.sound != .none {
             SoundEngine.shared.play(custom.sound, volume: settings.soundVolume)
         }
@@ -704,7 +704,10 @@ public final class AppCoordinator {
             case .hidePreBreakHUD:
                 preBreakHUDController.hidePreBreakBanner()
             case .updateCursorCountdown(let secondsRemaining):
-                preBreakHUDController.updateCursorCountdown(secondsRemaining: secondsRemaining)
+                preBreakHUDController.updateCursorCountdown(
+                    secondsRemaining: secondsRemaining,
+                    pauseAnimations: settings.pauseAnimations
+                )
             case .startBreakOverlay(let session):
                 overlayController.show(session: session, settings: settings, canPostpone: session.canPostpone)
             case .updateBreakOverlay(let session):
@@ -721,7 +724,11 @@ public final class AppCoordinator {
                     durationSeconds: durationSeconds
                 )
             case .showWellnessReminders(let reminders):
-                wellnessOverlayController.show(reminders: reminders, config: settings.wellness)
+                wellnessOverlayController.show(
+                    reminders: reminders,
+                    config: settings.wellness,
+                    pauseAnimations: settings.pauseAnimations
+                )
             case .showNaturalBreakToast(let decision):
                 naturalBreakToastController.show(decision: decision, settings: settings)
             case .showOvertimeNudge(let overtimeSeconds):

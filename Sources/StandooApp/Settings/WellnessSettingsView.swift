@@ -50,39 +50,47 @@ struct WellnessSettingsView: View {
 
             Section("Custom Reminders (\(coordinator.settings.wellness.customReminders.count)/\(WellnessConfig.maxCustomReminders))") {
                 ForEach($coordinator.settings.wellness.customReminders) { $item in
+                    let displayTitle = item.displayTitle
                     let itemID = item.id
                     let itemSnapshot = item
                     HStack(spacing: 10) {
                         Image(systemName: item.symbolName)
-                            .foregroundStyle(DesignTokens.accentTeal)
-                            .frame(width: 20)
+                            .foregroundStyle(DesignTokens.textTeal)
+                            .frame(minWidth: 20)
+                            .decorativeAccessibilityHidden()
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.displayTitle)
+                            Text(displayTitle)
                                 .font(.body.weight(.medium))
                             Text("Every \(item.intervalMinutes)m · \(item.staysUntilCheckedOff ? "Stays until checked off" : "Auto-dismiss")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button {
+                        AccessibleIconButton(
+                            accessibilityLabel: "Preview \(displayTitle)",
+                            help: "Preview \(displayTitle)",
+                            minHitTarget: 24
+                        ) {
                             coordinator.previewWellnessReminder(itemSnapshot)
                         } label: {
                             Image(systemName: "play.circle")
                         }
                         .buttonStyle(.borderless)
-                        .help("Preview Reminder")
-                        Button("Edit") {
+                        ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(displayTitle)") {
                             sheetMode = .edit(itemSnapshot)
                         }
                         .controlSize(.small)
-                        Button(role: .destructive) {
+                        .minimumHitTarget()
+                        ScopedRowActionButton(
+                            "Delete",
+                            accessibilityLabel: "Delete \(displayTitle)",
+                            role: .destructive
+                        ) {
                             coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
-                        } label: {
-                            Image(systemName: "trash")
                         }
-                        .buttonStyle(.borderless)
-                        .help("Delete Reminder")
-                        Toggle("", isOn: $item.isEnabled).labelsHidden()
+                        .controlSize(.small)
+                        .minimumHitTarget()
+                        HiddenLabelToggle("Enable \(displayTitle)", isOn: $item.isEnabled)
                     }
                     .contextMenu {
                         Button("Preview") {
@@ -132,7 +140,7 @@ struct WellnessSettingsView: View {
             HStack {
                 Label(title, systemImage: symbol).font(.body.weight(.medium))
                 Spacer()
-                Toggle("", isOn: config.isEnabled).labelsHidden()
+                HiddenLabelToggle("Enable \(title)", isOn: config.isEnabled)
             }
             if config.wrappedValue.isEnabled {
                 HStack(spacing: 12) {
@@ -143,12 +151,14 @@ struct WellnessSettingsView: View {
                             Text(sound.displayName).tag(sound)
                         }
                     }
-                    .frame(maxWidth: 160)
+                    .frame(minWidth: 120)
                     .controlSize(.small)
-                    Button("Preview") {
+                    .accessibilityLabel("\(title) sound")
+                    ScopedRowActionButton("Preview", accessibilityLabel: "Preview \(title) sound") {
                         SoundEngine.shared.play(config.wrappedValue.sound, volume: coordinator.settings.soundVolume)
                     }
                     .controlSize(.small)
+                    .minimumHitTarget()
                 }
                 HStack(spacing: 12) {
                     Picker("Size", selection: config.size) {
@@ -166,6 +176,7 @@ struct WellnessSettingsView: View {
                 }
                 TextField("Reminder message", text: config.message)
                     .font(.caption)
+                    .accessibilityLabel("\(title) message")
             }
         }
         .padding(.vertical, 4)
@@ -257,66 +268,68 @@ private struct CustomReminderSheet: View {
 
     private var isEditing: Bool { existingID != nil }
 
+    private var isTitleBlank: Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(isEditing ? "Edit Custom Reminder" : "New Custom Reminder").font(.headline)
-            TextField("Title", text: $title)
-            TextField("Message", text: $message)
-            Stepper("Every \(intervalMinutes) minutes", value: $intervalMinutes, in: 5...240, step: 5)
-            HStack {
-                Picker("Size", selection: $size) {
-                    ForEach(ReminderSize.allCases) { Text($0.displayName).tag($0) }
-                }
-                Picker("Position", selection: $position) {
-                    ForEach(ReminderPosition.allCases) { Text($0.displayName).tag($0) }
-                }
-            }
-            Picker("Sound", selection: $sound) {
-                ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
-            }
-            HStack(spacing: 8) {
-                Text("Icon:")
-                ForEach(symbols, id: \.self) { sym in
-                    Button {
-                        symbolName = sym
-                    } label: {
-                        Image(systemName: sym)
-                            .frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(symbolName == sym ? DesignTokens.accentTeal.opacity(0.35) : Color.primary.opacity(0.06)))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(isEditing ? "Edit Custom Reminder" : "New Custom Reminder")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                TextField("Title", text: $title)
+                TextField("Message", text: $message)
+                Stepper("Every \(intervalMinutes) minutes", value: $intervalMinutes, in: 5...240, step: 5)
+                HStack {
+                    Picker("Size", selection: $size) {
+                        ForEach(ReminderSize.allCases) { Text($0.displayName).tag($0) }
                     }
-                    .buttonStyle(.plain)
-                }
-            }
-            Toggle("Stay on screen until I tick it off (folds to top orb)", isOn: $staysUntilCheckedOff)
-            HStack {
-                Spacer()
-                Button("Cancel") {
-                    if currentSnapshot != initialSnapshot {
-                        showDiscardAlert = true
-                    } else {
-                        onCancel()
+                    Picker("Position", selection: $position) {
+                        ForEach(ReminderPosition.allCases) { Text($0.displayName).tag($0) }
                     }
                 }
-                Button(isEditing ? "Save" : "Create") {
-                    onSave(CustomWellnessReminder(
-                        id: existingID ?? UUID(),
-                        title: title,
-                        message: message,
-                        symbolName: symbolName,
-                        intervalMinutes: intervalMinutes,
-                        size: size,
-                        position: position,
-                        sound: sound,
-                        staysUntilCheckedOff: staysUntilCheckedOff,
-                        isEnabled: preservedIsEnabled
-                    ))
+                Picker("Sound", selection: $sound) {
+                    ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
+                AccessibleIconPicker(title: "Icon", symbols: symbols, selection: $symbolName)
+                Toggle("Stay on screen until I tick it off (folds to top orb)", isOn: $staysUntilCheckedOff)
+
+                InlineValidationMessage(
+                    message: isTitleBlank ? "Enter a title for this reminder before saving." : nil
+                )
+
+                HStack {
+                    Spacer()
+                    Button("Cancel") {
+                        if currentSnapshot != initialSnapshot {
+                            showDiscardAlert = true
+                        } else {
+                            onCancel()
+                        }
+                    }
+                    Button(isEditing ? "Save" : "Create") {
+                        onSave(CustomWellnessReminder(
+                            id: existingID ?? UUID(),
+                            title: title,
+                            message: message,
+                            symbolName: symbolName,
+                            intervalMinutes: intervalMinutes,
+                            size: size,
+                            position: position,
+                            sound: sound,
+                            staysUntilCheckedOff: staysUntilCheckedOff,
+                            isEnabled: preservedIsEnabled
+                        ))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.ctaTeal)
+                    .disabled(isTitleBlank)
+                }
             }
+            .padding(20)
         }
-        .padding(20)
-        .frame(width: 420)
+        .frame(minWidth: 420, idealWidth: 460, maxHeight: 580)
         .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {
             Button("Keep Editing", role: .cancel) {}
             Button("Discard", role: .destructive, action: onCancel)

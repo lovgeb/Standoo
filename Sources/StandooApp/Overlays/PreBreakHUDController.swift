@@ -106,7 +106,7 @@ public final class PreBreakHUDController {
         }
     }
 
-    public func updateCursorCountdown(secondsRemaining: Int?) {
+    public func updateCursorCountdown(secondsRemaining: Int?, pauseAnimations: Bool = false) {
         guard let seconds = secondsRemaining else {
             cursorTimer?.invalidate()
             cursorTimer = nil

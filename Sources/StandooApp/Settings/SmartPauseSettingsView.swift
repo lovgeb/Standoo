@@ -96,6 +96,7 @@ struct SmartPauseSettingsView: View {
                                 }
                             }
                         ))
+                        .accessibilityHint("Turning this switch on excludes \(dev.name) from meeting detection.")
                     }
 
                     ForEach(disconnectedIgnoredMicUIDs, id: \.self) { uid in
@@ -232,20 +233,21 @@ struct SmartPauseSettingsView: View {
                             Text(rule.bundleIdentifier).font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Picker("", selection: $rule.triggerMode) {
+                        HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
                             ForEach(DeepFocusTriggerMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
                         }
-                        .labelsHidden()
                         .frame(maxWidth: 210)
-                        Button(role: .destructive) {
+                        ScopedRowActionButton(
+                            "Delete",
+                            accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
+                            role: .destructive
+                        ) {
                             coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
-                        } label: {
-                            Image(systemName: "trash")
                         }
-                        .buttonStyle(.borderless)
-                        .help("Remove Deep Focus App")
+                        .controlSize(.small)
+                        .minimumHitTarget()
                     }
                     .contextMenu {
                         Button("Delete", role: .destructive) {
