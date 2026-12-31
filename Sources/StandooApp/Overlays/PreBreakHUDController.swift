@@ -4,11 +4,11 @@ import SwiftUI
 
 @MainActor
 public final class PreBreakHUDController {
-    private var hudPanel: NSPanel?
-    private var cursorPanel: NSPanel?
-    private var overtimePanel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
-    private var overtimeDismissWorkItem: DispatchWorkItem?
+    private var hudPanel: AccessibleOverlayPanel?
+    private var cursorPanel: AccessibleOverlayPanel?
+    private var overtimePanel: AccessibleOverlayPanel?
+    private let preBreakDismissTimer = PausableDismissTimer()
+    private let overtimeDismissTimer = PausableDismissTimer()
     private var cursorTimer: Timer?
 
     public var onStartNow: (() -> Void)?
@@ -23,8 +23,19 @@ public final class PreBreakHUDController {
         visibleSeconds: Int,
         settings: AppSettings
     ) {
-        dismissWorkItem?.cancel()
+        preBreakDismissTimer.cancel()
         let panel = ensureHUDPanel()
+        panel.onEscape = { [weak self] in
+            self?.hidePreBreakBanner()
+        }
+        panel.onKeyStatusChanged = { [weak self] isKey in
+            if isKey {
+                self?.preBreakDismissTimer.pause(reason: "focus")
+            } else {
+                self?.preBreakDismissTimer.resume(reason: "focus")
+            }
+        }
+
         let view = PreBreakBannerView(
             nextKind: nextKind,
             secondsRemaining: secondsRemaining,
@@ -47,6 +58,13 @@ public final class PreBreakHUDController {
             },
             onDismiss: { [weak self] in
                 self?.hidePreBreakBanner()
+            },
+            onHoverChanged: { [weak self] hovering in
+                if hovering {
+                    self?.preBreakDismissTimer.pause(reason: "hover")
+                } else {
+                    self?.preBreakDismissTimer.resume(reason: "hover")
+                }
             }
         )
         panel.contentView = NSHostingView(rootView: view)
@@ -57,24 +75,32 @@ public final class PreBreakHUDController {
             let y = screen.visibleFrame.maxY - height - 20
             panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         }
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            panel.animator().alphaValue = 1
-        }
+        panel.fadeIn(duration: 0.25)
 
-        let work = DispatchWorkItem { [weak self] in
+        let summary = TimeFormatting.formatDurationSummary(secondsRemaining)
+        let focusHint = settings.hotKeys.focusActiveHUD.isEnabled
+            ? " Press \(settings.hotKeys.focusActiveHUD.displayLabel) to focus actions."
+            : ""
+        AccessibilityAnnouncer.shared.announce(
+            "\(nextKind.displayTitle) in \(summary).\(focusHint)",
+            priority: .medium
+        )
+
+        let duration: TimeInterval? = settings.autoDismissNotifications ? TimeInterval(max(3, visibleSeconds)) : nil
+        preBreakDismissTimer.start(duration: duration) { [weak self] in
             self?.hidePreBreakBanner()
         }
-        dismissWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(max(3, visibleSeconds)), execute: work)
+        if NSWorkspace.shared.isVoiceOverEnabled && panel.isKeyWindow {
+            preBreakDismissTimer.pause(reason: "focus")
+        }
     }
 
     public func hidePreBreakBanner() {
-        dismissWorkItem?.cancel()
-        dismissWorkItem = nil
-        hudPanel?.orderOut(nil)
+        preBreakDismissTimer.cancel()
+        if let panel = hudPanel {
+            OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+            panel.orderOut(nil)
+        }
     }
 
     public func updateCursorCountdown(secondsRemaining: Int?) {
@@ -100,17 +126,35 @@ public final class PreBreakHUDController {
         }
     }
 
-    public func showOvertimeNudge(overtimeSeconds: Int) {
-        overtimeDismissWorkItem?.cancel()
+    public func showOvertimeNudge(overtimeSeconds: Int, settings: AppSettings = .default) {
+        overtimeDismissTimer.cancel()
         let panel = ensureOvertimePanel()
+        panel.onEscape = { [weak self] in
+            self?.hideOvertimeNudge()
+        }
+        panel.onKeyStatusChanged = { [weak self] isKey in
+            if isKey {
+                self?.overtimeDismissTimer.pause(reason: "focus")
+            } else {
+                self?.overtimeDismissTimer.resume(reason: "focus")
+            }
+        }
+
         let view = OvertimeNudgeView(
             overtimeSeconds: overtimeSeconds,
             onTakeBreak: { [weak self] in
-                self?.overtimePanel?.orderOut(nil)
+                self?.hideOvertimeNudge()
                 self?.onStartNow?()
             },
             onDismiss: { [weak self] in
-                self?.overtimePanel?.orderOut(nil)
+                self?.hideOvertimeNudge()
+            },
+            onHoverChanged: { [weak self] hovering in
+                if hovering {
+                    self?.overtimeDismissTimer.pause(reason: "hover")
+                } else {
+                    self?.overtimeDismissTimer.resume(reason: "hover")
+                }
             }
         )
         panel.contentView = NSHostingView(rootView: view)
@@ -122,11 +166,42 @@ public final class PreBreakHUDController {
             panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
         }
         panel.orderFrontRegardless()
-        let work = DispatchWorkItem { [weak self] in
-            self?.overtimePanel?.orderOut(nil)
+
+        let summary = TimeFormatting.formatDurationSummary(overtimeSeconds)
+        AccessibilityAnnouncer.shared.announce(
+            "Overtime: plus \(summary). You've been focused longer than planned. Take a break or dismiss.",
+            priority: .high
+        )
+
+        let duration: TimeInterval? = settings.autoDismissNotifications
+            ? TimeInterval(max(3, settings.overtimeNudgeDurationSeconds))
+            : nil
+        overtimeDismissTimer.start(duration: duration) { [weak self] in
+            self?.hideOvertimeNudge()
         }
-        overtimeDismissWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 9.0, execute: work)
+    }
+
+    public func hideOvertimeNudge() {
+        overtimeDismissTimer.cancel()
+        if let panel = overtimePanel {
+            OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+            panel.orderOut(nil)
+        }
+    }
+
+    /// Promotes the topmost visible interactive HUD panel (pre-break banner or overtime nudge)
+    /// to key status when the user invokes the global "Focus active HUD" shortcut.
+    @discardableResult
+    public func focusIfVisible() -> Bool {
+        if let panel = hudPanel, panel.isVisible {
+            OverlayFocusCoordinator.shared.activateAndFocus(panel: panel, setInitialFocus: true)
+            return true
+        }
+        if let panel = overtimePanel, panel.isVisible {
+            OverlayFocusCoordinator.shared.activateAndFocus(panel: panel, setInitialFocus: true)
+            return true
+        }
+        return false
     }
 
     private func positionNearCursor(_ panel: NSPanel) {
@@ -136,41 +211,29 @@ public final class PreBreakHUDController {
         panel.setFrame(NSRect(x: loc.x + 18, y: loc.y - h - 12, width: w, height: h), display: false)
     }
 
-    private func ensureHUDPanel() -> NSPanel {
+    private func ensureHUDPanel() -> AccessibleOverlayPanel {
         if let existing = hudPanel { return existing }
-        let p = makeFloatingPanel(width: 390, height: 68)
+        let p = OverlayPanelFactory.makeFloatingPanel(size: CGSize(width: 390, height: 68))
         hudPanel = p
         return p
     }
 
-    private func ensureCursorPanel() -> NSPanel {
+    private func ensureCursorPanel() -> AccessibleOverlayPanel {
         if let existing = cursorPanel { return existing }
-        let p = makeFloatingPanel(width: 76, height: 30)
-        p.ignoresMouseEvents = true
+        let p = OverlayPanelFactory.makeFloatingPanel(
+            size: CGSize(width: 76, height: 30),
+            ignoresMouseEvents: true,
+            allowsKeyFocus: false
+        )
         cursorPanel = p
         return p
     }
 
-    private func ensureOvertimePanel() -> NSPanel {
+    private func ensureOvertimePanel() -> AccessibleOverlayPanel {
         if let existing = overtimePanel { return existing }
-        let p = makeFloatingPanel(width: 340, height: 58)
+        let p = OverlayPanelFactory.makeFloatingPanel(size: CGSize(width: 340, height: 58))
         overtimePanel = p
         return p
-    }
-
-    private func makeFloatingPanel(width: CGFloat, height: CGFloat) -> NSPanel {
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        return panel
     }
 }
 
@@ -182,6 +245,7 @@ private struct PreBreakBannerView: View {
     let onPostponeFive: () -> Void
     let onSecondaryAction: () -> Void
     let onDismiss: () -> Void
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -218,8 +282,10 @@ private struct PreBreakBannerView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.secondary)
+                    .padding(5)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+            .accessibilityLabel("Dismiss pre-break banner")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -229,6 +295,7 @@ private struct PreBreakBannerView: View {
         .overlay(
             Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
         )
+        .onHover(perform: onHoverChanged)
     }
 }
 
@@ -255,6 +322,7 @@ private struct OvertimeNudgeView: View {
     let overtimeSeconds: Int
     let onTakeBreak: () -> Void
     let onDismiss: () -> Void
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -277,12 +345,15 @@ private struct OvertimeNudgeView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.secondary)
+                    .padding(5)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+            .accessibilityLabel("Dismiss overtime nudge")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DesignTokens.accentAmber.opacity(0.35), lineWidth: 1))
+        .onHover(perform: onHoverChanged)
     }
 }

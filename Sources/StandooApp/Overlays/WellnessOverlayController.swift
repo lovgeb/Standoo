@@ -6,10 +6,10 @@ import SwiftUI
 /// persistent tick-off orb folding, and combined reminder presentation.
 @MainActor
 public final class WellnessOverlayController {
-    private var panel: NSPanel?
-    private var ripplePanel: NSPanel?
-    private var orbPanel: NSPanel?
-    private var dismissWorkItem: DispatchWorkItem?
+    private var panel: AccessibleOverlayPanel?
+    private var ripplePanel: AccessibleOverlayPanel?
+    private var orbPanel: AccessibleOverlayPanel?
+    private let dismissTimer = PausableDismissTimer()
     private var activeReminders: [DueWellnessReminder] = []
     private var foldedCheckOffReminders: [DueWellnessReminder] = []
     private var lastConfig: WellnessConfig = .default
@@ -32,7 +32,7 @@ public final class WellnessOverlayController {
         }
 
         activeReminders = reminders
-        dismissWorkItem?.cancel()
+        dismissTimer.cancel()
 
         if config.rippleScreenOnReminder {
             playScreenRipple()
@@ -40,31 +40,65 @@ public final class WellnessOverlayController {
 
         renderActivePanel()
 
+        let titles = reminders.map { "\($0.title): \($0.message)" }.joined(separator: " ")
+        AccessibilityAnnouncer.shared.announce(
+            "Wellness reminder. \(titles)",
+            priority: .medium
+        )
+
         let hasPersistent = reminders.contains { $0.staysUntilCheckedOff }
-        if !hasPersistent {
-            let work = DispatchWorkItem { [weak self] in
+        if !hasPersistent && config.autoDismissEnabled {
+            dismissTimer.start(duration: TimeInterval(max(3, config.displayDurationSeconds))) { [weak self] in
                 self?.dismissCurrent(foldPersistent: false)
             }
-            dismissWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(max(3, config.displayDurationSeconds)), execute: work)
         }
     }
 
     public func hideAll() {
-        dismissWorkItem?.cancel()
-        panel?.orderOut(nil)
+        dismissTimer.cancel()
+        if let panel = panel {
+            OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+            panel.orderOut(nil)
+        }
         ripplePanel?.orderOut(nil)
         activeReminders.removeAll()
     }
 
+    @discardableResult
+    public func focusIfVisible() -> Bool {
+        if let panel = panel, panel.isVisible {
+            OverlayFocusCoordinator.shared.activateAndFocus(panel: panel, setInitialFocus: true)
+            return true
+        }
+        if let orb = orbPanel, orb.isVisible {
+            OverlayFocusCoordinator.shared.activateAndFocus(panel: orb, setInitialFocus: true)
+            return true
+        }
+        return false
+    }
+
     private func renderActivePanel() {
         guard !activeReminders.isEmpty else {
-            panel?.orderOut(nil)
+            if let panel = panel {
+                OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+                panel.orderOut(nil)
+            }
             return
         }
         let primary = activeReminders[0]
         let dims = panelSize(for: primary.size, count: activeReminders.count)
         let targetPanel = ensurePanel(size: dims)
+        targetPanel.onEscape = { [weak self] in
+            self?.dismissCurrent(foldPersistent: true)
+        }
+        targetPanel.onKeyStatusChanged = { [weak self] isKey in
+            if isKey {
+                self?.dismissTimer.pause(reason: "focus")
+            } else {
+                self?.dismissTimer.resume(reason: "focus")
+            }
+        }
+
         let view = WellnessBannerView(
             reminders: activeReminders,
             onCheckOff: { [weak self] sourceId in
@@ -72,6 +106,13 @@ public final class WellnessOverlayController {
             },
             onDismiss: { [weak self] in
                 self?.dismissCurrent(foldPersistent: true)
+            },
+            onHoverChanged: { [weak self] hovering in
+                if hovering {
+                    self?.dismissTimer.pause(reason: "hover")
+                } else {
+                    self?.dismissTimer.resume(reason: "hover")
+                }
             }
         )
         targetPanel.contentView = NSHostingView(rootView: view)
@@ -79,12 +120,7 @@ public final class WellnessOverlayController {
             let frame = computeFrame(size: dims, position: primary.position, in: screen.visibleFrame)
             targetPanel.setFrame(frame, display: true)
         }
-        targetPanel.alphaValue = 0
-        targetPanel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.28
-            targetPanel.animator().alphaValue = 1
-        }
+        targetPanel.fadeIn(duration: 0.28)
     }
 
     private func checkOff(sourceId: String) {
@@ -92,19 +128,26 @@ public final class WellnessOverlayController {
         activeReminders.removeAll { $0.sourceId == sourceId }
         foldedCheckOffReminders.removeAll { $0.sourceId == sourceId }
         if activeReminders.isEmpty {
-            dismissWorkItem?.cancel()
-            panel?.orderOut(nil)
+            dismissTimer.cancel()
+            if let panel = panel {
+                OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+                panel.orderOut(nil)
+            }
         } else {
             renderActivePanel()
         }
         if foldedCheckOffReminders.isEmpty {
-            orbPanel?.orderOut(nil)
+            if let orb = orbPanel {
+                OverlayFocusCoordinator.shared.releaseFocus(for: orb)
+                orb.orderOut(nil)
+            }
         } else {
             showFoldedOrb()
         }
     }
 
     private func dismissCurrent(foldPersistent: Bool) {
+        dismissTimer.cancel()
         if foldPersistent {
             for item in activeReminders where item.staysUntilCheckedOff {
                 if !foldedCheckOffReminders.contains(where: { $0.sourceId == item.sourceId }) {
@@ -115,28 +158,46 @@ public final class WellnessOverlayController {
                 showFoldedOrb()
             }
         }
-        panel?.orderOut(nil)
+        if let panel = panel {
+            OverlayFocusCoordinator.shared.releaseFocus(for: panel)
+            panel.orderOut(nil)
+        }
         activeReminders.removeAll()
     }
 
     private func showFoldedOrb() {
         guard let first = foldedCheckOffReminders.first else {
-            orbPanel?.orderOut(nil)
+            if let orb = orbPanel {
+                OverlayFocusCoordinator.shared.releaseFocus(for: orb)
+                orb.orderOut(nil)
+            }
             return
         }
         let p = ensureOrbPanel()
+        p.onEscape = { [weak p] in
+            if let p = p {
+                OverlayFocusCoordinator.shared.releaseFocus(for: p)
+            }
+        }
+        let count = foldedCheckOffReminders.count
         let view = Button { [weak self] in
             guard let self = self else { return }
             let pending = self.foldedCheckOffReminders
             self.foldedCheckOffReminders.removeAll()
-            self.orbPanel?.orderOut(nil)
+            if let orb = self.orbPanel {
+                OverlayFocusCoordinator.shared.releaseFocus(for: orb)
+                orb.orderOut(nil)
+            }
             self.show(reminders: pending, config: self.lastConfig)
+            if let panel = self.panel {
+                OverlayFocusCoordinator.shared.activateAndFocus(panel: panel, setInitialFocus: true)
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: first.symbolName)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DesignTokens.accentMint)
-                Text("\(foldedCheckOffReminders.count)")
+                Text("\(count)")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
             }
             .padding(.horizontal, 10)
@@ -144,7 +205,8 @@ public final class WellnessOverlayController {
             .background(Capsule().fill(.ultraThickMaterial))
             .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.55), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
+        .accessibilityLabel("Reopen \(count) pending wellness reminder\(count == 1 ? "" : "s")")
 
         p.contentView = NSHostingView(rootView: view)
         if let screen = NSScreen.main {
@@ -156,19 +218,11 @@ public final class WellnessOverlayController {
     private func playScreenRipple() {
         guard let screen = NSScreen.main else { return }
         if ripplePanel == nil {
-            let rp = NSPanel(
-                contentRect: screen.frame,
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false,
-                screen: screen
+            ripplePanel = OverlayPanelFactory.makeScreenSaverPanel(
+                screen: screen,
+                ignoresMouseEvents: true,
+                allowsKeyFocus: false
             )
-            rp.level = .screenSaver
-            rp.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            rp.isOpaque = false
-            rp.backgroundColor = .clear
-            rp.ignoresMouseEvents = true
-            ripplePanel = rp
         }
         guard let rp = ripplePanel else { return }
         rp.setFrame(screen.frame, display: true)
@@ -221,36 +275,16 @@ public final class WellnessOverlayController {
         return NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
-    private func ensurePanel(size: CGSize) -> NSPanel {
+    private func ensurePanel(size: CGSize) -> AccessibleOverlayPanel {
         if let existing = panel { return existing }
-        let p = NSPanel(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
+        let p = OverlayPanelFactory.makeFloatingPanel(size: size)
         panel = p
         return p
     }
 
-    private func ensureOrbPanel() -> NSPanel {
+    private func ensureOrbPanel() -> AccessibleOverlayPanel {
         if let existing = orbPanel { return existing }
-        let p = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 56, height: 28),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        p.level = .floating
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
+        let p = OverlayPanelFactory.makeFloatingPanel(size: CGSize(width: 56, height: 28))
         orbPanel = p
         return p
     }
@@ -260,6 +294,7 @@ private struct WellnessBannerView: View {
     let reminders: [DueWellnessReminder]
     let onCheckOff: (String) -> Void
     let onDismiss: () -> Void
+    let onHoverChanged: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -310,8 +345,10 @@ private struct WellnessBannerView: View {
                     .foregroundStyle(.secondary)
                     .padding(8)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+            .accessibilityLabel("Dismiss wellness reminder")
         }
+        .onHover(perform: onHoverChanged)
     }
 }
 
