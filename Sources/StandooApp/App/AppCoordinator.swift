@@ -575,8 +575,6 @@ public final class AppCoordinator {
                 naturalBreakToastController.show(decision: decision, settings: settings)
             case .showOvertimeNudge(let overtimeSeconds):
                 preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds, settings: settings)
-            case .showPlannedBreakPrompt(let item, let remaining):
-                startPlannedBreakNow(item, remainingSeconds: remaining)
             case .lockScreen:
                 lockMacScreen()
             case .statsUpdated:
