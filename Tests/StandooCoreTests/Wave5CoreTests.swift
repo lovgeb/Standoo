@@ -262,11 +262,11 @@ final class Wave5CoreTests: XCTestCase {
 
         // Smart paused, Away, Stopped, Outside Office Hours
         XCTAssertEqual(
-            MenuBarStateFormatter.title(mode: .timeOnly, state: .smartPaused(reasons: [.meeting]), secondsUntilNextBreak: 720, now: now),
+            MenuBarStateFormatter.title(mode: .timeOnly, state: .smartPaused(reasons: [.meeting], cooldownRemaining: nil), secondsUntilNextBreak: 720, now: now),
             "Smart"
         )
         XCTAssertEqual(
-            MenuBarStateFormatter.title(mode: .timeOnly, state: .idleAway, secondsUntilNextBreak: 720, now: now),
+            MenuBarStateFormatter.title(mode: .timeOnly, state: .idleAway(since: now), secondsUntilNextBreak: 720, now: now),
             "Away"
         )
         XCTAssertEqual(
