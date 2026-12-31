@@ -108,12 +108,13 @@ public final class SettingsWindowController {
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
-            styleMask: [.titled, .closable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Welcome to Standoo"
         window.titlebarAppearsTransparent = true
+        window.minSize = NSSize(width: 640, height: 480)
         window.isReleasedWhenClosed = false
         window.center()
         window.contentView = NSHostingView(rootView: OnboardingView(coordinator: coordinator) { [weak self] in

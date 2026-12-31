@@ -4,6 +4,8 @@ import SwiftUI
 struct SoundsAndShortcutsSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
 
+    @ScaledMetric(relativeTo: .caption) private var volumeLabelMinWidth: CGFloat = 36
+
     var body: some View {
         Form {
             Section("Sound Effects") {
@@ -12,10 +14,15 @@ struct SoundsAndShortcutsSettingsView: View {
                 soundPicker(title: "Break end sound", selection: $coordinator.settings.breakEndSound)
                 HStack {
                     Text("Volume")
-                    Slider(value: $coordinator.settings.soundVolume, in: 0.0...1.0)
+                    Slider(value: $coordinator.settings.soundVolume, in: 0.0...1.0) {
+                        Text("Sound volume")
+                    }
+                    .accessibilityLabel("Sound volume")
+                    .accessibilityValue("\(Int(coordinator.settings.soundVolume * 100)) percent")
                     Text("\(Int(coordinator.settings.soundVolume * 100))%")
                         .font(.caption.monospacedDigit())
-                        .frame(width: 36, alignment: .trailing)
+                        .frame(minWidth: volumeLabelMinWidth, alignment: .trailing)
+                        .decorativeAccessibilityHidden()
                 }
             }
 
@@ -40,10 +47,11 @@ struct SoundsAndShortcutsSettingsView: View {
                     Text(sound.displayName).tag(sound)
                 }
             }
-            Button("Play") {
+            ScopedRowActionButton("Play", accessibilityLabel: "Play \(title)") {
                 SoundEngine.shared.play(selection.wrappedValue, volume: coordinator.settings.soundVolume)
             }
             .controlSize(.small)
+            .minimumHitTarget()
             .disabled(selection.wrappedValue == .none)
         }
     }
@@ -53,12 +61,11 @@ struct SoundsAndShortcutsSettingsView: View {
             Text(title)
             Spacer()
             Text(binding.wrappedValue.displayLabel)
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .font(DesignTokens.Typography.shortcutBadge)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08)))
-            Toggle("", isOn: binding.isEnabled)
-                .labelsHidden()
+            HiddenLabelToggle("Enable \(title) shortcut", isOn: binding.isEnabled)
         }
     }
 }

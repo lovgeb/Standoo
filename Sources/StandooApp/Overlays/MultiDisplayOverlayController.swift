@@ -69,6 +69,17 @@ public final class MultiDisplayOverlayController {
 
     public func hide(settings: AppSettings) {
         guard !entries.isEmpty else { return }
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
+
+        if reduceMotion {
+            entries.forEach { $0.window.orderOut(nil) }
+            entries.removeAll()
+            capturedImages.removeAll()
+            cachedWallpapers.removeAll()
+            currentSession = nil
+            isSplitOpen = false
+            return
+        }
 
         if settings.breakScreenStyle == .splitScreen, let session = currentSession {
             isSplitOpen = false
@@ -113,12 +124,14 @@ public final class MultiDisplayOverlayController {
 
     private func presentWindows(session: ActiveBreakSession, settings: AppSettings) {
         guard currentSession?.id == session.id else { return }
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
         entries.forEach { $0.window.orderOut(nil) }
         entries.removeAll()
 
         let screens = NSScreen.screens
         let primaryScreen = NSScreen.main ?? screens.first
         primaryDisplayID = primaryScreen.map { screenID(for: $0) } ?? 0
+        let initialSplitOpen = reduceMotion
 
         for screen in screens {
             let displayID = screenID(for: screen)
@@ -137,7 +150,7 @@ public final class MultiDisplayOverlayController {
             panel.hasShadow = false
             panel.ignoresMouseEvents = false
             panel.hidesOnDeactivate = false
-            panel.alphaValue = settings.breakScreenStyle == .splitScreen ? 1.0 : 0.0
+            panel.alphaValue = (reduceMotion || settings.breakScreenStyle == .splitScreen) ? 1.0 : 0.0
 
             let view = makeOverlayView(
                 session: session,
@@ -145,7 +158,7 @@ public final class MultiDisplayOverlayController {
                 isPrimary: isPrimary,
                 desktopImage: capturedImages[displayID],
                 wallpaperImage: cachedWallpapers[displayID],
-                splitOpen: false,
+                splitOpen: initialSplitOpen,
                 canPostpone: currentCanPostpone
             )
             let host = NSHostingView(rootView: view)
@@ -155,6 +168,11 @@ public final class MultiDisplayOverlayController {
             panel.orderFrontRegardless()
 
             entries.append(OverlayPanelEntry(window: panel, host: host, displayID: displayID))
+        }
+
+        if reduceMotion {
+            isSplitOpen = true
+            return
         }
 
         if settings.breakScreenStyle == .splitScreen {

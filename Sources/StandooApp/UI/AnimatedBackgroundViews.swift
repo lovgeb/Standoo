@@ -3,30 +3,87 @@ import StandooCore
 import SwiftUI
 
 /// Renders all 6 calm animated break backgrounds purely with TimelineView + Canvas (macOS 14+ safe).
+/// Respects macOS Reduce Motion and in-app Pause Animations, rendering a static frame at t = 0 when reduced/paused.
 struct AnimatedBackgroundView: View {
     let preset: AnimatedBackgroundPreset
+    var isPaused: Binding<Bool>? = nil
+    var isPausedValue: Bool = false
+    var showsPauseControl: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var envReduceMotion
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
+
+    private var effectivePaused: Bool {
+        isPaused?.wrappedValue ?? isPausedValue
+    }
+
+    private var shouldFreeze: Bool {
+        motionPolicy.shouldReduceMotion(
+            environmentReduceMotion: envReduceMotion,
+            pauseAnimations: effectivePaused
+        )
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                switch preset {
-                case .aurora:
-                    drawAurora(context: &context, size: size, t: t)
-                case .vortex:
-                    drawVortex(context: &context, size: size, t: t)
-                case .nebula:
-                    drawNebula(context: &context, size: size, t: t)
-                case .galaxy:
-                    drawGalaxy(context: &context, size: size, t: t)
-                case .oceanDrift:
-                    drawOceanDrift(context: &context, size: size, t: t)
-                case .warmDusk:
-                    drawWarmDusk(context: &context, size: size, t: t)
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if shouldFreeze {
+                    Canvas { context, size in
+                        drawPreset(context: &context, size: size, t: 0)
+                    }
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        Canvas { context, size in
+                            drawPreset(context: &context, size: size, t: t)
+                        }
+                    }
                 }
             }
+            .ignoresSafeArea()
+            .decorativeAccessibilityHidden()
+
+            if showsPauseControl, let pauseBinding = isPaused {
+                let paused = pauseBinding.wrappedValue
+                Button {
+                    pauseBinding.wrappedValue.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: paused ? "play.fill" : "pause.fill")
+                            .font(.caption2.weight(.semibold))
+                            .decorativeAccessibilityHidden()
+                        Text(paused ? "Resume Motion" : "Pause Motion")
+                            .font(DesignTokens.Typography.caption2Emphasis)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                    .minimumHitTarget(minSize: 24)
+                }
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
+                .accessibilityLabel(paused ? "Resume background animation" : "Pause background animation")
+                .padding(8)
+            }
         }
-        .ignoresSafeArea()
+    }
+
+    private func drawPreset(context: inout GraphicsContext, size: CGSize, t: Double) {
+        switch preset {
+        case .aurora:
+            drawAurora(context: &context, size: size, t: t)
+        case .vortex:
+            drawVortex(context: &context, size: size, t: t)
+        case .nebula:
+            drawNebula(context: &context, size: size, t: t)
+        case .galaxy:
+            drawGalaxy(context: &context, size: size, t: t)
+        case .oceanDrift:
+            drawOceanDrift(context: &context, size: size, t: t)
+        case .warmDusk:
+            drawWarmDusk(context: &context, size: size, t: t)
+        }
     }
 
     private func drawBaseGradient(context: inout GraphicsContext, size: CGSize, colors: [Color]) {

@@ -1,3 +1,4 @@
+import Accessibility
 import Charts
 import StandooCore
 import SwiftUI
@@ -5,17 +6,27 @@ import SwiftUI
 struct StatsDashboardView: View {
     @ObservedObject var coordinator: AppCoordinator
 
+    @ScaledMetric(relativeTo: .title) private var scoreGaugeSize: CGFloat = 118
+
     var body: some View {
         let stats = coordinator.todayStats
         let score = coordinator.currentScore
         let recent = coordinator.recentSevenDaysStats()
+        let recentScores: [(day: DailyStats, score: Int, spokenDate: String)] = recent.map { day in
+            let dayScore = ScreenScoreCalculator.calculate(
+                stats: day,
+                targetIntervalMinutes: coordinator.settings.workIntervalMinutes
+            ).totalScore
+            return (day: day, score: dayScore, spokenDate: Self.spokenDate(from: day.dateKey))
+        }
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Stats & Screen Score")
-                            .font(.title2.bold())
+                            .font(DesignTokens.Typography.sectionTitle)
+                            .accessibilityAddTraits(.isHeader)
                         Text("Today · \(stats.dateKey)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -27,31 +38,37 @@ struct StatsDashboardView: View {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
                     .controlSize(.small)
+                    .minimumHitTarget()
                 }
 
                 // Score hero card
                 HStack(spacing: 24) {
                     ZStack {
                         Circle()
-                            .stroke(Color.primary.opacity(0.10), lineWidth: 12)
+                            .stroke(DesignTokens.controlTrack, lineWidth: 12)
+                            .decorativeAccessibilityHidden()
                         Circle()
                             .trim(from: 0, to: CGFloat(score.totalScore) / 100.0)
                             .stroke(DesignTokens.scoreColor(for: score.totalScore), style: StrokeStyle(lineWidth: 12, lineCap: .round))
                             .rotationEffect(.degrees(-90))
+                            .decorativeAccessibilityHidden()
                         VStack(spacing: 2) {
                             Text("\(score.totalScore)")
-                                .font(.system(size: 34, weight: .bold, design: .rounded))
+                                .font(DesignTokens.Typography.scoreValue)
                                 .monospacedDigit()
                             Text(score.gradeLabel)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .frame(width: 118, height: 118)
+                    .frame(width: scoreGaugeSize, height: scoreGaugeSize)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Screen Score")
+                    .accessibilityValue("\(score.totalScore) out of 100, \(score.gradeLabel)")
 
                     VStack(alignment: .leading, spacing: 12) {
-                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.accentTeal)
-                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.accentMint)
+                        scoreBar(title: "Session Discipline", value: score.sessionDisciplineScore, max: 60, color: DesignTokens.textTeal)
+                        scoreBar(title: "Break Adherence", value: score.breakAdherenceScore, max: 40, color: DesignTokens.textMint)
                         Text("Advance skips deduct 4 points; regular skips deduct 6 points. Keep sessions close to your \(coordinator.settings.workIntervalMinutes)m rhythm.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -68,26 +85,30 @@ struct StatsDashboardView: View {
                     metricCard(title: "Longest Session", value: TimeFormatting.formatDurationSummary(score.longestSessionSeconds), icon: "flame")
                 }
 
-                // 7-day Screen Score trend chart
+                // 7-day Screen Score trend chart with Audio Graphs support
                 VStack(alignment: .leading, spacing: 10) {
                     Text("7-Day Screen Score Trend")
                         .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     Chart {
-                        ForEach(recent) { day in
-                            let dayScore = ScreenScoreCalculator.calculate(
-                                stats: day,
-                                targetIntervalMinutes: coordinator.settings.workIntervalMinutes
-                            ).totalScore
+                        ForEach(recentScores, id: \.day.id) { entry in
                             BarMark(
-                                x: .value("Day", String(day.dateKey.suffix(5))),
-                                y: .value("Score", dayScore)
+                                x: .value("Day", String(entry.day.dateKey.suffix(5))),
+                                y: .value("Score", entry.score)
                             )
-                            .foregroundStyle(DesignTokens.scoreColor(for: dayScore).gradient)
+                            .foregroundStyle(DesignTokens.scoreColor(for: entry.score).gradient)
                             .cornerRadius(5)
+                            .accessibilityLabel(entry.spokenDate)
+                            .accessibilityValue("\(entry.score) out of 100")
                         }
                     }
                     .chartYScale(domain: 0...100)
-                    .frame(height: 170)
+                    .frame(minHeight: 170)
+                    .accessibilityChartDescriptor(
+                        SevenDayScoreChartDescriptor(
+                            entries: recentScores.map { ($0.spokenDate, $0.score) }
+                        )
+                    )
                 }
                 .glassCard(cornerRadius: 14, padding: 16)
 
@@ -110,6 +131,7 @@ struct StatsDashboardView: View {
                     HStack {
                         Text("Browser Domain Tracking (Privacy-First)")
                             .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
                         Spacer()
                         Toggle("Track App Usage", isOn: $coordinator.settings.trackAppUsage)
                             .toggleStyle(.switch)
@@ -141,15 +163,19 @@ struct StatsDashboardView: View {
             ProgressView(value: Double(value), total: Double(max))
                 .tint(color)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value) out of \(max)")
     }
 
     private func metricCard(title: String, value: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(DesignTokens.accentTeal)
+                .font(DesignTokens.Typography.calloutEmphasis)
+                .foregroundStyle(DesignTokens.textTeal)
+                .decorativeAccessibilityHidden()
             Text(value)
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(DesignTokens.Typography.metricValue)
                 .monospacedDigit()
             Text(title)
                 .font(.caption)
@@ -157,11 +183,15 @@ struct StatsDashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 12, padding: 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title): \(value)")
     }
 
     private func usageListCard(title: String, items: [(name: String, seconds: Int)], emptyText: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             if items.isEmpty {
                 Text(emptyText)
                     .font(.caption)
@@ -170,17 +200,21 @@ struct StatsDashboardView: View {
             } else {
                 let maxSec = max(1, items.first?.seconds ?? 1)
                 ForEach(Array(items.prefix(6).enumerated()), id: \.offset) { _, row in
+                    let formatted = TimeFormatting.formatDurationSummary(row.seconds)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
-                            Text(row.name).font(.caption.weight(.medium)).lineLimit(1)
+                            Text(row.name).font(.caption.weight(.medium))
                             Spacer()
-                            Text(TimeFormatting.formatDurationSummary(row.seconds))
+                            Text(formatted)
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         ProgressView(value: Double(row.seconds), total: Double(maxSec))
-                            .tint(DesignTokens.accentTeal)
+                            .tint(DesignTokens.textTeal)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.name)
+                    .accessibilityValue(formatted)
                 }
             }
         }
@@ -198,5 +232,72 @@ struct StatsDashboardView: View {
         stats.websiteUsageSeconds
             .map { (key, secs) in (name: key, seconds: secs) }
             .sorted { $0.seconds > $1.seconds }
+    }
+
+    private static let keyParser: DateFormatter = {
+        let df = DateFormatter()
+        df.calendar = Calendar(identifier: .gregorian)
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    private static let spokenFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateStyle = .long
+        df.timeStyle = .none
+        return df
+    }()
+
+    private static func spokenDate(from dateKey: String) -> String {
+        if let date = keyParser.date(from: dateKey) {
+            return spokenFormatter.string(from: date)
+        }
+        return dateKey
+    }
+}
+
+private struct SevenDayScoreChartDescriptor: AXChartDescriptorRepresentable {
+    let entries: [(dateLabel: String, score: Int)]
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let xAxis = AXCategoricalDataAxisDescriptor(
+            title: "Date",
+            categoryOrder: entries.map(\.dateLabel)
+        )
+        let yAxis = AXNumericDataAxisDescriptor(
+            title: "Screen Score",
+            range: 0...100,
+            gridlinePositions: [0, 25, 50, 75, 100]
+        ) { value in
+            "\(Int(value.rounded())) out of 100"
+        }
+        let points = entries.map { entry in
+            AXDataPoint(
+                x: entry.dateLabel,
+                y: Double(entry.score),
+                label: "\(entry.dateLabel): \(entry.score) out of 100"
+            )
+        }
+        let series = AXDataSeriesDescriptor(
+            name: "Daily Screen Score",
+            isContinuous: false,
+            dataPoints: points
+        )
+        let scores = entries.map(\.score)
+        let summary: String
+        if let minScore = scores.min(), let maxScore = scores.max() {
+            summary = "7-day Screen Score trend ranging from \(minScore) to \(maxScore) out of 100."
+        } else {
+            summary = "No daily Screen Score data recorded yet."
+        }
+        return AXChartDescriptor(
+            title: "7-Day Screen Score Trend",
+            summary: summary,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            additionalAxes: [],
+            series: [series]
+        )
     }
 }

@@ -75,20 +75,20 @@ struct GeneralSettingsView: View {
     private func permissionRow(title: String, subtitle: String, granted: Bool, settingsURL: String) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Image(systemName: granted ? "checkmark.circle.fill" : "circle.dashed")
-                        .foregroundStyle(granted ? DesignTokens.accentMint : .secondary)
+                HStack(spacing: 8) {
                     Text(title).font(.body.weight(.medium))
+                    AccessibleStatusIcon(status: granted ? .granted : .notGranted)
                 }
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Open Settings") {
+            ScopedRowActionButton("Open Settings", accessibilityLabel: "Open Settings for \(title)") {
                 if let url = URL(string: settingsURL) {
                     NSWorkspace.shared.open(url)
                 }
             }
             .controlSize(.small)
+            .minimumHitTarget()
         }
     }
 }

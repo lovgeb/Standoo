@@ -50,17 +50,20 @@ struct SmartPauseSettingsView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(audioDevices) { dev in
-                        let ignored = coordinator.settings.ignoredMicUIDs.contains(dev.uid)
+                        let isExcluded = coordinator.settings.ignoredMicUIDs.contains(dev.uid)
                         Toggle(dev.name, isOn: Binding(
-                            get: { !ignored },
-                            set: { enabled in
-                                if enabled {
+                            get: { isExcluded },
+                            set: { excluded in
+                                if excluded {
+                                    if !coordinator.settings.ignoredMicUIDs.contains(dev.uid) {
+                                        coordinator.settings.ignoredMicUIDs.append(dev.uid)
+                                    }
+                                } else {
                                     coordinator.settings.ignoredMicUIDs.removeAll { $0 == dev.uid }
-                                } else if !coordinator.settings.ignoredMicUIDs.contains(dev.uid) {
-                                    coordinator.settings.ignoredMicUIDs.append(dev.uid)
                                 }
                             }
                         ))
+                        .accessibilityHint("Turning this switch on excludes \(dev.name) from meeting detection.")
                     }
                 }
             }
@@ -73,13 +76,22 @@ struct SmartPauseSettingsView: View {
                             Text(rule.bundleIdentifier).font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Picker("", selection: $rule.triggerMode) {
+                        HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
                             ForEach(DeepFocusTriggerMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
                         }
-                        .labelsHidden()
                         .frame(maxWidth: 210)
+                        ScopedRowActionButton(
+                            "Delete",
+                            accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
+                            role: .destructive
+                        ) {
+                            let targetID = rule.id
+                            coordinator.settings.deepFocusRules.removeAll { $0.id == targetID }
+                        }
+                        .controlSize(.small)
+                        .minimumHitTarget()
                     }
                 }
                 .onDelete { offsets in

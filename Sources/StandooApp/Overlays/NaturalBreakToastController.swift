@@ -11,7 +11,7 @@ public final class NaturalBreakToastController {
 
     public init() {}
 
-    public func show(decision: NaturalBreakDecision) {
+    public func show(decision: NaturalBreakDecision, pauseAnimations: Bool = false) {
         dismissWorkItem?.cancel()
         let p = ensurePanel()
         let view = NaturalBreakToastView(
@@ -24,17 +24,35 @@ public final class NaturalBreakToastController {
                 self?.hide()
             }
         )
-        p.contentView = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: view)
+        p.contentView = host
         if let screen = NSScreen.main {
-            let w: CGFloat = 330
-            let h: CGFloat = 66
-            p.setFrame(NSRect(x: screen.visibleFrame.maxX - w - 20, y: screen.visibleFrame.maxY - h - 20, width: w, height: h), display: true)
+            let size = PanelSizingHelper.clampedSize(
+                for: host,
+                minSize: CGSize(width: 330, height: 66),
+                screen: screen
+            )
+            p.setFrame(
+                NSRect(
+                    x: screen.visibleFrame.maxX - size.width - 20,
+                    y: screen.visibleFrame.maxY - size.height - 20,
+                    width: size.width,
+                    height: size.height
+                ),
+                display: true
+            )
         }
-        p.alphaValue = 0
-        p.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            p.animator().alphaValue = 1
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: pauseAnimations)
+        if reduceMotion {
+            p.alphaValue = 1
+            p.orderFrontRegardless()
+        } else {
+            p.alphaValue = 0
+            p.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.25
+                p.animator().alphaValue = 1
+            }
         }
 
         let work = DispatchWorkItem { [weak self] in
@@ -73,32 +91,50 @@ private struct NaturalBreakToastView: View {
     let onUndo: () -> Void
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var useSolidSurface: Bool {
+        reduceTransparency || colorSchemeContrast == .increased
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: decision.action == .restartedSession ? "arrow.counterclockwise.circle.fill" : "play.circle.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(DesignTokens.accentMint)
+                .font(.title3)
+                .foregroundStyle(DesignTokens.textMint)
+                .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 2) {
                 Text(decision.headline)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(DesignTokens.Typography.captionEmphasis)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Away for \(TimeFormatting.formatDurationSummary(decision.idleDurationSeconds))")
-                    .font(.system(size: 11))
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button(decision.undoLabel, action: onUndo)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
+                .minimumHitTarget()
+            DismissIconButton(label: "Dismiss natural break toast", action: onDismiss)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .background {
+            if useSolidSurface {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .windowBackgroundColor))
+            } else {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial)
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    useSolidSurface ? DesignTokens.controlTrack : Color.primary.opacity(0.14),
+                    lineWidth: useSolidSurface ? 1.5 : 1
+                )
+        )
     }
 }

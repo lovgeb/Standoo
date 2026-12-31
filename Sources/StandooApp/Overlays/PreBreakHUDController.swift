@@ -10,6 +10,7 @@ public final class PreBreakHUDController {
     private var dismissWorkItem: DispatchWorkItem?
     private var overtimeDismissWorkItem: DispatchWorkItem?
     private var cursorTimer: Timer?
+    private var lastCursorSize: CGSize = CGSize(width: 76, height: 30)
 
     public var onStartNow: (() -> Void)?
     public var onPostpone: ((Int) -> Void)?
@@ -49,19 +50,29 @@ public final class PreBreakHUDController {
                 self?.hidePreBreakBanner()
             }
         )
-        panel.contentView = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: view)
+        panel.contentView = host
         if let screen = NSScreen.main {
-            let width: CGFloat = 390
-            let height: CGFloat = 68
-            let x = screen.visibleFrame.midX - width * 0.5
-            let y = screen.visibleFrame.maxY - height - 20
-            panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+            let size = PanelSizingHelper.clampedSize(
+                for: host,
+                minSize: CGSize(width: 390, height: 68),
+                screen: screen
+            )
+            let x = screen.visibleFrame.midX - size.width * 0.5
+            let y = screen.visibleFrame.maxY - size.height - 20
+            panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         }
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            panel.animator().alphaValue = 1
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
+        if reduceMotion {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        } else {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.25
+                panel.animator().alphaValue = 1
+            }
         }
 
         let work = DispatchWorkItem { [weak self] in
@@ -77,7 +88,7 @@ public final class PreBreakHUDController {
         hudPanel?.orderOut(nil)
     }
 
-    public func updateCursorCountdown(secondsRemaining: Int?) {
+    public func updateCursorCountdown(secondsRemaining: Int?, pauseAnimations: Bool = false) {
         guard let seconds = secondsRemaining else {
             cursorTimer?.invalidate()
             cursorTimer = nil
@@ -86,7 +97,22 @@ public final class PreBreakHUDController {
         }
 
         let panel = ensureCursorPanel()
-        panel.contentView = NSHostingView(rootView: CursorCountdownBadgeView(secondsRemaining: seconds))
+        let host = NSHostingView(rootView: CursorCountdownBadgeView(secondsRemaining: seconds))
+        panel.contentView = host
+        lastCursorSize = PanelSizingHelper.clampedSize(
+            for: host,
+            minSize: CGSize(width: 76, height: 30)
+        )
+
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: pauseAnimations)
+        if reduceMotion {
+            cursorTimer?.invalidate()
+            cursorTimer = nil
+            anchorCursorBadge(panel)
+            panel.orderFrontRegardless()
+            return
+        }
+
         positionNearCursor(panel)
         panel.orderFrontRegardless()
 
@@ -94,13 +120,19 @@ public final class PreBreakHUDController {
             cursorTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     guard let self = self, let p = self.cursorPanel, p.isVisible else { return }
+                    if MotionPolicy.shared.shouldReduceMotion(pauseAnimations: pauseAnimations) {
+                        self.cursorTimer?.invalidate()
+                        self.cursorTimer = nil
+                        self.anchorCursorBadge(p)
+                        return
+                    }
                     self.positionNearCursor(p)
                 }
             }
         }
     }
 
-    public func showOvertimeNudge(overtimeSeconds: Int) {
+    public func showOvertimeNudge(overtimeSeconds: Int, pauseAnimations: Bool = false) {
         overtimeDismissWorkItem?.cancel()
         let panel = ensureOvertimePanel()
         let view = OvertimeNudgeView(
@@ -113,14 +145,19 @@ public final class PreBreakHUDController {
                 self?.overtimePanel?.orderOut(nil)
             }
         )
-        panel.contentView = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: view)
+        panel.contentView = host
         if let screen = NSScreen.main {
-            let width: CGFloat = 340
-            let height: CGFloat = 58
-            let x = screen.visibleFrame.maxX - width - 20
-            let y = screen.visibleFrame.maxY - height - 20
-            panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+            let size = PanelSizingHelper.clampedSize(
+                for: host,
+                minSize: CGSize(width: 340, height: 58),
+                screen: screen
+            )
+            let x = screen.visibleFrame.maxX - size.width - 20
+            let y = screen.visibleFrame.maxY - size.height - 20
+            panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         }
+        panel.alphaValue = 1
         panel.orderFrontRegardless()
         let work = DispatchWorkItem { [weak self] in
             self?.overtimePanel?.orderOut(nil)
@@ -131,9 +168,18 @@ public final class PreBreakHUDController {
 
     private func positionNearCursor(_ panel: NSPanel) {
         let loc = NSEvent.mouseLocation
-        let w: CGFloat = 76
-        let h: CGFloat = 30
+        let w = lastCursorSize.width
+        let h = lastCursorSize.height
         panel.setFrame(NSRect(x: loc.x + 18, y: loc.y - h - 12, width: w, height: h), display: false)
+    }
+
+    private func anchorCursorBadge(_ panel: NSPanel) {
+        guard let screen = NSScreen.main else { return }
+        let w = lastCursorSize.width
+        let h = lastCursorSize.height
+        let x = screen.visibleFrame.maxX - w - 20
+        let y = screen.visibleFrame.maxY - h - 20
+        panel.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true)
     }
 
     private func ensureHUDPanel() -> NSPanel {
@@ -183,51 +229,69 @@ private struct PreBreakBannerView: View {
     let onSecondaryAction: () -> Void
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var useSolidSurface: Bool {
+        reduceTransparency || colorSchemeContrast == .increased
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(DesignTokens.accentTeal.opacity(0.20))
+                    .fill(DesignTokens.textTeal.opacity(0.20))
                     .frame(width: 36, height: 36)
                 Image(systemName: nextKind.symbolName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(DesignTokens.accentMint)
+                    .font(DesignTokens.Typography.calloutEmphasis)
+                    .foregroundStyle(DesignTokens.textMint)
             }
+            .decorativeAccessibilityHidden()
+
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(nextKind.displayTitle) in \(TimeFormatting.formatDurationSummary(secondsRemaining))")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(DesignTokens.Typography.subheadlineEmphasis)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Wrap up your thought before stepping back")
-                    .font(.system(size: 11))
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             HStack(spacing: 6) {
                 Button("Now", action: onStartNow)
                     .buttonStyle(.borderedProminent)
-                    .tint(DesignTokens.accentTeal)
+                    .tint(DesignTokens.ctaTeal)
                     .controlSize(.small)
+                    .minimumHitTarget()
+                    .accessibilityLabel("Start \(nextKind.displayTitle) now")
                 Button("+5m", action: onPostponeFive)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .minimumHitTarget()
+                    .accessibilityLabel("Postpone break by 5 minutes")
                 Button(allowAdvanceSkip ? "Skip" : "+15m", action: onSecondaryAction)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .minimumHitTarget()
+                    .accessibilityLabel(allowAdvanceSkip ? "Skip next break" : "Postpone break by 15 minutes")
             }
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
+            DismissIconButton(label: "Dismiss pre-break banner", action: onDismiss)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(
-            Capsule().fill(.regularMaterial)
-        )
+        .background {
+            if useSolidSurface {
+                Capsule().fill(Color(nsColor: .windowBackgroundColor))
+            } else {
+                Capsule().fill(.regularMaterial)
+            }
+        }
         .overlay(
-            Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+            Capsule().strokeBorder(
+                useSolidSurface ? DesignTokens.controlTrack : Color.primary.opacity(0.16),
+                lineWidth: useSolidSurface ? 1.5 : 1
+            )
         )
     }
 }
@@ -238,16 +302,19 @@ private struct CursorCountdownBadgeView: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "eye")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(DesignTokens.accentMint)
+                .font(DesignTokens.Typography.caption2Emphasis)
+                .foregroundStyle(DesignTokens.textMint)
+                .decorativeAccessibilityHidden()
             Text(secondsRemaining > 0 ? "\(secondsRemaining)s" : "Now")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .font(DesignTokens.Typography.captionEmphasis)
                 .monospacedDigit()
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(Capsule().fill(.ultraThickMaterial))
-        .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.45), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(DesignTokens.textMint.opacity(0.55), lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(secondsRemaining > 0 ? "Break in \(secondsRemaining) seconds" : "Break starting now")
     }
 }
 
@@ -256,33 +323,52 @@ private struct OvertimeNudgeView: View {
     let onTakeBreak: () -> Void
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var useSolidSurface: Bool {
+        reduceTransparency || colorSchemeContrast == .increased
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "timer")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(DesignTokens.accentAmber)
+                .font(DesignTokens.Typography.calloutEmphasis)
+                .foregroundStyle(DesignTokens.textAmber)
+                .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Overtime: +\(TimeFormatting.formatDurationSummary(overtimeSeconds))")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(DesignTokens.Typography.captionEmphasis)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("You've been focused longer than planned.")
-                    .font(.system(size: 11))
+                    .font(DesignTokens.Typography.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button("Break", action: onTakeBreak)
                 .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentAmber)
+                .tint(DesignTokens.ctaAmber)
                 .controlSize(.small)
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
+                .minimumHitTarget()
+                .accessibilityLabel("Take a break now")
+            DismissIconButton(label: "Dismiss overtime nudge", action: onDismiss)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DesignTokens.accentAmber.opacity(0.35), lineWidth: 1))
+        .background {
+            if useSolidSurface {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .windowBackgroundColor))
+            } else {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial)
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    useSolidSurface ? DesignTokens.textAmber : DesignTokens.textAmber.opacity(0.45),
+                    lineWidth: useSolidSurface ? 1.5 : 1
+                )
+        )
     }
 }

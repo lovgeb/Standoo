@@ -28,9 +28,18 @@ public final class StatusBarController: NSObject {
 
     private func configurePopover() {
         popover.behavior = .transient
-        popover.animates = true
-        popover.contentSize = NSSize(width: 332, height: 420)
-        popover.contentViewController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+        popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
+        let hostingController = NSHostingController(rootView: QuickLookPopoverView(coordinator: coordinator))
+        popover.contentViewController = hostingController
+        updatePopoverSize()
+    }
+
+    private func updatePopoverSize() {
+        guard let view = popover.contentViewController?.view else { return }
+        popover.contentSize = PanelSizingHelper.clampedSize(
+            for: view,
+            minSize: CGSize(width: 332, height: 380)
+        )
     }
 
     public func togglePopover() {
@@ -38,6 +47,8 @@ public final class StatusBarController: NSObject {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            popover.animates = !MotionPolicy.shared.shouldReduceMotion(pauseAnimations: coordinator.settings.pauseAnimations)
+            updatePopoverSize()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -79,7 +90,7 @@ public final class StatusBarController: NSObject {
             button.title = TimeFormatting.formatCompactMenuBar(seconds)
         } else {
             if lastSymbolName != symbolName {
-                let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Standoo")
+                let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
                 img?.isTemplate = true
                 button.image = img
                 lastSymbolName = symbolName
@@ -104,6 +115,10 @@ public final class StatusBarController: NSObject {
             }
         }
         button.appearsDisabled = (state == .stopped || state == .outsideOfficeHours)
+
+        let a11y = StatusBarAccessibilityFormatter.format(state: state, secondsUntilNextBreak: seconds)
+        button.setAccessibilityLabel(a11y.label)
+        button.setAccessibilityValue(a11y.value)
     }
 
     @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {

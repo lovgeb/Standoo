@@ -133,7 +133,7 @@ public final class AppCoordinator: ObservableObject {
             staysUntilCheckedOff: custom.staysUntilCheckedOff,
             triggeredAt: Date()
         )
-        wellnessOverlayController.show(reminders: [due], config: settings.wellness)
+        wellnessOverlayController.show(reminders: [due], config: settings.wellness, pauseAnimations: settings.pauseAnimations)
         if custom.sound != .none {
             SoundEngine.shared.play(custom.sound, volume: settings.soundVolume)
         }
@@ -396,7 +396,10 @@ public final class AppCoordinator: ObservableObject {
             case .hidePreBreakHUD:
                 preBreakHUDController.hidePreBreakBanner()
             case .updateCursorCountdown(let secondsRemaining):
-                preBreakHUDController.updateCursorCountdown(secondsRemaining: secondsRemaining)
+                preBreakHUDController.updateCursorCountdown(
+                    secondsRemaining: secondsRemaining,
+                    pauseAnimations: settings.pauseAnimations
+                )
             case .startBreakOverlay(let session):
                 overlayController.show(session: session, settings: settings, canPostpone: engine.canPostponeToday)
             case .updateBreakOverlay(let session):
@@ -413,11 +416,21 @@ public final class AppCoordinator: ObservableObject {
                     durationSeconds: durationSeconds
                 )
             case .showWellnessReminders(let reminders):
-                wellnessOverlayController.show(reminders: reminders, config: settings.wellness)
+                wellnessOverlayController.show(
+                    reminders: reminders,
+                    config: settings.wellness,
+                    pauseAnimations: settings.pauseAnimations
+                )
             case .showNaturalBreakToast(let decision):
-                naturalBreakToastController.show(decision: decision)
+                naturalBreakToastController.show(
+                    decision: decision,
+                    pauseAnimations: settings.pauseAnimations
+                )
             case .showOvertimeNudge(let overtimeSeconds):
-                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds)
+                preBreakHUDController.showOvertimeNudge(
+                    overtimeSeconds: overtimeSeconds,
+                    pauseAnimations: settings.pauseAnimations
+                )
             case .showPlannedBreakPrompt(let item, let remaining):
                 startPlannedBreakNow(item, remainingSeconds: remaining)
             case .lockScreen:

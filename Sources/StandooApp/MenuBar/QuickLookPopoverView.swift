@@ -1,3 +1,4 @@
+import AppKit
 import StandooCore
 import SwiftUI
 
@@ -6,24 +7,40 @@ struct QuickLookPopoverView: View {
     @State private var showingCustomBreakPicker = false
     @State private var customMinutes: Int = 5
 
+    @Environment(\.accessibilityReduceMotion) private var envReduceMotion
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
+
+    @ScaledMetric(relativeTo: .body) private var countdownRingSize: CGFloat = 96
+    @ScaledMetric(relativeTo: .body) private var scoreRingSize: CGFloat = 72
+    @ScaledMetric(relativeTo: .caption) private var statusDotSize: CGFloat = 8
+
+    private var reduceMotion: Bool {
+        motionPolicy.shouldReduceMotion(
+            environmentReduceMotion: envReduceMotion,
+            pauseAnimations: coordinator.settings.pauseAnimations
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            headerSection
-            ringAndScoreSection
-            if let decision = coordinator.lastNaturalBreakDecision {
-                naturalBreakUndoBanner(decision)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                headerSection
+                ringAndScoreSection
+                if let decision = coordinator.lastNaturalBreakDecision {
+                    naturalBreakUndoBanner(decision)
+                }
+                if let deferred = coordinator.deferredPlannedBreak {
+                    deferredPlannedBanner(deferred)
+                } else if let upcoming = coordinator.nextUpcomingPlannedBreak {
+                    upcomingPlannedRow(upcoming)
+                }
+                actionsSection
+                Divider().opacity(0.45)
+                footerLinks
             }
-            if let deferred = coordinator.deferredPlannedBreak {
-                deferredPlannedBanner(deferred)
-            } else if let upcoming = coordinator.nextUpcomingPlannedBreak {
-                upcomingPlannedRow(upcoming)
-            }
-            actionsSection
-            Divider().opacity(0.45)
-            footerLinks
+            .padding(16)
         }
-        .padding(16)
-        .frame(width: 332)
+        .frame(minWidth: 332, idealWidth: 348, maxWidth: 480)
         .background(VisualEffectBlur(material: .popover, blendingMode: .behindWindow))
     }
 
@@ -32,25 +49,33 @@ struct QuickLookPopoverView: View {
             HStack(spacing: 7) {
                 Circle()
                     .fill(statusColor)
-                    .frame(width: 8, height: 8)
+                    .frame(width: statusDotSize, height: statusDotSize)
+                    .decorativeAccessibilityHidden()
                 Text("Standoo")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(DesignTokens.Typography.calloutEmphasis)
                 Text("· \(coordinator.engineState.statusLabel)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(DesignTokens.Typography.captionEmphasis)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
             Spacer()
-            Button {
+
+            AccessibleIconButton(
+                accessibilityLabel: isPausedOrStopped ? "Resume Standoo" : "Pause Standoo",
+                help: isPausedOrStopped ? "Resume" : "Pause",
+                minHitTarget: 26
+            ) {
                 coordinator.togglePauseOrResume()
             } label: {
                 Image(systemName: isPausedOrStopped ? "play.fill" : "pause.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(DesignTokens.Typography.captionEmphasis)
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color.primary.opacity(0.08)))
+                    .background(Circle().fill(Color.primary.opacity(0.10)))
             }
-            .buttonStyle(.plain)
-            .help(isPausedOrStopped ? "Resume" : "Pause")
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 13))
         }
     }
 
@@ -60,7 +85,8 @@ struct QuickLookPopoverView: View {
             VStack(spacing: 6) {
                 ZStack {
                     Circle()
-                        .stroke(Color.primary.opacity(0.10), lineWidth: 6)
+                        .stroke(DesignTokens.controlTrack, lineWidth: 6)
+                        .decorativeAccessibilityHidden()
                     Circle()
                         .trim(from: 0, to: CGFloat(sessionProgress))
                         .stroke(
@@ -68,115 +94,130 @@ struct QuickLookPopoverView: View {
                             style: StrokeStyle(lineWidth: 6, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
-                        .animation(.easeInOut(duration: 0.4), value: sessionProgress)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: sessionProgress)
+                        .decorativeAccessibilityHidden()
                     VStack(spacing: 1) {
                         Text(TimeFormatting.formatCountdown(coordinator.secondsUntilNextBreak))
-                            .font(.system(size: 19, weight: .semibold, design: .rounded))
+                            .font(DesignTokens.Typography.compactCountdown)
                             .monospacedDigit()
                         Text(coordinator.nextBreakKind.displayTitle)
-                            .font(.system(size: 9, weight: .medium))
+                            .font(DesignTokens.Typography.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
                     }
                 }
-                .frame(width: 96, height: 96)
+                .frame(width: countdownRingSize, height: countdownRingSize)
 
                 Text("Focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))")
-                    .font(.system(size: 10))
+                    .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
             .glassCard(cornerRadius: 12, padding: 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Next break: \(coordinator.nextBreakKind.displayTitle) in \(TimeFormatting.formatDurationSummary(coordinator.secondsUntilNextBreak)), focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))")
 
             // Screen Score Card
             VStack(spacing: 8) {
                 let score = coordinator.currentScore
                 ZStack {
                     Circle()
-                        .stroke(Color.primary.opacity(0.10), lineWidth: 6)
+                        .stroke(DesignTokens.controlTrack, lineWidth: 6)
+                        .decorativeAccessibilityHidden()
                     Circle()
                         .trim(from: 0, to: CGFloat(score.totalScore) / 100.0)
                         .stroke(DesignTokens.scoreColor(for: score.totalScore), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                         .rotationEffect(.degrees(-90))
+                        .decorativeAccessibilityHidden()
                     VStack(spacing: 0) {
                         Text("\(score.totalScore)")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(DesignTokens.Typography.metricValue)
                             .monospacedDigit()
                         Text("Score")
-                            .font(.system(size: 9, weight: .medium))
+                            .font(DesignTokens.Typography.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: 72, height: 72)
+                .frame(width: scoreRingSize, height: scoreRingSize)
 
                 HStack(spacing: 8) {
                     Label("\(coordinator.todayStats.completedBreaks)", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(DesignTokens.accentTeal)
+                        .font(DesignTokens.Typography.caption2Emphasis)
+                        .foregroundStyle(DesignTokens.textTeal)
                     Label("\(coordinator.todayStats.standBreaksCompleted)", systemImage: "figure.stand")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(DesignTokens.accentIndigo)
+                        .font(DesignTokens.Typography.caption2Emphasis)
+                        .foregroundStyle(DesignTokens.textIndigo)
                 }
                 Text(score.gradeLabel)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(DesignTokens.Typography.caption2Emphasis)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
             .glassCard(cornerRadius: 12, padding: 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Screen Score: \(coordinator.currentScore.totalScore) out of 100, \(coordinator.currentScore.gradeLabel), \(coordinator.todayStats.completedBreaks) breaks completed, \(coordinator.todayStats.standBreaksCompleted) stand breaks")
         }
     }
 
     private func naturalBreakUndoBanner(_ decision: NaturalBreakDecision) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.counterclockwise.circle")
-                .foregroundStyle(DesignTokens.accentMint)
+                .foregroundStyle(DesignTokens.textMint)
+                .decorativeAccessibilityHidden()
             Text(decision.headline)
-                .font(.system(size: 11, weight: .medium))
+                .font(DesignTokens.Typography.captionEmphasis)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button(decision.undoLabel) {
                 coordinator.undoNaturalBreakDecision()
             }
             .buttonStyle(.bordered)
-            .controlSize(.mini)
+            .controlSize(.small)
+            .minimumHitTarget()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.accentTeal.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.12)))
     }
 
     private func deferredPlannedBanner(_ info: DeferredPlannedBreakInfo) -> some View {
         HStack(spacing: 8) {
             Image(systemName: info.plannedBreak.icon)
-                .foregroundStyle(DesignTokens.accentAmber)
+                .foregroundStyle(DesignTokens.textAmber)
+                .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(info.plannedBreak.name) waiting")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(DesignTokens.Typography.captionEmphasis)
                 Text("Deferred: \(info.reasons.map { $0.displayName }.sorted().joined(separator: ", "))")
-                    .font(.system(size: 10))
+                    .font(DesignTokens.Typography.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button("Now") {
                 coordinator.startPlannedBreakNow(info.plannedBreak, remainingSeconds: info.remainingSeconds)
             }
             .buttonStyle(.borderedProminent)
-            .tint(DesignTokens.accentAmber)
-            .controlSize(.mini)
+            .tint(DesignTokens.ctaAmber)
+            .controlSize(.small)
+            .minimumHitTarget()
+            .accessibilityLabel("Start \(info.plannedBreak.name) now")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.accentAmber.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.12)))
     }
 
     private func upcomingPlannedRow(_ item: PlannedBreak) -> some View {
         HStack(spacing: 8) {
             Image(systemName: item.icon)
-                .font(.system(size: 11))
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .decorativeAccessibilityHidden()
             Text("Next planned: \(item.name) at \(item.formattedTime)")
-                .font(.system(size: 11))
+                .font(DesignTokens.Typography.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
         .padding(.horizontal, 6)
@@ -193,7 +234,8 @@ struct QuickLookPopoverView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
+                .tint(DesignTokens.ctaTeal)
+                .minimumHitTarget()
 
                 Button {
                     coordinator.startStandBreakNow()
@@ -202,22 +244,39 @@ struct QuickLookPopoverView: View {
                     Label("Stand", systemImage: "figure.stand")
                 }
                 .buttonStyle(.bordered)
+                .minimumHitTarget()
+
+                Button {
+                    coordinator.startLongBreakNow()
+                    coordinator.closeQuickLook()
+                } label: {
+                    Label("Long", systemImage: "leaf.fill")
+                }
+                .buttonStyle(.bordered)
+                .minimumHitTarget()
+                .accessibilityLabel("Start Long Break")
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button("+5m") { coordinator.postponeBreak(by: 300) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .minimumHitTarget()
+                    .accessibilityLabel("Postpone break by 5 minutes")
                     .disabled(!coordinator.canPostponeToday)
                 if coordinator.settings.allowAdvanceSkip {
                     Button("Skip") { coordinator.skipOrAdvanceSkip() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .minimumHitTarget()
+                        .accessibilityLabel("Skip next break")
                         .disabled(!coordinator.canAdvanceSkipToday)
                 } else {
                     Button("+15m") { coordinator.postponeBreak(by: 900) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .minimumHitTarget()
+                        .accessibilityLabel("Postpone break by 15 minutes")
                         .disabled(!coordinator.canPostponeToday)
                 }
 
@@ -231,25 +290,29 @@ struct QuickLookPopoverView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 3)
+                .minimumHitTarget()
+                .padding(.horizontal, 6)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
 
-                Button {
+                AccessibleIconButton(
+                    accessibilityLabel: "Custom break timer",
+                    help: "Take a break for…",
+                    minHitTarget: 24
+                ) {
                     showingCustomBreakPicker.toggle()
                 } label: {
                     Image(systemName: "timer")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Take a break for…")
             }
 
             if showingCustomBreakPicker {
                 HStack(spacing: 8) {
                     Text("Custom:")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(DesignTokens.Typography.captionEmphasis)
                     Stepper("\(customMinutes) min", value: $customMinutes, in: 1...60)
-                        .font(.system(size: 11))
+                        .font(DesignTokens.Typography.caption)
                     Spacer()
                     Button("Start") {
                         coordinator.startCustomBreak(seconds: customMinutes * 60, message: nil)
@@ -257,8 +320,10 @@ struct QuickLookPopoverView: View {
                         coordinator.closeQuickLook()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(DesignTokens.accentTeal)
-                    .controlSize(.mini)
+                    .tint(DesignTokens.ctaTeal)
+                    .controlSize(.small)
+                    .minimumHitTarget()
+                    .accessibilityLabel("Start \(customMinutes)-minute custom break")
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -268,15 +333,16 @@ struct QuickLookPopoverView: View {
     }
 
     private var footerLinks: some View {
-        HStack {
+        HStack(spacing: 8) {
             Button {
                 coordinator.openSettings(tab: .stats)
                 coordinator.closeQuickLook()
             } label: {
                 Label("Stats", systemImage: "chart.bar.fill")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(DesignTokens.Typography.captionEmphasis)
+                    .minimumHitTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
             .foregroundStyle(.secondary)
 
             Spacer()
@@ -285,10 +351,12 @@ struct QuickLookPopoverView: View {
                 coordinator.restartCycle()
             } label: {
                 Label("Restart", systemImage: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(DesignTokens.Typography.captionEmphasis)
+                    .minimumHitTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
             .foregroundStyle(.secondary)
+            .accessibilityLabel("Restart cycle")
 
             Spacer()
 
@@ -297,10 +365,24 @@ struct QuickLookPopoverView: View {
                 coordinator.closeQuickLook()
             } label: {
                 Label("Settings", systemImage: "gearshape.fill")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(DesignTokens.Typography.captionEmphasis)
+                    .minimumHitTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
             .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Label("Quit", systemImage: "power")
+                    .font(DesignTokens.Typography.captionEmphasis)
+                    .minimumHitTarget()
+            }
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Quit Standoo")
         }
     }
 
@@ -319,9 +401,9 @@ struct QuickLookPopoverView: View {
 
     private var statusColor: Color {
         switch coordinator.engineState {
-        case .running, .preBreakWarning: return DesignTokens.accentMint
-        case .onBreak: return DesignTokens.accentTeal
-        case .smartPaused, .holdingForInput: return DesignTokens.accentAmber
+        case .running, .preBreakWarning: return DesignTokens.textMint
+        case .onBreak: return DesignTokens.textTeal
+        case .smartPaused, .holdingForInput: return DesignTokens.textAmber
         case .manualPaused, .stopped, .idleAway, .outsideOfficeHours: return .secondary
         }
     }

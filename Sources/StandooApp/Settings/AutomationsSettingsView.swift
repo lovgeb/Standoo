@@ -22,11 +22,22 @@ struct AutomationsSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Run") {
+                        ScopedRowActionButton("Run", accessibilityLabel: "Run \(rule.name)") {
                             executor.testRun(rule: rule)
                         }
                         .controlSize(.small)
-                        Toggle("", isOn: $rule.isEnabled).labelsHidden()
+                        .minimumHitTarget()
+                        ScopedRowActionButton(
+                            "Delete",
+                            accessibilityLabel: "Delete \(rule.name)",
+                            role: .destructive
+                        ) {
+                            let targetID = rule.id
+                            coordinator.settings.automations.removeAll { $0.id == targetID }
+                        }
+                        .controlSize(.small)
+                        .minimumHitTarget()
+                        HiddenLabelToggle("Enable \(rule.name)", isOn: $rule.isEnabled)
                     }
                 }
                 .onDelete { offsets in
@@ -44,11 +55,11 @@ struct AutomationsSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("AppleScript").font(.caption.weight(.semibold))
                     Text("tell application \"Standoo\" to start break for 120 with message \"Stretch!\"")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(DesignTokens.Typography.monospacedCode)
                         .textSelection(.enabled)
                     Text("URL Scheme").font(.caption.weight(.semibold)).padding(.top, 4)
                     Text("standoo://start-stand-break   ·   standoo://pause?seconds=900   ·   standoo://postpone?seconds=300")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(DesignTokens.Typography.monospacedCode)
                         .textSelection(.enabled)
                 }
             }
@@ -57,8 +68,7 @@ struct AutomationsSettingsView: View {
                 Section("Recent Executions") {
                     ForEach(executor.recentLogs.prefix(8)) { log in
                         HStack {
-                            Image(systemName: log.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(log.succeeded ? DesignTokens.accentMint : DesignTokens.accentCoral)
+                            AccessibleStatusIcon(status: log.succeeded ? .succeeded : .failed)
                             VStack(alignment: .leading) {
                                 Text(log.ruleName).font(.caption.weight(.semibold))
                                 Text(log.message).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
@@ -91,32 +101,60 @@ private struct NewAutomationSheet: View {
     let onSave: (AutomationRule) -> Void
     let onCancel: () -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Add Automation").font(.headline)
-            TextField("Name", text: $name)
-            Picker("Trigger", selection: $trigger) {
-                ForEach(AutomationTrigger.allCases) { Text($0.displayName).tag($0) }
-            }
-            Picker("Action Type", selection: $kind) {
-                ForEach(AutomationKind.allCases) { Text($0.displayName).tag($0) }
-            }
-            Text(kind == .shortcut ? "Shortcut Name:" : "Script Content:").font(.caption)
-            TextEditor(text: $payload)
-                .font(.system(size: 12, design: .monospaced))
-                .frame(height: 110)
-            HStack {
-                Spacer()
-                Button("Cancel", action: onCancel)
-                Button("Save") {
-                    onSave(AutomationRule(name: name, trigger: trigger, kind: kind, payload: payload, isEnabled: true))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || payload.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+    private var isNameBlank: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isPayloadBlank: Bool {
+        payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var validationError: String? {
+        let payloadField = kind == .shortcut ? "Shortcut Name" : "Script Content"
+        if isNameBlank && isPayloadBlank {
+            return "Enter a Name and \(payloadField) before saving."
+        } else if isNameBlank {
+            return "Enter a Name for this automation before saving."
+        } else if isPayloadBlank {
+            return "Enter \(payloadField) before saving."
         }
-        .padding(20)
-        .frame(width: 440)
+        return nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Add Automation")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                TextField("Name", text: $name)
+                Picker("Trigger", selection: $trigger) {
+                    ForEach(AutomationTrigger.allCases) { Text($0.displayName).tag($0) }
+                }
+                Picker("Action Type", selection: $kind) {
+                    ForEach(AutomationKind.allCases) { Text($0.displayName).tag($0) }
+                }
+                Text(kind == .shortcut ? "Shortcut Name:" : "Script Content:").font(.caption)
+                TextEditor(text: $payload)
+                    .font(DesignTokens.Typography.monospacedCode)
+                    .frame(minHeight: 110)
+                    .accessibilityLabel(kind == .shortcut ? "Shortcut Name" : "Script Content")
+
+                InlineValidationMessage(message: validationError)
+
+                HStack {
+                    Spacer()
+                    Button("Cancel", action: onCancel)
+                    Button("Save") {
+                        onSave(AutomationRule(name: name, trigger: trigger, kind: kind, payload: payload, isEnabled: true))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DesignTokens.ctaTeal)
+                    .disabled(isNameBlank || isPayloadBlank)
+                }
+            }
+            .padding(20)
+        }
+        .frame(minWidth: 440, idealWidth: 480, maxHeight: 580)
     }
 }
