@@ -29,8 +29,11 @@ struct WellnessSettingsView: View {
                 Toggle("Combine reminders due at the same time", isOn: $coordinator.settings.wellness.combineDueReminders)
                 Toggle("Reset reminder timers after a screen break", isOn: $coordinator.settings.wellness.resetTimersAfterBreak)
                 Toggle("Ripple screen edges when reminders appear", isOn: $coordinator.settings.wellness.rippleScreenOnReminder)
-                Stepper("Auto-dismiss after \(coordinator.settings.wellness.displayDurationSeconds)s",
-                        value: $coordinator.settings.wellness.displayDurationSeconds, in: 3...20)
+                Toggle("Auto-dismiss non-persistent wellness reminders", isOn: $coordinator.settings.wellness.autoDismissEnabled)
+                if coordinator.settings.wellness.autoDismissEnabled {
+                    Stepper("Auto-dismiss after \(coordinator.settings.wellness.displayDurationSeconds)s",
+                            value: $coordinator.settings.wellness.displayDurationSeconds, in: 3...90, step: 3)
+                }
             }
 
             Section("Custom Reminders (\(coordinator.settings.wellness.customReminders.count)/\(WellnessConfig.maxCustomReminders))") {

@@ -8,6 +8,9 @@ public enum HotKeyAction: UInt32, CaseIterable {
     case startCustomBreak = 3
     case togglePause = 4
     case restartCycle = 5
+    case skipOrEndBreak = 6
+    case postponeBreak = 7
+    case focusActiveHUD = 8
 }
 
 public final class GlobalHotKeyManager {
@@ -39,6 +42,9 @@ public final class GlobalHotKeyManager {
         register(action: .startCustomBreak, binding: config.startCustomBreak)
         register(action: .togglePause, binding: config.togglePause)
         register(action: .restartCycle, binding: config.restartCycle)
+        register(action: .skipOrEndBreak, binding: config.skipOrEndBreak)
+        register(action: .postponeBreak, binding: config.postponeBreak)
+        register(action: .focusActiveHUD, binding: config.focusActiveHUD)
     }
 
     public func unregisterAll() {

@@ -1,10 +1,12 @@
 import AppKit
+import CoreGraphics
 import StandooCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct BreakScreenSettingsView: View {
     @Bindable var coordinator: AppCoordinator
+    @State private var screenCaptureGranted: Bool = CGPreflightScreenCaptureAccess()
 
     var body: some View {
         Form {
@@ -20,6 +22,9 @@ struct BreakScreenSettingsView: View {
                     Text("Split the Screen slides your live desktop apart top & bottom. If Screen Recording permission isn't granted, Standoo smoothly uses your blurred wallpaper instead.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+
+                    screenRecordingPermissionCard
+
                     Picker("Middle Texture", selection: $coordinator.settings.splitTexture) {
                         ForEach(SplitTexturePreset.allCases) { texture in
                             Text(texture.displayName).tag(texture)
@@ -91,6 +96,50 @@ struct BreakScreenSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            screenCaptureGranted = CGPreflightScreenCaptureAccess()
+        }
+    }
+
+    private var screenRecordingPermissionCard: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: screenCaptureGranted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(screenCaptureGranted ? DesignTokens.accentMint : DesignTokens.accentAmber)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(screenCaptureGranted ? "Screen Recording Granted" : "Screen Recording Permission Optional")
+                    .font(.subheadline.weight(.semibold))
+                Text(
+                    screenCaptureGranted
+                        ? "Live Retina desktop curtains are active on all displays."
+                        : "Grant access to split your live desktop. macOS may require relaunching Standoo after enabling."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            if !screenCaptureGranted {
+                Button("Request Access") {
+                    let granted = CGRequestScreenCaptureAccess()
+                    screenCaptureGranted = granted || CGPreflightScreenCaptureAccess()
+                    if !screenCaptureGranted,
+                       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(DesignTokens.accentTeal)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
     }
 
     private var backgroundSelectionKey: String {

@@ -28,6 +28,9 @@ struct SoundsAndShortcutsSettingsView: View {
                 hotKeyRow(title: "Start Custom Break (2m)", binding: $coordinator.settings.hotKeys.startCustomBreak)
                 hotKeyRow(title: "Pause / Resume Standoo", binding: $coordinator.settings.hotKeys.togglePause)
                 hotKeyRow(title: "Restart Session Cycle", binding: $coordinator.settings.hotKeys.restartCycle)
+                hotKeyRow(title: "Skip / End Current Break", binding: $coordinator.settings.hotKeys.skipOrEndBreak)
+                hotKeyRow(title: "Postpone Break (+5m)", binding: $coordinator.settings.hotKeys.postponeBreak)
+                hotKeyRow(title: "Focus Active HUD", binding: $coordinator.settings.hotKeys.focusActiveHUD)
             }
         }
         .formStyle(.grouped)
