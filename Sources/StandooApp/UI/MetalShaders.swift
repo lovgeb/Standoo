@@ -2,37 +2,141 @@ import AppKit
 import CoreGraphics
 import Metal
 import MetalKit
+import Observation
 import QuartzCore
 import StandooCore
 import SwiftUI
 
 // MARK: - Runtime-Compiled Metal Shader Library
 
-/// Compiles Standoo's embedded MSL shaders once at runtime via `makeLibrary(source:options:)`.
+enum MetalShaderPipelineKey: CaseIterable, Hashable, Sendable {
+    case onboarding
+    case chromaticRipple
+    case atmosphericGradient
+
+    var fragmentFunction: String {
+        switch self {
+        case .onboarding: return "onboardingPS"
+        case .chromaticRipple: return "chromaticRipplePS"
+        case .atmosphericGradient: return "atmosphericGradientPS"
+        }
+    }
+
+    var enableBlending: Bool {
+        switch self {
+        case .onboarding, .chromaticRipple: return true
+        case .atmosphericGradient: return false
+        }
+    }
+}
+
+private struct UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
+}
+
+/// Compiles Standoo's embedded MSL shaders once asynchronously off the main thread
+/// via `makeLibrary(source:options:)` and caches compiled `MTLRenderPipelineState` objects.
 /// Works cleanly under both `swift build` and `./scripts/build_app.sh` with zero `.metallib` build step.
-final class MetalShaderLibrary: @unchecked Sendable {
+@MainActor
+@Observable
+final class MetalShaderLibrary {
     static let shared = MetalShaderLibrary()
 
-    let device: MTLDevice?
-    let commandQueue: MTLCommandQueue?
-    let library: MTLLibrary?
-    let isAvailable: Bool
+    @ObservationIgnored let device: MTLDevice?
+    @ObservationIgnored let commandQueue: MTLCommandQueue?
+    @ObservationIgnored private var library: MTLLibrary?
+    @ObservationIgnored private var pipelineCache: [MetalShaderPipelineKey: MTLRenderPipelineState] = [:]
+    @ObservationIgnored private var compilationTask: Task<Void, Never>?
+
+    private(set) var isAvailable: Bool = false
 
     private init() {
         let dev = MTLCreateSystemDefaultDevice()
         self.device = dev
         self.commandQueue = dev?.makeCommandQueue()
-        if let dev {
-            do {
-                self.library = try dev.makeLibrary(source: Self.mslSource, options: nil)
-            } catch {
-                self.library = nil
-                NSLog("[Standoo MetalShaders] Runtime MSL compile failed, using Canvas fallback: %@", error.localizedDescription)
-            }
-        } else {
-            self.library = nil
+        startAsyncCompilationIfNeeded()
+    }
+
+    func cachedPipeline(for key: MetalShaderPipelineKey) -> MTLRenderPipelineState? {
+        pipelineCache[key]
+    }
+
+    private func startAsyncCompilationIfNeeded() {
+        guard !isAvailable, compilationTask == nil, let device, commandQueue != nil else {
+            return
         }
-        self.isAvailable = (self.device != nil && self.commandQueue != nil && self.library != nil)
+        let deviceBox = UncheckedSendableBox(value: device)
+        let source = Self.mslSource
+        compilationTask = Task.detached(priority: .userInitiated) {
+            let compiled = Self.compileLibraryAndPipelinesOffMainThread(
+                device: deviceBox.value,
+                source: source
+            )
+            await MainActor.run {
+                let shared = MetalShaderLibrary.shared
+                shared.compilationTask = nil
+                guard let compiled else {
+                    shared.library = nil
+                    shared.pipelineCache = [:]
+                    shared.isAvailable = false
+                    return
+                }
+                shared.library = compiled.value.library
+                shared.pipelineCache = compiled.value.pipelines
+                shared.isAvailable = !compiled.value.pipelines.isEmpty
+            }
+        }
+    }
+
+    private struct CompiledShaderBundle {
+        let library: MTLLibrary
+        let pipelines: [MetalShaderPipelineKey: MTLRenderPipelineState]
+    }
+
+    private nonisolated static func compileLibraryAndPipelinesOffMainThread(
+        device: MTLDevice,
+        source: String
+    ) -> UncheckedSendableBox<CompiledShaderBundle>? {
+        let library: MTLLibrary
+        do {
+            library = try device.makeLibrary(source: source, options: nil)
+        } catch {
+            NSLog(
+                "[Standoo MetalShaders] Runtime MSL compile failed, using Canvas fallback: %@",
+                error.localizedDescription
+            )
+            return nil
+        }
+
+        guard let vertexFunction = library.makeFunction(name: "standooFullScreenVS") else {
+            return nil
+        }
+
+        var pipelines: [MetalShaderPipelineKey: MTLRenderPipelineState] = [:]
+        for key in MetalShaderPipelineKey.allCases {
+            guard let fragmentFunction = library.makeFunction(name: key.fragmentFunction) else {
+                continue
+            }
+            let desc = MTLRenderPipelineDescriptor()
+            desc.vertexFunction = vertexFunction
+            desc.fragmentFunction = fragmentFunction
+            desc.colorAttachments[0].pixelFormat = .rgba16Float
+            if key.enableBlending {
+                desc.colorAttachments[0].isBlendingEnabled = true
+                desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+                desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+                desc.colorAttachments[0].sourceAlphaBlendFactor = .one
+                desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
+            if let state = try? device.makeRenderPipelineState(descriptor: desc) {
+                pipelines[key] = state
+            }
+        }
+
+        guard !pipelines.isEmpty else {
+            return nil
+        }
+        return UncheckedSendableBox(value: CompiledShaderBundle(library: library, pipelines: pipelines))
     }
 
     static let mslSource = """
@@ -359,12 +463,29 @@ final class MetalShaderLibrary: @unchecked Sendable {
 // MARK: - Visibility-Pausing MTKView (mirrors LookAway VisibilityPausingMTKView)
 
 final class VisibilityPausingMTKView: MTKView {
+    nonisolated(unsafe) private var windowObservers: [NSObjectProtocol] = []
+
     var shouldAnimate: Bool = true {
         didSet { updatePauseState() }
     }
 
+    deinit {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        removeWindowObservers()
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        removeWindowObservers()
+        if let window {
+            installWindowObservers(for: window)
+        }
         updatePauseState()
     }
 
@@ -379,12 +500,49 @@ final class VisibilityPausingMTKView: MTKView {
     }
 
     func updatePauseState() {
-        let visible = (window != nil && window?.isVisible == true && !isHiddenOrHasHiddenAncestor)
-        let active = visible && shouldAnimate
+        let visible: Bool
+        if let window {
+            visible = MetalViewPausePolicy.isViewVisible(
+                hasWindow: true,
+                windowIsVisible: window.isVisible,
+                windowIsOccluded: !window.occlusionState.contains(.visible),
+                windowIsMiniaturized: window.isMiniaturized,
+                isHiddenOrHasHiddenAncestor: isHiddenOrHasHiddenAncestor
+            )
+        } else {
+            visible = false
+        }
+        let active = MetalViewPausePolicy.shouldRenderActiveFrames(
+            isVisible: visible,
+            shouldAnimate: shouldAnimate
+        )
         isPaused = !active
         enableSetNeedsDisplay = !active
-        if !active {
+        if !active && visible {
             setNeedsDisplay(bounds)
+        }
+    }
+
+    private func removeWindowObservers() {
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowObservers.removeAll()
+    }
+
+    private func installWindowObservers(for window: NSWindow) {
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification
+        ]
+        windowObservers = names.map { name in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.updatePauseState()
+                }
+            }
         }
     }
 }
@@ -462,31 +620,6 @@ extension MetalShaderLibrary {
         return view
     }
 
-    fileprivate func makeFullScreenPipeline(
-        fragmentFunction: String,
-        enableBlending: Bool
-    ) -> MTLRenderPipelineState? {
-        guard let device,
-            let library,
-            let vs = library.makeFunction(name: "standooFullScreenVS"),
-            let fs = library.makeFunction(name: fragmentFunction)
-        else {
-            return nil
-        }
-        let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = vs
-        desc.fragmentFunction = fs
-        desc.colorAttachments[0].pixelFormat = .rgba16Float
-        if enableBlending {
-            desc.colorAttachments[0].isBlendingEnabled = true
-            desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-            desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-            desc.colorAttachments[0].sourceAlphaBlendFactor = .one
-            desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        }
-        return try? device.makeRenderPipelineState(descriptor: desc)
-    }
-
     @MainActor
     @discardableResult
     fileprivate func drawFullScreenTriangle<Uniforms>(
@@ -553,12 +686,10 @@ private final class OnboardingMetalRenderer: NSObject, MTKViewDelegate {
     private let startTime: CFTimeInterval = CACurrentMediaTime()
     var paletteMix: Float
 
+    @MainActor
     init(paletteMix: Float) {
         self.paletteMix = paletteMix
-        self.pipelineState = MetalShaderLibrary.shared.makeFullScreenPipeline(
-            fragmentFunction: "onboardingPS",
-            enableBlending: true
-        )
+        self.pipelineState = MetalShaderLibrary.shared.cachedPipeline(for: .onboarding)
         super.init()
     }
 
@@ -706,15 +837,13 @@ private final class ChromaticRippleRenderer: NSObject, MTKViewDelegate {
     var lastTrigger: Int = 0
     private var rippleStartTime: CFTimeInterval?
 
+    @MainActor
     init(cornerRadius: CGFloat, delay: Double, duration: Double, intensity: Double) {
         self.cornerRadius = cornerRadius
         self.delay = delay
         self.duration = duration
         self.intensity = intensity
-        self.pipelineState = MetalShaderLibrary.shared.makeFullScreenPipeline(
-            fragmentFunction: "chromaticRipplePS",
-            enableBlending: true
-        )
+        self.pipelineState = MetalShaderLibrary.shared.cachedPipeline(for: .chromaticRipple)
         super.init()
     }
 
@@ -889,12 +1018,10 @@ private final class AtmosphericMetalRenderer: NSObject, MTKViewDelegate {
     private let startTime: CFTimeInterval = CACurrentMediaTime()
     var presetIndex: Int32
 
+    @MainActor
     init(presetIndex: Int32) {
         self.presetIndex = presetIndex
-        self.pipelineState = MetalShaderLibrary.shared.makeFullScreenPipeline(
-            fragmentFunction: "atmosphericGradientPS",
-            enableBlending: false
-        )
+        self.pipelineState = MetalShaderLibrary.shared.cachedPipeline(for: .atmosphericGradient)
         super.init()
     }
 
