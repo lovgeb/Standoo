@@ -280,7 +280,7 @@ public final class AppCoordinator {
             reminders: [due],
             config: settings.wellness,
             soundVolume: settings.soundVolume,
-            playsAudio: true,
+            playsAudio: due.sound != .none,
             pauseAnimations: settings.pauseAnimations
         )
     }
@@ -294,14 +294,6 @@ public final class AppCoordinator {
             playsAudio: custom.sound != .none,
             pauseAnimations: settings.pauseAnimations
         )
-    }
-
-    public func highlightDisplayForSettings(_ screen: NSScreen?) {
-        if let screen {
-            wellnessOverlayController.highlightDisplay(screen)
-        } else {
-            wellnessOverlayController.hideDisplayHighlight()
-        }
     }
 
     public func pauseManual(for seconds: Int?) {
@@ -881,16 +873,6 @@ public final class AppCoordinator {
     }
 
     private func applyEffects(_ effects: [EngineEffect]) {
-        // When wellness reminders fire in this batch, their choreography views emit phase-locked
-        // `SoundEngine.shared.playCue(...)` audio at the exact visual peak — skip the duplicate immediate chime.
-        let wellnessSoundsInBatch: Set<SoundChoice> = effects.reduce(into: []) { set, effect in
-            if case .showWellnessReminders(let reminders) = effect {
-                for r in reminders where r.sound != .none {
-                    set.insert(r.sound)
-                }
-            }
-        }
-
         for effect in effects {
             switch effect {
             case .showPreBreakHUD(let nextKind, let secondsRemaining, let visibleSeconds):
@@ -909,6 +891,7 @@ public final class AppCoordinator {
                     pauseAnimations: settings.pauseAnimations
                 )
             case .startBreakOverlay(let session):
+                wellnessOverlayController.hideAll()
                 overlayController.show(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
             case .updateBreakOverlay(let session):
                 overlayController.update(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
@@ -916,9 +899,7 @@ public final class AppCoordinator {
                 overlayController.hide(settings: settingsForBreakOverlay())
                 previewBreakStyleOverride = nil
             case .playSound(let sound):
-                if !wellnessSoundsInBatch.contains(sound) {
-                    SoundEngine.shared.play(sound, volume: settings.soundVolume)
-                }
+                SoundEngine.shared.play(sound, volume: settings.soundVolume)
             case .triggerAutomation(let trigger, let kind, let durationSeconds):
                 AutomationExecutor.shared.execute(
                     rules: settings.automations,

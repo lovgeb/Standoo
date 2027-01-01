@@ -30,10 +30,6 @@ public struct ScreenSafeInsets: Equatable, Sendable {
             trailing: max(0, frame.maxX - visible.maxX)
         )
     }
-
-    public var edgeInsets: EdgeInsets {
-        EdgeInsets(top: top, leading: leading, bottom: bottom, trailing: trailing)
-    }
 }
 
 /// Observes macOS active Space changes so overlay windows can be re-ordered
@@ -62,52 +58,12 @@ public final class SpaceChangeObserver {
     }
 }
 
-/// Cursor trajectory sample window (`-0.7 s`) mirroring LookAway `CursorPositionService` (REA 01 §3.2.5).
-@MainActor
-public final class CursorTrajectoryTracker {
-    public struct Sample: Sendable {
-        public let location: CGPoint
-        public let timestamp: TimeInterval
-    }
-
-    public private(set) var samples: [Sample] = []
-    private let windowDuration: TimeInterval = 0.7
-
-    public init() {}
-
-    public func record(location: CGPoint, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        samples.append(Sample(location: location, timestamp: now))
-        let cutoff = now - windowDuration
-        if let firstValid = samples.firstIndex(where: { $0.timestamp >= cutoff }) {
-            if firstValid > 0 {
-                samples.removeFirst(firstValid)
-            }
-        } else {
-            samples.removeAll(keepingCapacity: true)
-        }
-    }
-
-    public var averageSpeed: CGFloat {
-        guard samples.count >= 2, let first = samples.first, let last = samples.last else { return 0 }
-        let dt = last.timestamp - first.timestamp
-        guard dt > 0.001 else { return 0 }
-        let dist = hypot(last.location.x - first.location.x, last.location.y - first.location.y)
-        return dist / CGFloat(dt)
-    }
-
-    public func reset() {
-        samples.removeAll(keepingCapacity: true)
-    }
-}
-
 /// Non-activating borderless full-screen passthrough overlay window.
-/// Matches LookAway REA 01 §2.1: level 999 (normal) / 998 (darkening),
+/// Matches LookAway REA 01 §2.1: level 999,
 /// `collectionBehavior` = canJoinAllSpaces | ignoresCycle | fullScreenAuxiliary | stationary.
 @MainActor
 public final class FullScreenPassthroughWindow: NSPanel {
     public nonisolated static let overlayLevel = NSWindow.Level(rawValue: 999)
-    public nonisolated static let darkeningLevel = NSWindow.Level(rawValue: 998)
-    public nonisolated static let screenEdgeGlowLevel = NSWindow.Level(rawValue: 100)
 
     public init(screen: NSScreen, level: NSWindow.Level = FullScreenPassthroughWindow.overlayLevel) {
         super.init(
@@ -174,7 +130,6 @@ public final class PointerHitTestCoordinator {
     }
 
     public private(set) var hoveredSourceIDs: Set<String> = []
-    public let cursorTracker = CursorTrajectoryTracker()
 
     private weak var window: FullScreenPassthroughWindow?
     private var regions: [String: InteractiveRegion] = [:]
@@ -205,7 +160,6 @@ public final class PointerHitTestCoordinator {
         }
         hoveredSourceIDs.removeAll()
         regions.removeAll()
-        cursorTracker.reset()
         window = nil
         onHoverChanged = nil
     }
@@ -221,16 +175,6 @@ public final class PointerHitTestCoordinator {
         }
         if hoveredSourceIDs.isEmpty {
             window?.ignoresMouseEvents = true
-        }
-    }
-
-    public func clearRegions() {
-        regions.removeAll()
-        let previouslyHovered = hoveredSourceIDs
-        hoveredSourceIDs.removeAll()
-        window?.ignoresMouseEvents = true
-        for sourceId in previouslyHovered {
-            onHoverChanged?(sourceId, false)
         }
     }
 
@@ -254,7 +198,6 @@ public final class PointerHitTestCoordinator {
         guard let window, window.isVisible, let contentView = window.contentView else { return }
 
         let mouseScreen = NSEvent.mouseLocation
-        cursorTracker.record(location: mouseScreen)
 
         guard !regions.isEmpty else {
             if !window.ignoresMouseEvents {
@@ -297,56 +240,5 @@ public final class PointerHitTestCoordinator {
         for sourceId in exited {
             onHoverChanged?(sourceId, false)
         }
-    }
-}
-
-/// Manages a transient edge-glow passthrough window when hovering a display
-/// in Settings (REA 05 / Motion Spec Ch. 6: `level = 100`, `0.15 s` fade).
-@MainActor
-public final class ScreenEdgeGlowController {
-    private var glowWindow: FullScreenPassthroughWindow?
-    private var hideWorkItem: DispatchWorkItem?
-
-    public init() {}
-
-    public func show<Content: View>(on screen: NSScreen, content: Content) {
-        hideWorkItem?.cancel()
-        let window: FullScreenPassthroughWindow
-        if let existing = glowWindow {
-            window = existing
-            window.reposition(for: screen)
-        } else {
-            window = FullScreenPassthroughWindow(screen: screen, level: FullScreenPassthroughWindow.screenEdgeGlowLevel)
-            glowWindow = window
-        }
-
-        let host = NSHostingView(rootView: content)
-        host.frame = NSRect(origin: .zero, size: screen.frame.size)
-        window.contentView = host
-        window.alphaValue = 0
-        window.bringToFrontPreservingLevel()
-
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.15
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            window.animator().alphaValue = 1.0
-        }
-    }
-
-    public func hide() {
-        hideWorkItem?.cancel()
-        guard let window = glowWindow else { return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.15
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            window.animator().alphaValue = 0.0
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                window.orderOut(nil)
-                if self?.glowWindow === window {
-                    self?.glowWindow = nil
-                }
-            }
-        })
     }
 }

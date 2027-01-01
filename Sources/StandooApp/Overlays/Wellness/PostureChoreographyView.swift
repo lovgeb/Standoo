@@ -10,14 +10,19 @@ import SwiftUI
 struct PostureChoreographyView: View {
     var forPreview: Bool = false
     var isPlaying: Bool = true
+    var pauseAnimations: Bool = false
     var scale: CGFloat = 1.0
     var message: String?
     var isHoveringExternal: Bool = false
+    var sound: SoundChoice = .gentlePulse
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var interactiveBoundsID: String?
+    var managesAutoDismissExternally: Bool = false
+    var exitRequested: Bool = false
     var onFinished: (() -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -27,15 +32,19 @@ struct PostureChoreographyView: View {
     @State private var moveArrow: Bool = false
     @State private var openArrow: Bool = false
     @State private var isResting: Bool = false
+    @State private var isExiting: Bool = false
     @State private var rippleTrigger: Int = 0
     @State private var isHoveringLocal: Bool = false
     @State private var sequenceTask: Task<Void, Never>?
 
     private var effectivePlaying: Bool {
-        if forPreview {
-            return isPlaying && previewActive
-        }
-        return isPlaying
+        forPreview ? (isPlaying && previewActive) : true
+    }
+
+    private var effectiveReduceMotion: Bool {
+        forPreview
+            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
+            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
     }
 
     private var isHovered: Bool {
@@ -51,34 +60,35 @@ struct PostureChoreographyView: View {
                 GlassOrbView(
                     size: CGSize(width: baseSize, height: dynamicHeight),
                     cornerRadius: 60,
-                    wobbles: !a11y.isReduceMotionEnabled && showCapsule,
+                    wobbles: !effectiveReduceMotion && showCapsule,
                     isExpanded: showCapsule,
                     isInteractive: true,
                     topGlowColor: DesignTokens.accentTeal,
                     bottomGlowColor: DesignTokens.accentMint,
                     showAmbientLight: showCapsule,
                     rippleTrigger: rippleTrigger,
+                    onTap: forPreview ? nil : { triggerExit() },
                     content: {
                         ZStack {
-                        RoundedRectangle(cornerRadius: 58, style: .continuous)
-                            .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
-                            .padding(2)
-                            .opacity(showCapsule ? 1.0 : 0.0)
+                            RoundedRectangle(cornerRadius: 58, style: .continuous)
+                                .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
+                                .padding(2)
+                                .opacity(showCapsule ? 1.0 : 0.0)
 
-                        // Subtle spine alignment guide (Standoo ergonomic refinement)
-                        SpineAlignmentGuide(isAligned: openArrow)
-                            .opacity(showArrow ? (openArrow ? 0.52 : 0.22) : 0.0)
+                            // Subtle spine alignment guide (Standoo ergonomic refinement)
+                            SpineAlignmentGuide(isAligned: openArrow)
+                                .opacity(showArrow ? (openArrow ? 0.52 : 0.22) : 0.0)
 
-                        // Upward elongating chevron & stem arrow (exact LookAway geometry)
-                        PostureLiftArrowView(
-                            showArrow: showArrow,
-                            openArrow: openArrow
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: moveArrow ? .top : .bottom)
-                        .padding(.vertical, 24)
-                        .scaleEffect(showArrow ? (expandCapsule ? 1.06 : 1.0) : 0.0001)
-                        .opacity(showArrow ? 1.0 : 0.0)
-                    }
+                            // Upward elongating chevron & stem arrow (exact LookAway geometry)
+                            PostureLiftArrowView(
+                                showArrow: showArrow,
+                                openArrow: openArrow
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: moveArrow ? .top : .bottom)
+                            .padding(.vertical, 24)
+                            .scaleEffect(showArrow ? (expandCapsule ? 1.06 : 1.0) : 0.0001)
+                            .opacity(showArrow ? 1.0 : 0.0)
+                        }
                     }
                 )
                 .scaleEffect(showCapsule ? 1.0 : 0.0001)
@@ -91,81 +101,60 @@ struct PostureChoreographyView: View {
             }
             .frame(width: baseSize, height: 146)
             .scaleEffect(scale)
+            .reportWellnessInteractiveBounds(id: interactiveBoundsID)
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting {
-                    isResting = false
-                    triggerExit()
-                }
             }
+            .wellnessHoverRestExit(
+                isHovered: isHovered,
+                canExitOnHoverEnd: !forPreview && !managesAutoDismissExternally,
+                isResting: $isResting,
+                onExit: triggerExit
+            )
 
             if let message, !message.isEmpty, !forPreview {
-                StaggerTextEffect(
+                WellnessOrbCaptionChip(
                     text: message,
-                    font: DesignTokens.Typography.caption,
-                    color: Color.white.opacity(0.92),
-                    isShown: showArrow
+                    textOpacity: 0.92,
+                    horizontalPadding: 12,
+                    verticalPadding: 5,
+                    isTextShown: showArrow,
+                    isChipVisible: showCapsule,
+                    isOffsetRevealed: showArrow
                 )
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .frostedCaptionChip(showsDropShadow: true)
-                .opacity(showCapsule ? 1.0 : 0.0)
-                .offset(y: showArrow ? 0 : 6)
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
-        .onAppear {
-            startIfNeeded()
-        }
-        .onDisappear {
-            sequenceTask?.cancel()
-            sequenceTask = nil
-        }
-        .onChange(of: effectivePlaying) { _, active in
-            if active {
-                startIfNeeded()
-            } else {
-                sequenceTask?.cancel()
-                sequenceTask = nil
-                applyStaticPreviewRest()
-            }
-        }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
-                startIfNeeded()
-            }
-        }
-    }
-
-    private func startIfNeeded() {
-        sequenceTask?.cancel()
-        if a11y.isReduceMotionEnabled {
-            showCapsule = true
-            showArrow = true
-            expandCapsule = false
-            moveArrow = true
-            openArrow = true
-            if !forPreview {
-                if playsAudio {
-                    SoundEngine.shared.playCue(.posture, volume: soundVolume, respectsSyncDelay: false)
-                }
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_600_000_000)
-                    guard !Task.isCancelled else { return }
-                    onFinished?()
-                }
-            }
-            return
-        }
-
-        if !effectivePlaying {
-            applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
-        }
+        .wellnessChoreographyLifecycle(
+            config: WellnessChoreographyLifecycleConfig(
+                forPreview: forPreview,
+                isPlaying: isPlaying,
+                pauseAnimations: pauseAnimations,
+                sound: sound,
+                playsAudio: playsAudio,
+                soundVolume: soundVolume,
+                managesAutoDismissExternally: managesAutoDismissExternally,
+                reduceMotionFallbackSeconds: 2.6,
+                exitRequested: exitRequested
+            ),
+            sequenceTask: $sequenceTask,
+            onReset: {
+                isExiting = false
+            },
+            onApplyReduceMotionState: {
+                showCapsule = true
+                showArrow = true
+                expandCapsule = false
+                moveArrow = true
+                openArrow = true
+            },
+            onApplyStaticPreviewRest: applyStaticPreviewRest,
+            onRunChoreographyLoop: runChoreographyLoop,
+            onReduceMotionFallbackFinish: {
+                onFinished?()
+            },
+            onExternalExitRequested: triggerExit
+        )
     }
 
     private func applyStaticPreviewRest() {
@@ -217,8 +206,8 @@ struct PostureChoreographyView: View {
                 moveArrow = true
                 openArrow = true
             }
-            if playsAudio && !forPreview {
-                SoundEngine.shared.playCue(.posture, volume: soundVolume, respectsSyncDelay: false)
+            if playsAudio && !forPreview && sound != .none {
+                SoundEngine.shared.play(sound, volume: soundVolume, isWellnessCue: true, syncDelay: 0.0)
             }
 
             // t = 1.15s: capsule settle back keeping extended posture arrow
@@ -232,7 +221,7 @@ struct PostureChoreographyView: View {
             try? await Task.sleep(nanoseconds: 1_100_000_000)
             guard !Task.isCancelled else { return }
 
-            if isHovered && !forPreview {
+            if !forPreview && (managesAutoDismissExternally || isHovered) {
                 isResting = true
                 return
             }
@@ -250,6 +239,10 @@ struct PostureChoreographyView: View {
     }
 
     private func triggerExit() {
+        guard !isExiting else { return }
+        isExiting = true
+        sequenceTask?.cancel()
+        sequenceTask = nil
         Task { @MainActor in
             await performExit()
             if !forPreview {
@@ -259,16 +252,14 @@ struct PostureChoreographyView: View {
     }
 
     private func performExit() async {
-        withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
-            showArrow = false
-            openArrow = false
-        }
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        guard !Task.isCancelled else { return }
-        withAnimation(MotionTokens.blinkPostureCapsuleExit) {
-            showCapsule = false
-        }
-        try? await Task.sleep(nanoseconds: 600_000_000)
+        await WellnessOrbExitHelper.performOrbExit(
+            reduceMotion: effectiveReduceMotion,
+            hideInner: {
+                showArrow = false
+                openArrow = false
+            },
+            hideOuter: { showCapsule = false }
+        )
     }
 }
 

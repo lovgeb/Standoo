@@ -234,20 +234,28 @@ public enum ReminderSize: String, Codable, CaseIterable, Identifiable, Sendable 
 }
 
 public enum ReminderPosition: String, Codable, CaseIterable, Identifiable {
+    case topLeft
     case topCenter
-    case center
-    case bottomCenter
     case topRight
+    case centerLeft
+    case center
+    case centerRight
+    case bottomLeft
+    case bottomCenter
     case bottomRight
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
+        case .topLeft: return "Top Left"
         case .topCenter: return "Top Center"
-        case .center: return "Center"
-        case .bottomCenter: return "Bottom Center"
         case .topRight: return "Top Right"
+        case .centerLeft: return "Center Left"
+        case .center: return "Center"
+        case .centerRight: return "Center Right"
+        case .bottomLeft: return "Bottom Left"
+        case .bottomCenter: return "Bottom Center"
         case .bottomRight: return "Bottom Right"
         }
     }

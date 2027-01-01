@@ -376,4 +376,58 @@ final class WellnessAudioCoreTests: XCTestCase {
         XCTAssertEqual(decoded.preBreakAvoidanceSeconds, 12)
         XCTAssertEqual(decoded, config)
     }
+
+    func testBreakSchedulerEngineDoesNotEmitDuplicateWellnessPlaySound() {
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 10
+        settings.showPreBreakWarning = true
+        settings.preBreakWarningSeconds = 10
+        settings.preBreakSound = .softChime
+        settings.wellness.blink.isEnabled = true
+        settings.wellness.blink.intervalMinutes = 1
+        settings.wellness.blink.sound = .waterDrop
+        settings.wellness.posture.isEnabled = false
+        settings.wellness.standUp.isEnabled = false
+        settings.wellness.preBreakAvoidanceSeconds = 0
+
+        let engine = BreakSchedulerEngine(settings: settings, calendar: Calendar(identifier: .gregorian), now: baseDate)
+        var t = baseDate!
+        var wellnessBatchEffects: [[DueWellnessReminder]] = []
+        var wellnessTickSounds: [SoundChoice] = []
+
+        // Tick 60 seconds so blink becomes due (still 540s from break -> no pre-break warning)
+        for _ in 0..<60 {
+            t = t.addingTimeInterval(1)
+            let effects = engine.tick(now: t, snapshot: ActivitySnapshot())
+            for effect in effects {
+                if case .showWellnessReminders(let batch) = effect {
+                    wellnessBatchEffects.append(batch)
+                }
+                if case .playSound(let sound) = effect {
+                    wellnessTickSounds.append(sound)
+                }
+            }
+        }
+
+        XCTAssertEqual(wellnessBatchEffects.count, 1)
+        XCTAssertEqual(wellnessBatchEffects.first?.first?.sound, .waterDrop)
+        XCTAssertTrue(
+            wellnessTickSounds.isEmpty,
+            "BreakSchedulerEngine must not emit duplicate .playSound for wellness reminders"
+        )
+
+        // Advance to pre-break warning window (590s elapsed -> 10s before 600s break)
+        var preBreakSounds: [SoundChoice] = []
+        for _ in 0..<530 {
+            t = t.addingTimeInterval(1)
+            let effects = engine.tick(now: t, snapshot: ActivitySnapshot())
+            for effect in effects {
+                if case .playSound(let sound) = effect {
+                    preBreakSounds.append(sound)
+                }
+            }
+        }
+
+        XCTAssertEqual(preBreakSounds, [.softChime], "Pre-break warning .playSound must still be emitted")
+    }
 }

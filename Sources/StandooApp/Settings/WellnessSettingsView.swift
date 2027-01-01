@@ -593,13 +593,13 @@ struct WellnessSettingsView: View {
 
     private func positionGridPicker(selection: Binding<ReminderPosition>) -> some View {
         let cells: [AnchorCell] = [
-            AnchorCell(row: 0, col: 0, position: .topCenter),
+            AnchorCell(row: 0, col: 0, position: .topLeft),
             AnchorCell(row: 0, col: 1, position: .topCenter),
             AnchorCell(row: 0, col: 2, position: .topRight),
-            AnchorCell(row: 1, col: 0, position: .center),
+            AnchorCell(row: 1, col: 0, position: .centerLeft),
             AnchorCell(row: 1, col: 1, position: .center),
-            AnchorCell(row: 1, col: 2, position: .center),
-            AnchorCell(row: 2, col: 0, position: .bottomCenter),
+            AnchorCell(row: 1, col: 2, position: .centerRight),
+            AnchorCell(row: 2, col: 0, position: .bottomLeft),
             AnchorCell(row: 2, col: 1, position: .bottomCenter),
             AnchorCell(row: 2, col: 2, position: .bottomRight)
         ]
@@ -668,9 +668,13 @@ struct WellnessSettingsView: View {
 
     private func isExactAnchorCell(row: Int, col: Int, position: ReminderPosition) -> Bool {
         switch position {
+        case .topLeft: return row == 0 && col == 0
         case .topCenter: return row == 0 && col == 1
         case .topRight: return row == 0 && col == 2
+        case .centerLeft: return row == 1 && col == 0
         case .center: return row == 1 && col == 1
+        case .centerRight: return row == 1 && col == 2
+        case .bottomLeft: return row == 2 && col == 0
         case .bottomCenter: return row == 2 && col == 1
         case .bottomRight: return row == 2 && col == 2
         }
@@ -1015,12 +1019,13 @@ private struct CustomReminderEditorSheet: View {
                         ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
                     }
                     Button {
-                        SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
+                        SoundEngine.shared.play(draft.sound, volume: soundVolume)
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.system(size: 11.5))
                     }
                     .controlSize(.small)
+                    .disabled(draft.sound == .none)
                     .accessibilityLabel("Preview custom reminder sound")
                 }
 

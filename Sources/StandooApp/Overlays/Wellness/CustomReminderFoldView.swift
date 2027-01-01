@@ -15,22 +15,29 @@ struct CustomReminderFoldView: View {
     var staysUntilCheckedOff: Bool = true
     var forPreview: Bool = false
     var isPlaying: Bool = true
+    var pauseAnimations: Bool = false
     var scale: CGFloat = 1.0
     var compactSize: CGFloat = 660.0 / 7.0
     var parkSpacing: CGFloat = 12.0
     var parkedSlot: Double = 0.0
     var isSteppedAside: Bool = false
     var isHoveringExternal: Bool = false
+    var sound: SoundChoice = .softChime
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
     var hold: ReminderHold?
+    var isExternallyDocked: Bool = false
+    var interactiveBoundsID: String?
+    var managesAutoDismissExternally: Bool = false
+    var exitRequested: Bool = false
     var heroNamespace: Namespace.ID?
     var heroID: String?
+    var onDockedChanged: ((Bool) -> Void)?
     var onCheckOff: (() -> Void)?
     var onDismiss: (() -> Void)?
     var onCapsuleWidth: ((CGFloat) -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -39,6 +46,8 @@ struct CustomReminderFoldView: View {
     @State private var showText: Bool = false
     @State private var isMinimized: Bool = false
     @State private var isTicked: Bool = false
+    @State private var isResting: Bool = false
+    @State private var isExiting: Bool = false
     @State private var highlightSweep: CGFloat = -0.35
     @State private var hoverOffset: CGFloat = 0.0
     @State private var exitOffset: CGFloat = 0.0
@@ -54,10 +63,13 @@ struct CustomReminderFoldView: View {
     }
 
     private var effectivePlaying: Bool {
-        if forPreview {
-            return isPlaying && previewActive
-        }
-        return isPlaying
+        forPreview ? (isPlaying && previewActive) : true
+    }
+
+    private var effectiveReduceMotion: Bool {
+        forPreview
+            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
+            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
     }
 
     private var isHovered: Bool {
@@ -135,7 +147,7 @@ struct CustomReminderFoldView: View {
             GlassOrbView(
                 size: size,
                 cornerRadius: morphCorner,
-                wobbles: !a11y.isReduceMotionEnabled && isMinimized && !isTicked,
+                wobbles: !effectiveReduceMotion && isMinimized && !isTicked,
                 isExpanded: !isMinimized,
                 isInteractive: true,
                 topGlowColor: isTicked ? DesignTokens.accentMint : DesignTokens.accentOrchid,
@@ -212,7 +224,7 @@ struct CustomReminderFoldView: View {
                                         .opacity(showText ? 1.0 : 0.0)
                                         .offset(y: showText ? 0 : 4)
                                         .animation(
-                                            a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.customSecondaryEaseOut,
+                                            effectiveReduceMotion ? .easeOut(duration: 0.2) : MotionTokens.customSecondaryEaseOut,
                                             value: showText
                                         )
                                 }
@@ -246,6 +258,7 @@ struct CustomReminderFoldView: View {
                     }
                 }
             }
+            .reportWellnessInteractiveBounds(id: interactiveBoundsID)
             .background(
                 GeometryReader { geo in
                     Color.clear
@@ -265,51 +278,83 @@ struct CustomReminderFoldView: View {
                 x: 0,
                 y: 2
             )
-            .optionalMatchedGeometry(id: heroID, in: heroNamespace, enabled: !a11y.isReduceMotionEnabled)
+            .optionalMatchedGeometry(id: heroID, in: heroNamespace, enabled: !effectiveReduceMotion)
         }
-        .offset(x: isMinimized ? parkOffsetX : 0, y: exitOffset + hoverOffset + (isSteppedAside ? 18 : 0))
+        .offset(x: (forPreview && isMinimized) ? parkOffsetX : 0, y: exitOffset + hoverOffset + (isSteppedAside ? 18 : 0))
         .opacity(isSteppedAside ? 0.72 : 1.0)
         .scaleEffect(isSteppedAside ? 0.92 : 1.0)
         .animation(
-            a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover,
+            effectiveReduceMotion ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover,
             value: isSteppedAside
         )
         .onHover { hovering in
             isHoveringLocal = hovering
             hold?.setPointerOver(hovering)
             withAnimation(
-                a11y.isReduceMotionEnabled ? .easeOut(duration: 0.18) : MotionTokens.customCompactHover
+                effectiveReduceMotion ? .easeOut(duration: 0.18) : MotionTokens.customCompactHover
             ) {
                 hoverOffset = hovering ? -5.0 : 0.0
             }
         }
-        .onAppear {
-            startIfNeeded()
-        }
-        .onDisappear {
-            sequenceTask?.cancel()
-            sequenceTask = nil
-        }
-        .onChange(of: effectivePlaying) { _, active in
-            if active {
-                startIfNeeded()
-            } else {
-                sequenceTask?.cancel()
-                sequenceTask = nil
-                applyStaticPreviewRest()
+        .onChange(of: isHovered) { _, hovering in
+            if !hovering && isResting && !forPreview && !isExiting {
+                isResting = false
+                if staysUntilCheckedOff {
+                    foldIntoHoldOrb(notifyController: true)
+                } else if !managesAutoDismissExternally {
+                    triggerExit()
+                }
             }
         }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
-                startIfNeeded()
+        .onChange(of: isExternallyDocked) { _, docked in
+            guard !forPreview, !isTicked, !isExiting else { return }
+            if docked && !isMinimized {
+                foldIntoHoldOrb(notifyController: false)
+            } else if !docked && isMinimized {
+                expandFromOrb(notifyController: false)
             }
         }
+        .wellnessChoreographyLifecycle(
+            config: WellnessChoreographyLifecycleConfig(
+                forPreview: forPreview,
+                isPlaying: isPlaying,
+                pauseAnimations: pauseAnimations,
+                sound: sound,
+                playsAudio: playsAudio,
+                soundVolume: soundVolume,
+                managesAutoDismissExternally: managesAutoDismissExternally,
+                reduceMotionFallbackSeconds: staysUntilCheckedOff ? nil : 3.0,
+                exitRequested: exitRequested
+            ),
+            sequenceTask: $sequenceTask,
+            onReset: {
+                isTicked = false
+                isResting = false
+                isExiting = false
+                highlightSweep = -0.35
+                exitOffset = 0.0
+                breathingScale = 1.0
+            },
+            onApplyReduceMotionState: {
+                unfoldProgress = 1.0
+                compactness = isExternallyDocked ? 1.0 : 0.0
+                showText = !isExternallyDocked
+                isMinimized = isExternallyDocked
+            },
+            onApplyStaticPreviewRest: applyStaticPreviewRest,
+            onRunChoreographyLoop: runChoreographyLoop,
+            onReduceMotionFallbackFinish: {
+                await performExit()
+                onDismiss?()
+            },
+            onExternalExitRequested: triggerExit
+        )
     }
 
     private func handlePrimaryTap() {
-        if isTicked { return }
+        if isTicked || isExiting { return }
         if isMinimized {
-            expandFromOrb()
+            expandFromOrb(notifyController: true)
         } else if staysUntilCheckedOff {
             triggerCheckOff()
         } else {
@@ -317,38 +362,52 @@ struct CustomReminderFoldView: View {
         }
     }
 
-    private func expandFromOrb() {
-        if playsAudio {
+    private func expandFromOrb(notifyController: Bool) {
+        if !forPreview {
+            sequenceTask?.cancel()
+            sequenceTask = nil
+        }
+        if playsAudio && notifyController {
             SoundEngine.shared.playCue(.holdOrbTap, volume: soundVolume, respectsSyncDelay: false)
         }
         hold?.isMinimized = false
-        withAnimation(a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionContainer : MotionTokens.customOpen) {
+        if notifyController {
+            onDockedChanged?(false)
+        }
+        withAnimation(effectiveReduceMotion ? MotionTokens.reduceMotionContainer : MotionTokens.customOpen) {
             isMinimized = false
             compactness = 0.0
             breathingScale = 1.0
         }
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : MotionTokens.customSecondaryEaseOut) {
+        withAnimation(effectiveReduceMotion ? .easeOut(duration: 0.15) : MotionTokens.customSecondaryEaseOut) {
             showText = true
         }
     }
 
-    private func foldIntoHoldOrb() {
-        if playsAudio && !forPreview {
+    private func foldIntoHoldOrb(notifyController: Bool) {
+        if !forPreview {
+            sequenceTask?.cancel()
+            sequenceTask = nil
+        }
+        if playsAudio && !forPreview && notifyController {
             SoundEngine.shared.playCue(.customFold, volume: soundVolume, respectsSyncDelay: false)
         }
         hold?.isMinimized = true
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : .easeIn(duration: 0.12)) {
+        if notifyController {
+            onDockedChanged?(true)
+        }
+        withAnimation(effectiveReduceMotion ? .easeOut(duration: 0.15) : .easeIn(duration: 0.12)) {
             showText = false
         }
         withAnimation(
-            a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover
+            effectiveReduceMotion ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover
         ) {
             compactness = 1.0
             isMinimized = true
         }
 
         // Exact LookAway Reduce Motion branch: skip infinite 2.2s breathing loop!
-        if a11y.isReduceMotionEnabled {
+        if effectiveReduceMotion {
             withAnimation(MotionTokens.reduceMotionHold) {
                 breathingScale = 1.0
             }
@@ -360,12 +419,14 @@ struct CustomReminderFoldView: View {
     }
 
     private func triggerCheckOff() {
-        guard !isTicked else { return }
+        guard !isTicked, !isExiting else { return }
+        isExiting = true
         sequenceTask?.cancel()
+        sequenceTask = nil
         if playsAudio {
             SoundEngine.shared.playCue(.reminderTicked, volume: soundVolume, respectsSyncDelay: false)
         }
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.18) : MotionTokens.customTicked) {
+        withAnimation(effectiveReduceMotion ? .easeOut(duration: 0.18) : MotionTokens.customTicked) {
             isTicked = true
             showText = false
             compactness = 0.65
@@ -380,7 +441,11 @@ struct CustomReminderFoldView: View {
             try? await Task.sleep(nanoseconds: 720_000_000)
             await performExit()
             if forPreview {
-                startIfNeeded()
+                isExiting = false
+                isTicked = false
+                sequenceTask = Task { @MainActor in
+                    await runChoreographyLoop()
+                }
             } else {
                 onDismiss?()
             }
@@ -388,7 +453,10 @@ struct CustomReminderFoldView: View {
     }
 
     private func triggerExit() {
+        guard !isExiting else { return }
+        isExiting = true
         sequenceTask?.cancel()
+        sequenceTask = nil
         Task { @MainActor in
             await performExit()
             onDismiss?()
@@ -397,7 +465,7 @@ struct CustomReminderFoldView: View {
 
     private func performExit() async {
         withAnimation(
-            a11y.isReduceMotionEnabled
+            effectiveReduceMotion
                 ? .easeInOut(duration: 0.25)
                 : MotionTokens.customExitSymmetricCurve(duration: 0.5)
         ) {
@@ -414,43 +482,8 @@ struct CustomReminderFoldView: View {
         showText = true
         isMinimized = false
         isTicked = false
+        isResting = false
         exitOffset = 0.0
-    }
-
-    private func startIfNeeded() {
-        sequenceTask?.cancel()
-        isTicked = false
-        highlightSweep = -0.35
-        exitOffset = 0.0
-        breathingScale = 1.0
-
-        if a11y.isReduceMotionEnabled {
-            unfoldProgress = 1.0
-            compactness = 0.0
-            showText = true
-            isMinimized = false
-            if playsAudio && !forPreview {
-                SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
-            }
-            if !staysUntilCheckedOff && !forPreview {
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    guard !Task.isCancelled else { return }
-                    await performExit()
-                    onDismiss?()
-                }
-            }
-            return
-        }
-
-        if !effectivePlaying {
-            applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
-        }
     }
 
     private func runChoreographyLoop() async {
@@ -460,6 +493,7 @@ struct CustomReminderFoldView: View {
             showText = false
             isMinimized = false
             isTicked = false
+            isResting = false
             exitOffset = 0.0
             breathingScale = 1.0
 
@@ -481,8 +515,8 @@ struct CustomReminderFoldView: View {
             // Phase-locked sound cue at `0.545s`
             try? await Task.sleep(nanoseconds: UInt64(MomentTimingConstants.customSoundDelay * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            if playsAudio && !forPreview {
-                SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
+            if playsAudio && !forPreview && sound != .none {
+                SoundEngine.shared.play(sound, volume: soundVolume, isWellnessCue: true, syncDelay: 0.0)
             }
 
             // Wait out remainder of total hold anchor (`2.999525s` = `t99_5 + 2.29`)
@@ -496,23 +530,28 @@ struct CustomReminderFoldView: View {
             guard !Task.isCancelled else { return }
 
             if isHovered && !forPreview {
-                // Keep banner open while pointer is over it
+                // Keep banner open while pointer is over it; resume fold or exit when hover ends
+                isResting = true
                 return
             }
 
             if staysUntilCheckedOff {
-                foldIntoHoldOrb()
+                foldIntoHoldOrb(notifyController: true)
                 if !forPreview {
                     return
                 }
                 // In preview mode, show breathing orb for 2.2s then cycle cleanly
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard !Task.isCancelled else { return }
-                expandFromOrb()
+                expandFromOrb(notifyController: false)
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 guard !Task.isCancelled else { return }
                 await performExit()
             } else {
+                if !forPreview && managesAutoDismissExternally {
+                    isResting = true
+                    return
+                }
                 await performExit()
                 guard !Task.isCancelled else { return }
                 if !forPreview {

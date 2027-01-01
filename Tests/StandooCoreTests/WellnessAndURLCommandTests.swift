@@ -175,4 +175,34 @@ final class WellnessAndURLCommandTests: XCTestCase {
         XCTAssertNil(URLCommandParser.sanitizeMessage("\u{0000}\n\r\t "))
         XCTAssertEqual(URLCommandParser.sanitizeMessage("  Take a\u{0007} breath\n "), "Take a breath")
     }
+
+    func testReminderPositionCoversAllNineAnchorsAndRoundTripsCodable() throws {
+        let expectedOrder: [ReminderPosition] = [
+            .topLeft, .topCenter, .topRight,
+            .centerLeft, .center, .centerRight,
+            .bottomLeft, .bottomCenter, .bottomRight
+        ]
+        XCTAssertEqual(ReminderPosition.allCases, expectedOrder)
+        XCTAssertEqual(Set(ReminderPosition.allCases.map(\.rawValue)).count, 9)
+
+        for position in ReminderPosition.allCases {
+            XCTAssertFalse(position.displayName.isEmpty)
+            let encoded = try JSONEncoder().encode(position)
+            let decoded = try JSONDecoder().decode(ReminderPosition.self, from: encoded)
+            XCTAssertEqual(decoded, position)
+        }
+
+        // Verify legacy 5 raw values decode unchanged
+        let legacyRawValues: [(String, ReminderPosition)] = [
+            ("topCenter", .topCenter),
+            ("topRight", .topRight),
+            ("center", .center),
+            ("bottomCenter", .bottomCenter),
+            ("bottomRight", .bottomRight)
+        ]
+        for (raw, expected) in legacyRawValues {
+            let decoded = try JSONDecoder().decode(ReminderPosition.self, from: Data("\"\(raw)\"".utf8))
+            XCTAssertEqual(decoded, expected)
+        }
+    }
 }
