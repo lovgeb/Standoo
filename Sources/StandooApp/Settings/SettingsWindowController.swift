@@ -35,11 +35,11 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .stats: return "Your daily Screen Score, rhythm trends, and local app insights."
         case .screenBreaks: return "Tune your 20-20-20 cadence, stand-up breaks, and skip discipline."
         case .plannedBreaks: return "Protect fixed moments like lunch, afternoon walks, and end of day."
-        case .breakScreen: return "Choose atmospheric Cover shaders or tactile Split\u{2011}the\u{2011}Screen textures."
+        case .breakScreen: return "Choose full-screen break backgrounds or a split-screen view."
         case .wellness: return "Gentle peripheral cues for blinking, posture, standing, and custom habits."
         case .smartPause: return "Stay uninterrupted during meetings, video, recordings, and deep focus."
         case .officeHours: return "Restrict reminders to your working hours, including overnight shifts."
-        case .soundsAndShortcuts: return "Phase-locked acoustic cues, volume calibration, and global keycaps."
+        case .soundsAndShortcuts: return "Break chimes, volume controls, and global keyboard shortcuts."
         case .automations: return "Connect Shortcuts, AppleScript, shell hooks, and URL commands."
         case .general: return "Menu bar appearance, optional permissions, local storage, and walkthrough."
         }
@@ -172,6 +172,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
             closedWindow.delegate = nil
             settingsWindow = nil
         } else if closedWindow === onboardingWindow {
+            SoundEngine.shared.stopAll()
             closedWindow.contentView = nil
             closedWindow.delegate = nil
             onboardingWindow = nil

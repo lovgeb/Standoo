@@ -392,6 +392,9 @@ struct QuickLookPopoverView: View {
 
     @ViewBuilder
     private var contextBannerSection: some View {
+        if let updateVersion = coordinator.updater.availableUpdateVersion {
+            updateAvailableBanner(version: updateVersion)
+        }
         if let decision = coordinator.lastNaturalBreakDecision {
             naturalBreakUndoBanner(decision)
         }
@@ -400,6 +403,31 @@ struct QuickLookPopoverView: View {
         } else if let upcoming = coordinator.nextUpcomingPlannedBreak {
             upcomingPlannedRow(upcoming)
         }
+    }
+
+    private func updateAvailableBanner(version: SemanticVersion) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(DesignTokens.textTeal)
+                .decorativeAccessibilityHidden()
+            Text("Standoo v\(version.description) available")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Download") {
+                coordinator.updater.openAvailableUpdate()
+                coordinator.closeQuickLook()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(DesignTokens.ctaTeal)
+            .controlSize(.small)
+            .minimumHitTarget()
+            .accessibilityLabel("Download Standoo version \(version.description)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14)))
     }
 
     private func naturalBreakUndoBanner(_ decision: NaturalBreakDecision) -> some View {

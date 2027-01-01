@@ -157,4 +157,18 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         }
         XCTAssertTrue(engine.isOnBreak)
     }
+
+    func testDayScheduleIsAllDayVsOvernightVsDaytime() {
+        let allDay = DaySchedule(weekday: 2, isEnabled: true, startHour: 9, startMinute: 0, endHour: 9, endMinute: 0)
+        XCTAssertTrue(allDay.isAllDay)
+        XCTAssertFalse(allDay.isOvernight)
+
+        let overnight = DaySchedule(weekday: 2, isEnabled: true, startHour: 22, startMinute: 0, endHour: 4, endMinute: 0)
+        XCTAssertFalse(overnight.isAllDay)
+        XCTAssertTrue(overnight.isOvernight)
+
+        let daytime = DaySchedule(weekday: 2, isEnabled: true, startHour: 9, startMinute: 0, endHour: 17, endMinute: 0)
+        XCTAssertFalse(daytime.isAllDay)
+        XCTAssertFalse(daytime.isOvernight)
+    }
 }

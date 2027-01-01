@@ -1,5 +1,35 @@
 import Foundation
 
+public enum SettingsImportError: Error, LocalizedError, Equatable {
+    case unreadableFile
+    case invalidJSONStructure
+    case unsupportedSchemaVersion(Int)
+    case invalidSettingsValues
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreadableFile:
+            return "The selected file could not be read."
+        case .invalidJSONStructure:
+            return "The selected file is not a valid Standoo settings backup."
+        case .unsupportedSchemaVersion(let version):
+            return "This backup uses a newer settings format (v\(version)) that this version of Standoo cannot import."
+        case .invalidSettingsValues:
+            return "The backup contains invalid break interval values and was not imported."
+        }
+    }
+}
+
+public struct SettingsImportResult: Equatable {
+    public let settings: AppSettings
+    public let backupURL: URL?
+
+    public init(settings: AppSettings, backupURL: URL?) {
+        self.settings = settings
+        self.backupURL = backupURL
+    }
+}
+
 public struct SettingsLoadResult: Equatable {
     public let settings: AppSettings
     public let corruptBackupURL: URL?
@@ -115,6 +145,62 @@ public final class SettingsStore {
         return result
     }
 
+    public func exportData(for settings: AppSettings) throws -> Data {
+        let exportEncoder = JSONEncoder()
+        exportEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try exportEncoder.encode(settings)
+    }
+
+    public func exportSettings(_ settings: AppSettings, to url: URL) throws {
+        let data = try exportData(for: settings)
+        try data.write(to: url, options: [.atomic])
+    }
+
+    public func importSettings(from url: URL, now: Date = Date()) throws -> SettingsImportResult {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw SettingsImportError.unreadableFile
+        }
+        guard let rawObject = try? JSONSerialization.jsonObject(with: data, options: []),
+              let jsonDict = rawObject as? [String: Any] else {
+            throw SettingsImportError.invalidJSONStructure
+        }
+        if let version = jsonDict["schemaVersion"] as? Int, version > AppSettings.currentSchemaVersion {
+            throw SettingsImportError.unsupportedSchemaVersion(version)
+        }
+        var decoded: AppSettings
+        do {
+            decoded = try decoder.decode(AppSettings.self, from: data)
+        } catch {
+            throw SettingsImportError.invalidJSONStructure
+        }
+        guard decoded.workIntervalMinutes >= 1,
+              decoded.shortBreakSeconds >= 1,
+              decoded.longBreakSeconds >= 1,
+              decoded.standBreakSeconds >= 1 else {
+            throw SettingsImportError.invalidSettingsValues
+        }
+        decoded.browserTracking = BrowserTrackingPreference.normalized(decoded.browserTracking)
+        let backupURL = backupCurrentFile(prefix: "settings-pre-import", now: now)
+        let saveResult = saveSync(decoded)
+        if case .failure(let error) = saveResult {
+            throw error
+        }
+        return SettingsImportResult(settings: decoded, backupURL: backupURL)
+    }
+
+    public func resetToDefaults(now: Date = Date()) throws -> SettingsImportResult {
+        let backupURL = backupCurrentFile(prefix: "settings-pre-reset", now: now)
+        let defaults = AppSettings.default
+        let saveResult = saveSync(defaults)
+        if case .failure(let error) = saveResult {
+            throw error
+        }
+        return SettingsImportResult(settings: defaults, backupURL: backupURL)
+    }
+
     @discardableResult
     private func writeSync(_ settings: AppSettings) -> Result<Void, Error> {
         let dir = fileURL.deletingLastPathComponent()
@@ -134,6 +220,25 @@ public final class SettingsStore {
             return .success(())
         } catch {
             return .failure(error)
+        }
+    }
+
+    private func backupCurrentFile(prefix: String, now: Date) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return nil }
+        let dir = fileURL.deletingLastPathComponent()
+        let stamp = Self.backupTimestamp(for: now)
+        var candidate = dir.appendingPathComponent("\(prefix)-\(stamp).json")
+        var suffix = 1
+        while fm.fileExists(atPath: candidate.path) {
+            candidate = dir.appendingPathComponent("\(prefix)-\(stamp)-\(suffix).json")
+            suffix += 1
+        }
+        do {
+            try fm.copyItem(at: fileURL, to: candidate)
+            return candidate
+        } catch {
+            return nil
         }
     }
 

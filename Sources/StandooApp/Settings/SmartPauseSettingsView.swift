@@ -9,6 +9,7 @@ struct SmartPauseSettingsView: View {
     @ObservedObject var permissions: SystemPermissionsManager
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
     @State private var audioDevices: [AudioInputDeviceInfo] = []
 
     init(coordinator: AppCoordinator) {
@@ -192,132 +193,26 @@ struct SmartPauseSettingsView: View {
             }
 
             // Excluded Meeting Apps
-            SettingsSectionCard(
-                "Excluded Meeting Apps",
-                headerTrailing: {
-                    let availableKnownMeetings = MeetingMonitor.knownMeetingApps.filter {
-                        !coordinator.settings.excludedMeetingBundleIDs.contains($0.bundleID)
-                    }
-                    HStack(spacing: 10) {
-                        if !availableKnownMeetings.isEmpty {
-                            Menu("Quick Add") {
-                                ForEach(availableKnownMeetings, id: \.bundleID) { app in
-                                    Button(app.name) {
-                                        if !coordinator.settings.excludedMeetingBundleIDs.contains(app.bundleID) {
-                                            coordinator.settings.excludedMeetingBundleIDs.append(app.bundleID)
-                                        }
-                                    }
-                                }
-                            }
-                            .fixedSize()
-                            .controlSize(.small)
-                        }
-                        Button {
-                            pickApp { bundleID, _ in
-                                if !coordinator.settings.excludedMeetingBundleIDs.contains(bundleID) {
-                                    coordinator.settings.excludedMeetingBundleIDs.append(bundleID)
-                                }
-                            }
-                        } label: {
-                            Label("Add…", systemImage: "plus")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(DesignTokens.accentTeal)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                },
-                content: {
-                    if coordinator.settings.excludedMeetingBundleIDs.isEmpty {
-                    Text("No excluded meeting apps.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 10)
-                } else {
-                    ForEach(Array(coordinator.settings.excludedMeetingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
-                        if idx > 0 { SettingsRowDivider() }
-                        SettingsRow(
-                            title: displayName(for: bundleID, knownMap: MeetingMonitor.knownMeetingBundleIDs),
-                            subtitle: bundleID,
-                            icon: "video.slash",
-                            iconColor: .secondary
-                        ) {
-                            ScopedRowActionButton(
-                                "Remove",
-                                accessibilityLabel: "Remove excluded meeting app \(bundleID)",
-                                role: .destructive
-                            ) {
-                                coordinator.settings.excludedMeetingBundleIDs.removeAll { $0 == bundleID }
-                            }
-                            .controlSize(.small)
-                            .minimumHitTarget()
-                        }
-                    }
-                }
-            })
+            excludedAppsSection(
+                title: "Excluded Meeting Apps",
+                emptyMessage: "No excluded meeting apps.",
+                icon: "video.slash",
+                removeLabelPrefix: "Remove excluded meeting app",
+                knownApps: MeetingMonitor.knownMeetingApps,
+                knownMap: MeetingMonitor.knownMeetingBundleIDs,
+                bundleIDs: $coordinator.settings.excludedMeetingBundleIDs
+            )
 
             // Excluded Screen Recorders
-            SettingsSectionCard(
-                "Excluded Screen Recorders",
-                headerTrailing: {
-                    let availableKnownRecorders = WindowAndMediaMonitor.knownRecorderApps.filter {
-                        !coordinator.settings.excludedRecordingBundleIDs.contains($0.bundleID)
-                    }
-                    HStack(spacing: 10) {
-                        if !availableKnownRecorders.isEmpty {
-                            Menu("Quick Add") {
-                                ForEach(availableKnownRecorders, id: \.bundleID) { app in
-                                    Button(app.name) {
-                                        if !coordinator.settings.excludedRecordingBundleIDs.contains(app.bundleID) {
-                                            coordinator.settings.excludedRecordingBundleIDs.append(app.bundleID)
-                                        }
-                                    }
-                                }
-                            }
-                            .fixedSize()
-                            .controlSize(.small)
-                        }
-                        Button {
-                            pickApp { bundleID, _ in
-                                if !coordinator.settings.excludedRecordingBundleIDs.contains(bundleID) {
-                                    coordinator.settings.excludedRecordingBundleIDs.append(bundleID)
-                                }
-                            }
-                        } label: {
-                            Label("Add…", systemImage: "plus")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(DesignTokens.accentTeal)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                },
-                content: {
-                    if coordinator.settings.excludedRecordingBundleIDs.isEmpty {
-                    Text("No excluded screen recorders.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 10)
-                } else {
-                    ForEach(Array(coordinator.settings.excludedRecordingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
-                        if idx > 0 { SettingsRowDivider() }
-                        SettingsRow(
-                            title: displayName(for: bundleID, knownMap: WindowAndMediaMonitor.recorderBundleIDs),
-                            subtitle: bundleID,
-                            icon: "record.circle",
-                            iconColor: .secondary
-                        ) {
-                            ScopedRowActionButton(
-                                "Remove",
-                                accessibilityLabel: "Remove excluded recorder \(bundleID)",
-                                role: .destructive
-                            ) {
-                                coordinator.settings.excludedRecordingBundleIDs.removeAll { $0 == bundleID }
-                            }
-                            .controlSize(.small)
-                            .minimumHitTarget()
-                        }
-                    }
-                }
-            })
+            excludedAppsSection(
+                title: "Excluded Screen Recorders",
+                emptyMessage: "No excluded screen recorders.",
+                icon: "record.circle",
+                removeLabelPrefix: "Remove excluded recorder",
+                knownApps: WindowAndMediaMonitor.knownRecorderApps,
+                knownMap: WindowAndMediaMonitor.recorderBundleIDs,
+                bundleIDs: $coordinator.settings.excludedRecordingBundleIDs
+            )
 
             // Deep Focus Apps
             SettingsSectionCard(
@@ -337,7 +232,7 @@ struct SmartPauseSettingsView: View {
                     } else {
                         ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
                             if idx > 0 { SettingsRowDivider() }
-                            let ruleID = rule.id
+                            let ruleSnapshot = rule
                             HStack(spacing: 12) {
                                 SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
                                 VStack(alignment: .leading, spacing: 1) {
@@ -360,7 +255,7 @@ struct SmartPauseSettingsView: View {
                                     help: "Delete \(rule.appName)",
                                     minHitTarget: 24
                                 ) {
-                                    coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                                    deleteDeepFocusRule(ruleSnapshot, at: idx)
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 12))
@@ -371,7 +266,7 @@ struct SmartPauseSettingsView: View {
                             .padding(.vertical, 8)
                             .contextMenu {
                                 Button("Delete", role: .destructive) {
-                                    coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                                    deleteDeepFocusRule(ruleSnapshot, at: idx)
                                 }
                             }
                         }
@@ -404,7 +299,10 @@ struct SmartPauseSettingsView: View {
             SettingsSectionCard("Idle & Natural Break Handling") {
                 SettingsStepperRow(
                     title: "Pause timer when idle",
-                    value: $coordinator.settings.idlePauseThresholdSeconds,
+                    value: Binding(
+                        get: { coordinator.settings.idlePauseThresholdSeconds },
+                        set: { updateIdleThresholds(idlePauseSeconds: $0, edited: .idlePause) }
+                    ),
                     range: 30...300,
                     step: 15,
                     formatValue: { "\($0)s" }
@@ -414,21 +312,33 @@ struct SmartPauseSettingsView: View {
                     title: "Classify as natural break after",
                     value: Binding(
                         get: { max(1, coordinator.settings.naturalBreakIdleThresholdSeconds / 60) },
-                        set: { coordinator.settings.naturalBreakIdleThresholdSeconds = $0 * 60 }
+                        set: { updateIdleThresholds(naturalBreakSeconds: $0 * 60, edited: .naturalBreak) }
                     ),
                     range: 1...30,
                     formatValue: { "\($0) min" }
                 )
                 SettingsRowDivider()
-                SettingsStepperRow(
-                    title: "Auto-restart session after away",
-                    value: Binding(
-                        get: { max(2, coordinator.settings.naturalBreakRestartThresholdSeconds / 60) },
-                        set: { coordinator.settings.naturalBreakRestartThresholdSeconds = $0 * 60 }
-                    ),
-                    range: 2...60,
-                    formatValue: { "\($0) min" }
-                )
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsStepperRow(
+                        title: "Auto-restart session after away",
+                        value: Binding(
+                            get: { max(2, coordinator.settings.naturalBreakRestartThresholdSeconds / 60) },
+                            set: { updateIdleThresholds(restartSeconds: $0 * 60, edited: .restart) }
+                        ),
+                        range: 2...60,
+                        formatValue: { "\($0) min" }
+                    )
+                    let effectiveRestart = NaturalBreakClassifier.effectiveRestartThresholdSeconds(for: coordinator.settings)
+                    if effectiveRestart > coordinator.settings.naturalBreakRestartThresholdSeconds {
+                        Text(
+                            "Long breaks are enabled (\(TimeFormatting.formatDurationSummary(coordinator.settings.longBreakDurationSeconds))), "
+                                + "so sessions auto-restart after \(TimeFormatting.formatDurationSummary(effectiveRestart)) away."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.accentAmber)
+                        .padding(.bottom, 8)
+                    }
+                }
                 SettingsRowDivider()
                 SettingsToggleRow(
                     title: "Show non-blocking undo toast on return",
@@ -450,6 +360,104 @@ struct SmartPauseSettingsView: View {
         .onReceive(MeetingMonitor.shared.audioInputDevicesPublisher) { devices in
             audioDevices = devices
         }
+    }
+
+    private func excludedAppsSection(
+        title: String,
+        emptyMessage: String,
+        icon: String,
+        removeLabelPrefix: String,
+        knownApps: [(bundleID: String, name: String)],
+        knownMap: [String: String],
+        bundleIDs: Binding<[String]>
+    ) -> some View {
+        SettingsSectionCard(
+            title,
+            headerTrailing: {
+                let availableKnown = knownApps.filter { !bundleIDs.wrappedValue.contains($0.bundleID) }
+                HStack(spacing: 10) {
+                    if !availableKnown.isEmpty {
+                        Menu("Quick Add") {
+                            ForEach(availableKnown, id: \.bundleID) { app in
+                                Button(app.name) {
+                                    if !bundleIDs.wrappedValue.contains(app.bundleID) {
+                                        bundleIDs.wrappedValue.append(app.bundleID)
+                                    }
+                                }
+                            }
+                        }
+                        .fixedSize()
+                        .controlSize(.small)
+                    }
+                    Button {
+                        pickApp { bundleID, _ in
+                            if !bundleIDs.wrappedValue.contains(bundleID) {
+                                bundleIDs.wrappedValue.append(bundleID)
+                            }
+                        }
+                    } label: {
+                        Label("Add…", systemImage: "plus")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(DesignTokens.accentTeal)
+                    }
+                    .buttonStyle(.plain)
+                }
+            },
+            content: {
+                if bundleIDs.wrappedValue.isEmpty {
+                    Text(emptyMessage)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(Array(bundleIDs.wrappedValue.enumerated()), id: \.element) { idx, bundleID in
+                        if idx > 0 { SettingsRowDivider() }
+                        SettingsRow(
+                            title: displayName(for: bundleID, knownMap: knownMap),
+                            subtitle: bundleID,
+                            icon: icon,
+                            iconColor: .secondary
+                        ) {
+                            ScopedRowActionButton(
+                                "Remove",
+                                accessibilityLabel: "\(removeLabelPrefix) \(bundleID)",
+                                role: .destructive
+                            ) {
+                                bundleIDs.wrappedValue.removeAll { $0 == bundleID }
+                            }
+                            .controlSize(.small)
+                            .minimumHitTarget()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    private func deleteDeepFocusRule(_ rule: DeepFocusAppRule, at index: Int) {
+        coordinator.settings.deepFocusRules.removeAll { $0.id == rule.id }
+        undoBuffer?.register(message: "Deleted \"\(rule.appName)\" Deep Focus rule") {
+            guard !coordinator.settings.deepFocusRules.contains(where: { $0.id == rule.id }) else { return }
+            let insertionIndex = min(index, coordinator.settings.deepFocusRules.count)
+            coordinator.settings.deepFocusRules.insert(rule, at: insertionIndex)
+        }
+    }
+
+    private func updateIdleThresholds(
+        idlePauseSeconds: Int? = nil,
+        naturalBreakSeconds: Int? = nil,
+        restartSeconds: Int? = nil,
+        edited: IdleThresholdEditedField
+    ) {
+        let normalized = NaturalBreakClassifier.normalizeIdleThresholds(
+            idlePauseSeconds: idlePauseSeconds ?? coordinator.settings.idlePauseThresholdSeconds,
+            naturalBreakSeconds: naturalBreakSeconds ?? coordinator.settings.naturalBreakIdleThresholdSeconds,
+            restartSeconds: restartSeconds ?? coordinator.settings.naturalBreakRestartThresholdSeconds,
+            edited: edited
+        )
+        coordinator.settings.idlePauseThresholdSeconds = normalized.idlePauseSeconds
+        coordinator.settings.naturalBreakIdleThresholdSeconds = normalized.naturalBreakSeconds
+        coordinator.settings.naturalBreakRestartThresholdSeconds = normalized.restartSeconds
     }
 
     private func displayName(for bundleID: String, knownMap: [String: String]) -> String {

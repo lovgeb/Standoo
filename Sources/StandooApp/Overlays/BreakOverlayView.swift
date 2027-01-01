@@ -188,7 +188,7 @@ struct BreakOverlayView: View {
                 } else {
                     VisualEffectBlur(material: .fullScreenUI, blendingMode: .behindWindow, state: .active)
                     Color(red: 0.04, green: 0.08, blue: 0.13)
-                        .opacity(max(0.26, min(0.84, 0.92 - settings.blurIntensity * 0.42)))
+                        .opacity(min(0.84, max(0.26, 0.34 + settings.blurIntensity * 0.50)))
                 }
                 RadialGradient(
                     colors: [accentColor.opacity(0.16), .clear],

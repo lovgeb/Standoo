@@ -7,6 +7,7 @@ struct SettingsRootView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var hoveredSidebarTab: SettingsTab?
+    @State private var undoBuffer = SettingsUndoBuffer()
 
     var body: some View {
         NavigationSplitView {
@@ -77,7 +78,28 @@ struct SettingsRootView: View {
                 a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.16) : MotionTokens.customA11yContainer,
                 value: coordinator.selectedSettingsTab
             )
+            .overlay(alignment: .bottom) {
+                if let pending = undoBuffer.current {
+                    SettingsUndoBanner(
+                        message: pending.message,
+                        onUndo: { undoBuffer.performUndo() },
+                        onDismiss: { undoBuffer.dismiss() }
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 18)
+                    .transition(
+                        a11y.isReduceMotionEnabled
+                            ? .opacity
+                            : .move(edge: .bottom).combined(with: .opacity)
+                    )
+                }
+            }
+            .animation(
+                a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.16) : MotionTokens.settingsGridAndStep,
+                value: undoBuffer.current?.id
+            )
         }
+        .environment(undoBuffer)
         .frame(minWidth: 820, minHeight: 560)
     }
 
@@ -618,5 +640,218 @@ struct SettingsPillBadge: View {
         .padding(.vertical, 3)
         .background(Capsule(style: .continuous).fill(color.opacity(0.14)))
         .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.24), lineWidth: 0.75))
+    }
+}
+
+// MARK: - Shared Undo Buffer & Banner
+
+@MainActor
+@Observable
+final class SettingsUndoBuffer {
+    struct PendingAction: Identifiable {
+        let id = UUID()
+        let message: String
+        let restore: () -> Void
+    }
+
+    private(set) var current: PendingAction?
+    @ObservationIgnored private var dismissTask: Task<Void, Never>?
+
+    func register(message: String, durationSeconds: Double = 6.0, restore: @escaping () -> Void) {
+        dismissTask?.cancel()
+        current = PendingAction(message: message, restore: restore)
+        AccessibilityAnnouncer.shared.announce("\(message). Press Command Z to undo.", priority: .high)
+        dismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(durationSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.current = nil
+        }
+    }
+
+    func performUndo() {
+        guard let pending = current else { return }
+        dismissTask?.cancel()
+        dismissTask = nil
+        current = nil
+        pending.restore()
+        AccessibilityAnnouncer.shared.announce("Restored deleted item.", priority: .high)
+    }
+
+    func dismiss() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        current = nil
+    }
+}
+
+private struct SettingsUndoBanner: View {
+    let message: String
+    let onUndo: () -> Void
+    let onDismiss: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.uturn.backward.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(DesignTokens.accentTeal)
+                .decorativeAccessibilityHidden()
+
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                .lineLimit(2)
+
+            Spacer(minLength: 8)
+
+            Button("Undo") {
+                onUndo()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(DesignTokens.accentTeal)
+            .controlSize(.small)
+            .keyboardShortcut("z", modifiers: .command)
+            .accessibilityLabel("Undo deletion")
+
+            AccessibleIconButton(
+                accessibilityLabel: "Dismiss undo banner",
+                help: "Dismiss",
+                minHitTarget: 24
+            ) {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 460)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            if a11y.isReduceTransparencyEnabled {
+                shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme))
+            } else {
+                shape
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.68) : Color.white.opacity(0.92))
+                    .background(shape.fill(.regularMaterial))
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(DesignTokens.accentTeal.opacity(0.32), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 14, x: 0, y: 6)
+    }
+}
+
+// MARK: - Shared Technical Details, Primary CTA & Empty State Helpers
+
+struct TechnicalDetailsDisclosure: View {
+    let details: String
+    var label: String = "Technical details"
+    @State private var isExpanded: Bool = false
+
+    init(_ details: String, label: String = "Technical details") {
+        self.details = details
+        self.label = label
+    }
+
+    var body: some View {
+        DisclosureGroup(label, isExpanded: $isExpanded) {
+            Text(details)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.secondary)
+    }
+}
+
+struct SettingsPrimaryActionButton: View {
+    enum Size {
+        case regular
+        case compact
+    }
+
+    let title: String
+    var icon: String?
+    var size: Size = .regular
+    var accessibilityLabel: String?
+    let action: () -> Void
+
+    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: size == .regular ? 7 : 5) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: size == .regular ? 11 : 10, weight: .bold))
+                        .decorativeAccessibilityHidden()
+                }
+                Text(title)
+                    .font(.system(size: size == .regular ? 12.5 : 11.5, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
+            .padding(.horizontal, size == .regular ? 14 : 11)
+            .padding(.vertical, size == .regular ? 8 : 5.5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(DesignTokens.softGradient)
+                    .shadow(
+                        color: DesignTokens.accentMint.opacity(size == .regular ? 0.22 : 0.18),
+                        radius: size == .regular ? 7 : 5,
+                        x: 0,
+                        y: size == .regular ? 3 : 2
+                    )
+            )
+        }
+        .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+        .accessibilityLabel(accessibilityLabel ?? title)
+    }
+}
+
+struct SettingsEmptyStateCard: View {
+    let icon: String
+    let iconColor: Color
+    let title: String
+    let subtitle: String
+    var actionTitle: String?
+    var actionIcon: String?
+    var action: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            SettingsIconBadge(symbol: icon, color: iconColor, size: 42, isActive: true)
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
+            if let actionTitle, let action {
+                SettingsPrimaryActionButton(
+                    title: actionTitle,
+                    icon: actionIcon,
+                    size: .compact,
+                    action: action
+                )
+                .padding(.top, 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 26)
+        .padding(.horizontal, 16)
     }
 }

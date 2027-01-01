@@ -19,6 +19,7 @@ struct AutomationsSettingsView: View {
     @ObservedObject var executor = AutomationExecutor.shared
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
     @State private var sheetMode: AutomationSheetMode?
     @State private var copiedTag: String?
 
@@ -27,46 +28,25 @@ struct AutomationsSettingsView: View {
 
     var body: some View {
         SettingsPageContainer(tab: .automations) {
-            Button {
+            SettingsPrimaryActionButton(title: "Add Automation", icon: "plus") {
                 sheetMode = .create
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
-                        .decorativeAccessibilityHidden()
-                    Text("Add Automation")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.24), radius: 7, x: 0, y: 3)
-                )
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
         } content: {
             SettingsSectionCard(
                 "Break Event Hooks",
                 footer: "Shell scripts receive STANDOO_EVENT, STANDOO_BREAK_KIND, and STANDOO_DURATION_SECONDS."
             ) {
                 if coordinator.settings.automations.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "bolt.horizontal")
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(.secondary)
-                            .decorativeAccessibilityHidden()
-                        Text("No automations configured")
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        Text("Trigger Apple Shortcuts, AppleScripts, or Shell commands when breaks start or finish.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                    SettingsEmptyStateCard(
+                        icon: "bolt.horizontal",
+                        iconColor: DesignTokens.accentCoral,
+                        title: "No automations configured",
+                        subtitle: "Trigger Apple Shortcuts, AppleScripts, or Shell commands when breaks start or finish.",
+                        actionTitle: "Add Automation",
+                        actionIcon: "plus"
+                    ) {
+                        sheetMode = .create
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
                 } else {
                     ForEach(Array($coordinator.settings.automations.enumerated()), id: \.element.id) { idx, $rule in
                         if idx > 0 { SettingsRowDivider() }
@@ -113,7 +93,7 @@ struct AutomationsSettingsView: View {
                                 help: "Delete \(ruleSnapshot.name)",
                                 minHitTarget: 24
                             ) {
-                                coordinator.settings.automations.removeAll { $0.id == ruleID }
+                                deleteAutomation(ruleSnapshot, at: idx)
                             } label: {
                                 Image(systemName: "trash")
                                     .font(.system(size: 12))
@@ -131,7 +111,7 @@ struct AutomationsSettingsView: View {
                             Button("Run") { executor.testRun(rule: ruleSnapshot) }
                             Button("Edit") { sheetMode = .edit(ruleSnapshot) }
                             Button("Delete", role: .destructive) {
-                                coordinator.settings.automations.removeAll { $0.id == ruleID }
+                                deleteAutomation(ruleSnapshot, at: idx)
                             }
                         }
                     }
@@ -245,6 +225,15 @@ struct AutomationsSettingsView: View {
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
         }
         .padding(.vertical, 10)
+    }
+
+    private func deleteAutomation(_ rule: AutomationRule, at index: Int) {
+        coordinator.settings.automations.removeAll { $0.id == rule.id }
+        undoBuffer?.register(message: "Deleted \"\(rule.name)\"") {
+            guard !coordinator.settings.automations.contains(where: { $0.id == rule.id }) else { return }
+            let insertionIndex = min(index, coordinator.settings.automations.count)
+            coordinator.settings.automations.insert(rule, at: insertionIndex)
+        }
     }
 
     private func kindIcon(_ kind: AutomationKind) -> String {

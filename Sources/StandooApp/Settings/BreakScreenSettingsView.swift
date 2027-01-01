@@ -20,25 +20,9 @@ struct BreakScreenSettingsView: View {
 
     var body: some View {
         SettingsPageContainer(tab: .breakScreen) {
-            Button {
+            SettingsPrimaryActionButton(title: "Preview Break (8s)", icon: "play.fill") {
                 coordinator.previewBreakScreen()
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
-                    Text("Preview Break (8s)")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.22), radius: 7, x: 0, y: 3)
-                )
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
         } content: {
             // Mode selector visual gallery
             SettingsSectionCard(
@@ -46,7 +30,7 @@ struct BreakScreenSettingsView: View {
                 footer: coordinator.settings.breakScreenStyle == .splitScreen
                     ? "Split the Screen slides your live desktop apart top & bottom. "
                         + "If Screen Recording isn't granted, Standoo smoothly falls back to your blurred wallpaper."
-                    : "Cover Screen smoothly veils all displays with GPU-accelerated atmospheric shaders, blurred desktop glass, or your chosen image."
+                    : "Cover Screen gently covers your displays with animated backgrounds, a blurred desktop view, or a custom image."
             ) {
                 HStack(spacing: 14) {
                     modeCard(style: .cover)
@@ -66,7 +50,7 @@ struct BreakScreenSettingsView: View {
             SettingsSectionCard("Overlay Elements") {
                 SettingsToggleRow(
                     title: "Show current clock time",
-                    subtitle: "Whisper-quiet tabular clock tucked gracefully above the focal ring.",
+                    subtitle: "Shows a subtle digital clock above the countdown ring.",
                     icon: "clock",
                     iconColor: DesignTokens.accentIndigo,
                     isOn: $coordinator.settings.showClockDuringBreak
@@ -98,7 +82,7 @@ struct BreakScreenSettingsView: View {
                 SettingsRowDivider()
                 SettingsToggleRow(
                     title: "Pause Animations",
-                    subtitle: "Freezes shader and ambient break motion for calm, low-power rendering.",
+                    subtitle: "Freezes moving backgrounds and break animations to reduce motion and power use.",
                     icon: "pause.circle",
                     iconColor: DesignTokens.accentAmber,
                     isOn: $coordinator.settings.pauseAnimations
@@ -250,7 +234,7 @@ struct BreakScreenSettingsView: View {
     // MARK: - Cover Background Gallery
 
     private var coverBackgroundGallery: some View {
-        SettingsSectionCard("Atmospheric Shaders & Surfaces") {
+        SettingsSectionCard("Backgrounds & Surfaces") {
             VStack(alignment: .leading, spacing: 14) {
                 // 6 live shader cards
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -293,23 +277,25 @@ struct BreakScreenSettingsView: View {
                     }
                 }
 
-                SettingsRowDivider()
+                if coverBackgroundSupportsBlur {
+                    SettingsRowDivider()
 
-                // Blur intensity slider
-                SettingsRow(
-                    title: "Veil Blur Intensity",
-                    subtitle: "Softens underlying desktop contrast behind the breathing ring."
-                ) {
-                    HStack(spacing: 10) {
-                        Slider(value: $coordinator.settings.blurIntensity, in: 0.1...1.0)
-                            .frame(width: 190)
-                            .tint(DesignTokens.accentTeal)
-                            .accessibilityLabel("Veil blur intensity")
-                            .accessibilityValue("\(Int(round(coordinator.settings.blurIntensity * 100))) percent")
-                        Text("\(Int(round(coordinator.settings.blurIntensity * 100)))%")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .frame(width: 38, alignment: .trailing)
+                    // Blur intensity slider
+                    SettingsRow(
+                        title: "Veil Blur Intensity",
+                        subtitle: "Controls how strongly your desktop or image is softened behind the break screen."
+                    ) {
+                        HStack(spacing: 10) {
+                            Slider(value: $coordinator.settings.blurIntensity, in: 0.1...1.0)
+                                .frame(width: 190)
+                                .tint(DesignTokens.accentTeal)
+                                .accessibilityLabel("Veil blur intensity")
+                                .accessibilityValue("\(Int(round(coordinator.settings.blurIntensity * 100))) percent")
+                            Text("\(Int(round(coordinator.settings.blurIntensity * 100)))%")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .frame(width: 38, alignment: .trailing)
+                        }
                     }
                 }
             }
@@ -490,6 +476,15 @@ struct BreakScreenSettingsView: View {
                     }
             }
             .padding(.bottom, 8)
+        }
+    }
+
+    private var coverBackgroundSupportsBlur: Bool {
+        switch coordinator.settings.coverBackground {
+        case .desktopBlur, .wallpaper, .customImage:
+            return true
+        case .animated:
+            return false
         }
     }
 

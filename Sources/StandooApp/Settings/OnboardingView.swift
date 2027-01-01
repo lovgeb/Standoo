@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import StandooCore
 import SwiftUI
 
@@ -15,9 +14,9 @@ struct OnboardingView: View {
     @State private var logoBeatPulse: CGFloat = 1.0
     @State private var onboardingTrackIndex: Int = 0
     @State private var riseNoteTrigger: Int = 0
-    @State private var focusedWellnessDemo: Int = 0 // 0=Blink, 1=Posture, 2=Stand-Up
+    @State private var isPlayingLogoAudio: Bool = false
 
-    private let totalSteps = 6
+    private let totalSteps = 2
 
     private let builtInPresets: [BreakPreset] = [
         .standooErgonomic,
@@ -35,20 +34,17 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            // Full-bleed LookAway onboardingPS 4-octave FBM/tanh/TPDF atmospheric Metal shader
-            OnboardingAtmosphericMetalView(palette: .blended, isAnimating: true)
+            OnboardingAtmosphericMetalView(palette: .blended, isAnimating: !a11y.isReduceMotionEnabled)
                 .ignoresSafeArea()
 
-            // Subtle dark vignette for crisp foreground legibility
             RadialGradient(
-                colors: [Color.black.opacity(0.18), Color.black.opacity(0.58)],
+                colors: [Color.black.opacity(0.20), Color.black.opacity(0.62)],
                 center: .center,
                 startRadius: 80,
                 endRadius: 560
             )
             .ignoresSafeArea()
 
-            // Symmetrical corner ambient sparks (LookAway SparksBehindEffect)
             SparksBehindEffectView(isHovered: logoHovered)
                 .frame(width: 140, height: 140)
                 .position(x: 780, y: 40)
@@ -62,12 +58,10 @@ struct OnboardingView: View {
                 .allowsHitTesting(false)
 
             VStack(spacing: 0) {
-                // Top minimal progress capsule bar
                 topStepIndicator
-                    .padding(.top, 28)
+                    .padding(.top, 26)
                     .padding(.horizontal, 36)
 
-                // Main choreographed step stage
                 ZStack {
                     stepContent
                         .id(step)
@@ -75,29 +69,31 @@ struct OnboardingView: View {
                             a11y.isReduceMotionEnabled
                                 ? .opacity
                                 : .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(x: 26)).combined(with: .scale(scale: 0.98)),
-                                    removal: .opacity.combined(with: .offset(x: -26))
+                                    insertion: .opacity.combined(with: .offset(x: 24)),
+                                    removal: .opacity.combined(with: .offset(x: -24))
                                 )
                         )
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 38)
                 .animation(
-                    a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.22) : MotionTokens.onboardingWelcomeButton,
+                    a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.onboardingWelcomeButton,
                     value: step
                 )
 
-                // Bottom navigation bar
                 bottomNavBar
                     .padding(.horizontal, 36)
-                    .padding(.bottom, 26)
+                    .padding(.bottom, 24)
             }
         }
         .frame(width: 820, height: 580)
         .preferredColorScheme(.dark)
         .onAppear {
             stepAppeared = true
-            permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
+            permissions.refreshSyncStatuses()
+        }
+        .onDisappear {
+            stopOnboardingAudio()
         }
         .onChange(of: step) { _, _ in
             stepAppeared = false
@@ -115,19 +111,40 @@ struct OnboardingView: View {
                 Image(systemName: "eye.fill")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DesignTokens.accentMint)
+                    .decorativeAccessibilityHidden()
                 Text("STANDOO")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .tracking(1.6)
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(Color.white.opacity(0.78))
             }
 
             Spacer()
+
+            if isPlayingLogoAudio {
+                Button {
+                    stopOnboardingAudio()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "speaker.slash.fill")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Mute")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule(style: .continuous).fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                .accessibilityLabel("Stop welcome sound")
+                .padding(.trailing, 8)
+            }
 
             HStack(spacing: 6) {
                 ForEach(0..<totalSteps, id: \.self) { idx in
                     Capsule(style: .continuous)
                         .fill(idx == step ? DesignTokens.accentMint : Color.white.opacity(idx < step ? 0.45 : 0.18))
-                        .frame(width: idx == step ? 22 : 7, height: 6)
+                        .frame(width: idx == step ? 24 : 8, height: 6)
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -144,648 +161,311 @@ struct OnboardingView: View {
     @ViewBuilder
     private var stepContent: some View {
         switch step {
-        case 0: welcomeStep
-        case 1: rhythmStep
-        case 2: wellnessDemoStep
-        case 3: breakStyleStep
-        case 4: smartPauseStep
-        default: readyStep
+        case 0:
+            welcomeAndPresetStep
+        default:
+            smartPauseAndLaunchStep
         }
     }
 
-    // MARK: - Step 0: Welcome (with Logo hover music-note + onboarding track beats)
+    // MARK: - Step 0: Welcome & Pick Your Break Rhythm (All 5 Presets)
 
-    private var welcomeStep: some View {
-        VStack(spacing: 22) {
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                DesignTokens.accentTeal.opacity(logoHovered ? 0.55 : 0.32),
-                                DesignTokens.accentOrchid.opacity(logoHovered ? 0.25 : 0.10),
-                                .clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: 96
+    private var welcomeAndPresetStep: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 18) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    DesignTokens.accentTeal.opacity(logoHovered ? 0.52 : 0.30),
+                                    DesignTokens.accentOrchid.opacity(logoHovered ? 0.22 : 0.10),
+                                    .clear
+                                ],
+                                center: .center,
+                                startRadius: 8,
+                                endRadius: 68
+                            )
                         )
-                    )
-                    .frame(width: 170, height: 170)
+                        .frame(width: 112, height: 112)
 
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(DesignTokens.standooAuroraGradient)
-                    .frame(width: 92, height: 92)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.5)
-                    )
-                    .shadow(color: DesignTokens.accentTeal.opacity(0.5), radius: 24, x: 0, y: 10)
-                    .overlay {
-                        Image(systemName: "eye.fill")
-                            .font(.system(size: 42, weight: .medium))
-                            .foregroundStyle(.white)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(DesignTokens.standooAuroraGradient)
+                        .frame(width: 68, height: 68)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.25)
+                        )
+                        .shadow(color: DesignTokens.accentTeal.opacity(0.45), radius: 18, x: 0, y: 8)
+                        .overlay {
+                            Image(systemName: "eye.fill")
+                                .font(.system(size: 30, weight: .medium))
+                                .foregroundStyle(.white)
+                                .decorativeAccessibilityHidden()
+                        }
+                        .scaleEffect(logoBeatPulse)
+
+                    if riseNoteTrigger > 0 {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(DesignTokens.accentNoteGold)
+                            .offset(x: 34, y: -30)
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.4).combined(with: .opacity).combined(with: .offset(y: 12)),
+                                removal: .opacity.combined(with: .offset(y: -18))
+                            ))
+                            .id(riseNoteTrigger)
                     }
-                    .scaleEffect(logoBeatPulse)
+                }
+                .contentShape(Circle())
+                .onHover { hovering in
+                    logoHovered = hovering
+                }
+                .onTapGesture {
+                    triggerOnboardingLogoSound()
+                }
+                .help("Click to play a gentle welcome chime")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Play welcome chime")
 
-                // Rising music note easter egg (LookAway OnboardingWelcomeView #FFDC98)
-                if riseNoteTrigger > 0 {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(DesignTokens.accentNoteGold)
-                        .offset(x: 48, y: -42)
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.4).combined(with: .opacity).combined(with: .offset(y: 16)),
-                            removal: .opacity.combined(with: .offset(y: -26))
-                        ))
-                        .id(riseNoteTrigger)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 7) {
+                        StaggerTextEffect(
+                            text: "Protect your focus,",
+                            font: .system(size: 28, weight: .semibold, design: .rounded),
+                            color: .white,
+                            isShown: stepAppeared,
+                            staggerStep: 0.03
+                        )
+                        Text("gently.")
+                            .font(DesignTokens.Typography.editorialItalic)
+                            .foregroundStyle(DesignTokens.accentMint)
+                            .opacity(stepAppeared ? 1.0 : 0.0)
+                            .animation(
+                                a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo.delay(0.14),
+                                value: stepAppeared
+                            )
+                    }
+
+                    Text("Choose a starting break rhythm below. You can fine-tune every interval and wellness cue later in Settings.")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.white.opacity(0.76))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(builtInPresets) { preset in
+                    presetCard(for: preset)
                 }
             }
-            .contentShape(Circle())
-            .onHover { hovering in
-                logoHovered = hovering
-                if hovering {
-                    triggerOnboardingLogoEasterEgg()
-                }
+        }
+    }
+
+    private func presetCard(for preset: BreakPreset) -> some View {
+        let isSelected = coordinator.settings.preset == preset
+        let accent = presetAccent(for: preset)
+        return Button {
+            withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.16) : MotionTokens.settingsGridAndStep) {
+                preset.apply(to: &coordinator.settings)
             }
-            .onTapGesture {
-                triggerOnboardingLogoEasterEgg()
+        } label: {
+            HStack(spacing: 12) {
+                SettingsIconBadge(symbol: presetIcon(for: preset), color: accent, size: 34, isActive: true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preset.displayName)
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(preset.summary)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isSelected ? DesignTokens.accentMint : Color.white.opacity(0.32))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isSelected ? accent.opacity(0.18) : Color.white.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? accent.opacity(0.68) : Color.white.opacity(0.12),
+                        lineWidth: isSelected ? 1.25 : 0.75
+                    )
+            )
+        }
+        .buttonStyle(.pressShrink(scale: 0.97, reduceMotion: a11y.isReduceMotionEnabled))
+        .accessibilityLabel("\(preset.displayName): \(preset.summary)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    // MARK: - Step 1: Smart Pause, Launch at Login & Break Preview
+
+    private var smartPauseAndLaunchStep: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Stay uninterrupted & ready")
+                    .font(.system(size: 26, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text("Standoo pauses automatically when you're in flow and runs quietly in your menu bar.")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.white.opacity(0.76))
             }
 
             VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    StaggerTextEffect(
-                        text: "Protect your focus,",
-                        font: .system(size: 32, weight: .semibold, design: .rounded),
-                        color: .white,
-                        isShown: stepAppeared,
-                        staggerStep: 0.035
+                onboardingToggleRow(
+                    title: "Pause during meetings & calls",
+                    subtitle: "Detects active microphones and cameras in Zoom, Meet, Teams, and FaceTime.",
+                    icon: "video.fill",
+                    color: DesignTokens.accentIndigo,
+                    isOn: $coordinator.settings.pauseDuringMeetings
+                )
+                onboardingToggleRow(
+                    title: "Pause during video & screen recording",
+                    subtitle: "Keeps break screens out of movies, presentations, and screen shares.",
+                    icon: "play.rectangle.fill",
+                    color: DesignTokens.accentOrchid,
+                    isOn: Binding(
+                        get: { coordinator.settings.pauseDuringVideo && coordinator.settings.pauseDuringScreenRecording },
+                        set: { enabled in
+                            coordinator.settings.pauseDuringVideo = enabled
+                            coordinator.settings.pauseDuringScreenRecording = enabled
+                        }
                     )
-                    Text("gently.")
-                        .font(DesignTokens.Typography.editorialItalic)
-                        .foregroundStyle(DesignTokens.accentMint)
-                        .opacity(stepAppeared ? 1.0 : 0.0)
-                        .offset(y: stepAppeared ? 0 : 12)
-                        .animation(
-                            a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo.delay(0.18),
-                            value: stepAppeared
-                        )
-                }
-
-                Text("Built around the 20-20-20 eye rule and mindful stand-up resets — with peripheral glass cues that never steal your flow.")
-                    .font(.system(size: 14.5))
-                    .foregroundStyle(Color.white.opacity(0.78))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 520)
-            }
-
-            HStack(spacing: 10) {
-                featureChip(icon: "eye", label: "20-20-20 Rule")
-                featureChip(icon: "figure.stand", label: "Stand-Up Resets")
-                featureChip(icon: "brain.head.profile", label: "Smart Pause")
-                featureChip(icon: "lock.shield", label: "100% Local")
-            }
-            .padding(.top, 6)
-        }
-    }
-
-    // MARK: - Step 1: Ergonomic Rhythm
-
-    private var rhythmStep: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 6) {
-                StaggerTextEffect(
-                    text: "Choose your daily rhythm",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
-                    color: .white,
-                    isShown: stepAppeared,
-                    staggerStep: 0.025
                 )
-                Text("You can fine-tune every interval and stand-up cadence later in Settings.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Color.white.opacity(0.72))
-            }
-
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                ForEach([BreakPreset.standooErgonomic, .balanced, .deepFocus, .eyeCare]) { preset in
-                    let selected = coordinator.settings.preset == preset
-                    Button {
-                        withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
-                            var copy = coordinator.settings
-                            preset.apply(to: &copy)
-                            coordinator.settings = copy
-                        }
-                        SoundEngine.shared.playCue(.holdOrbTap, volume: 0.55, respectsSyncDelay: false)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(preset.displayName)
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                if preset == .standooErgonomic {
-                                    Text("Recommended")
-                                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                        .foregroundStyle(DesignTokens.accentMint)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(DesignTokens.accentMint.opacity(0.18)))
-                                }
-                                Spacer()
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(selected ? DesignTokens.accentMint : Color.white.opacity(0.32))
-                            }
-                            Text(preset.subtitle)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Color.white.opacity(0.72))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(selected ? DesignTokens.accentTeal.opacity(0.24) : Color.white.opacity(0.08))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.5 : 1)
-                        )
-                    }
-                    .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
-                }
-            }
-            .frame(maxWidth: 660)
-        }
-    }
-
-    // MARK: - Step 2: Live Interactive Wellness Demo (Fanned LookAway Cards)
-
-    private var wellnessDemoStep: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 6) {
-                StaggerTextEffect(
-                    text: "Feel your gentle cues",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
-                    color: .white,
-                    isShown: stepAppeared,
-                    staggerStep: 0.025
-                )
-                Text("Click any card to focus it, toggle it on or off, and hear its phase-locked cue.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Color.white.opacity(0.72))
-            }
-
-            ZStack {
-                onboardingWellnessCard(
-                    index: 0,
-                    title: "Blink",
-                    subtitle: "Refresh tired eyes gently",
-                    accent: Color(red: 0.91, green: 0.43, blue: 0.56),
-                    isEnabled: $coordinator.settings.wellness.blink.isEnabled,
-                    cue: .blink
-                ) {
-                    BlinkChoreographyView(
-                        forPreview: true,
-                        isPlaying: focusedWellnessDemo == 0,
-                        scale: 0.85,
-                        playsAudio: false
-                    )
-                }
-
-                onboardingWellnessCard(
-                    index: 1,
-                    title: "Posture",
-                    subtitle: "Soft lift aligns your spine",
-                    accent: DesignTokens.accentTeal,
-                    isEnabled: $coordinator.settings.wellness.posture.isEnabled,
-                    cue: .posture
-                ) {
-                    PostureChoreographyView(
-                        forPreview: true,
-                        isPlaying: focusedWellnessDemo == 1,
-                        scale: 0.68,
-                        playsAudio: false
-                    )
-                }
-
-                onboardingWellnessCard(
-                    index: 2,
-                    title: "Stand-Up",
-                    subtitle: "Warm arc cues a stretch",
-                    accent: DesignTokens.accentWarmAmber,
-                    isEnabled: $coordinator.settings.wellness.standUp.isEnabled,
-                    cue: .standUp
-                ) {
-                    StandUpChoreographyView(
-                        forPreview: true,
-                        isPlaying: focusedWellnessDemo == 2,
-                        scale: 0.64,
-                        showsCheckOff: false,
-                        playsAudio: false
-                    )
-                }
-            }
-            .frame(height: 250)
-
-            // Switcher pills
-            HStack(spacing: 10) {
-                ForEach([(0, "Blink"), (1, "Posture"), (2, "Stand-Up")], id: \.0) { idx, label in
-                    let active = focusedWellnessDemo == idx
-                    Button {
-                        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : MotionTokens.onboardingWelcomeLogo) {
-                            focusedWellnessDemo = idx
-                        }
-                        let cue: AcousticCue = idx == 0 ? .blink : (idx == 1 ? .posture : .standUp)
-                        SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
-                    } label: {
-                        Text(label)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(active ? .white : Color.white.opacity(0.68))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(active ? Color(red: 0.91, green: 0.43, blue: 0.56).opacity(0.30) : Color.white.opacity(0.08)))
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    active ? Color(red: 0.91, green: 0.43, blue: 0.56) : Color.white.opacity(0.18),
-                                    lineWidth: active ? 1.5 : 1
-                                )
-                            )
-                    }
-                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                }
-            }
-        }
-    }
-
-    private func onboardingWellnessCard<Stage: View>(
-        index: Int,
-        title: String,
-        subtitle: String,
-        accent: Color,
-        isEnabled: Binding<Bool>,
-        cue: AcousticCue,
-        @ViewBuilder stage: () -> Stage
-    ) -> some View {
-        let isFocused = focusedWellnessDemo == index
-        let delta = index - focusedWellnessDemo
-        let offsetX: CGFloat = isFocused ? 0 : (delta < 0 ? -224 : 224)
-        let angleDeg: Double = isFocused ? 0 : (delta < 0 ? -4.5 : 4.5)
-        let cardScale: CGFloat = isFocused ? 1.0 : 0.82
-
-        return VStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.black.opacity(0.35))
-                stage()
-                    .previewAnimationGate(forPreview: true, forcePlay: isFocused)
-                    .allowsHitTesting(false)
-            }
-            .frame(height: 136)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.white.opacity(0.74))
-                        .lineLimit(1)
-                }
-                Spacer()
-                HiddenLabelToggle("Enable \(title) reminder", isOn: isEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .tint(accent)
-            }
-            .opacity(isFocused ? 1.0 : 0.0)
-        }
-        .padding(14)
-        .frame(width: 256)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(isFocused ? 0.24 : 0.44))
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(
-                    isFocused
-                        ? AnyShapeStyle(
-                            LinearGradient(
-                                colors: [accent, DesignTokens.accentOrchid.opacity(0.88)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        : AnyShapeStyle(Color.white.opacity(0.16)),
-                    lineWidth: isFocused ? 1.5 : 1
-                )
-        )
-        .shadow(color: isFocused ? accent.opacity(0.28) : .clear, radius: 18, x: 0, y: 6)
-        .shadow(color: .black.opacity(isFocused ? 0.42 : 0.24), radius: isFocused ? 22 : 12, x: 0, y: 10)
-        .scaleEffect(cardScale)
-        .offset(x: offsetX)
-        .rotationEffect(.degrees(a11y.isReduceMotionEnabled ? 0 : angleDeg), anchor: .bottom)
-        .opacity(isFocused ? 1.0 : 0.56)
-        .zIndex(isFocused ? 2 : 1)
-        .animation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo, value: focusedWellnessDemo)
-        .onTapGesture {
-            if !isFocused {
-                withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo) {
-                    focusedWellnessDemo = index
-                }
-                SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
-            }
-        }
-    }
-
-    // MARK: - Step 3: Break Screen Style Picker with Live Preview
-
-    private var breakStyleStep: some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 6) {
-                StaggerTextEffect(
-                    text: "Pick your break atmosphere",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
-                    color: .white,
-                    isShown: stepAppeared,
-                    staggerStep: 0.025
-                )
-                Text("Switch between full atmospheric shaders and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Color.white.opacity(0.72))
-            }
-
-            HStack(spacing: 16) {
-                // Cover Card
-                let isCover = coordinator.settings.breakScreenStyle == .cover
-                VStack(spacing: 10) {
-                    Button {
-                        withAnimation(MotionTokens.settingsGridAndStep) {
-                            coordinator.settings.breakScreenStyle = .cover
-                        }
-                    } label: {
-                        ZStack {
-                            AnimatedBackgroundView(preset: selectedAnimatedPreset, isAnimating: isCover)
-                            VStack(spacing: 6) {
-                                Circle()
-                                    .strokeBorder(Color.white.opacity(0.8), lineWidth: 2)
-                                    .frame(width: 40, height: 40)
-                                Text("00:20")
-                                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
-                            }
-                        }
-                        .frame(height: 152)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-
-                    HStack {
-                        Text("Cover Screen")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        HStack(spacing: 6) {
-                            ForEach([AnimatedBackgroundPreset.aurora, .nebula, .oceanDrift, .warmDusk]) { preset in
-                                let active = coordinator.settings.coverBackground == .animated(preset)
-                                Button {
-                                    coordinator.settings.breakScreenStyle = .cover
-                                    coordinator.settings.coverBackground = .animated(preset)
-                                } label: {
-                                    Circle()
-                                        .fill(presetSwatch(preset))
-                                        .frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
-                                }
-                                .buttonStyle(.plain)
-                                .help(preset.displayName)
-                            }
-                        }
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isCover ? 0.14 : 0.06)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(isCover ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isCover ? 1.5 : 1)
+                onboardingToggleRow(
+                    title: "Hold off breaks while typing or dragging",
+                    subtitle: "Waits until your hands pause before showing a break screen.",
+                    icon: "keyboard",
+                    color: DesignTokens.accentTeal,
+                    isOn: $coordinator.settings.holdWhileTypingOrDragging
                 )
 
-                // Split Card
-                let isSplit = coordinator.settings.breakScreenStyle == .splitScreen
-                VStack(spacing: 10) {
-                    Button {
-                        withAnimation(MotionTokens.settingsGridAndStep) {
-                            coordinator.settings.breakScreenStyle = .splitScreen
-                        }
-                    } label: {
-                        ZStack {
-                            SplitTextureSurfaceView(texture: coordinator.settings.splitTexture)
-                            VStack(spacing: 0) {
-                                Rectangle().fill(Color.black.opacity(0.45)).frame(height: 36)
-                                Spacer()
-                                Text("00:20")
-                                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .monospacedDigit()
-                                Spacer()
-                                Rectangle().fill(Color.black.opacity(0.45)).frame(height: 36)
-                            }
-                        }
-                        .frame(height: 152)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-
-                    HStack {
-                        Text("Split Screen")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        HStack(spacing: 6) {
-                            ForEach([SplitTexturePreset.cuttingMatGreen, .leatherDark, .linen, .brushedMetal]) { tex in
-                                let active = coordinator.settings.splitTexture == tex
-                                Button {
-                                    coordinator.settings.breakScreenStyle = .splitScreen
-                                    coordinator.settings.splitTexture = tex
-                                } label: {
-                                    Circle()
-                                        .fill(textureSwatch(tex))
-                                        .frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
-                                }
-                                .buttonStyle(.plain)
-                                .help(tex.displayName)
-                            }
-                        }
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isSplit ? 0.14 : 0.06)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(isSplit ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isSplit ? 1.5 : 1)
-                )
-            }
-            .frame(maxWidth: 680)
-        }
-    }
-
-    // MARK: - Step 4: Smart Pause & Optional Permissions
-
-    private var smartPauseStep: some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 6) {
-                StaggerTextEffect(
-                    text: "Smart Pause & Privacy",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
-                    color: .white,
-                    isShown: stepAppeared,
-                    staggerStep: 0.025
-                )
-                Text("Everything runs locally on your Mac. Optional permissions unlock extra polish.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Color.white.opacity(0.72))
-            }
-
-            VStack(spacing: 12) {
-                VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
                     onboardingToggleRow(
                         title: "Launch Standoo at login",
-                        subtitle: "Quietly starts in the background when you sign in.",
+                        subtitle: "Automatically starts quietly in your menu bar when you sign in.",
                         icon: "arrow.up.forward.app",
                         color: DesignTokens.accentMint,
                         isOn: Binding(
                             get: { permissions.launchAtLoginStatus.isEffectivelyEnabled },
-                            set: { coordinator.setLaunchAtLogin($0) }
+                            set: { enabled in
+                                coordinator.setLaunchAtLogin(enabled)
+                            }
                         )
                     )
-                    Divider().overlay(Color.white.opacity(0.10))
-                    onboardingToggleRow(
-                        title: "Pause during meetings & calls",
-                        subtitle: "Detects active mic and camera sessions.",
-                        icon: "video.fill",
-                        color: DesignTokens.accentIndigo,
-                        isOn: $coordinator.settings.pauseDuringMeetings
-                    )
-                    Divider().overlay(Color.white.opacity(0.10))
-                    onboardingToggleRow(
-                        title: "Hold off while typing or dragging",
-                        subtitle: "Never interrupts mid-sentence or mid-drag.",
-                        icon: "keyboard",
-                        color: DesignTokens.accentTeal,
-                        isOn: $coordinator.settings.holdWhileTypingOrDragging
-                    )
-                    Divider().overlay(Color.white.opacity(0.10))
-                    onboardingToggleRow(
-                        title: "Pause during video & screen recording",
-                        subtitle: "Keeps overlays and chimes out of recordings.",
-                        icon: "record.circle",
-                        color: DesignTokens.accentCoral,
-                        isOn: $coordinator.settings.pauseDuringScreenRecording
-                    )
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
 
-                HStack(spacing: 12) {
-                    permissionPillCard(
-                        title: "Screen Recording",
-                        subtitle: "Live Split curtain (optional)",
-                        granted: permissions.screenRecordingGranted,
-                        isWarning: false,
-                        buttonTitle: permissions.screenRecordingGranted ? "Granted" : "Allow",
-                        action: { permissions.requestScreenRecordingAccess() }
-                    )
-                    permissionPillCard(
-                        title: "Calendar Access",
-                        subtitle: "Pause on busy events (optional)",
-                        granted: permissions.calendarState == .granted,
-                        isWarning: permissions.calendarState == .denied || permissions.calendarState == .restricted,
-                        buttonTitle: calendarActionLabel,
-                        action: { permissions.requestCalendarAccess() }
-                    )
+                    if let statusMessage = permissions.launchAtLoginMessage {
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(DesignTokens.accentAmber)
+                                .decorativeAccessibilityHidden()
+                            Text(statusMessage)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(DesignTokens.accentAmber)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            if permissions.launchAtLoginStatus == .requiresApproval {
+                                Button("Open Login Items") {
+                                    permissions.openSystemSettings("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(DesignTokens.accentAmber)
+                                .controlSize(.small)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(DesignTokens.accentAmber.opacity(0.14))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(DesignTokens.accentAmber.opacity(0.32), lineWidth: 0.75)
+                        )
+                    }
                 }
             }
-            .frame(maxWidth: 620)
+
+            HStack(spacing: 12) {
+                Button {
+                    coordinator.previewBreakScreen()
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .decorativeAccessibilityHidden()
+                        Text("Preview Break (8s)")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule(style: .continuous).fill(Color.white.opacity(0.12)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
+                }
+                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+
+                Text("Optional permissions like Calendar or Screen Recording can be enabled anytime in Settings.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.white.opacity(0.62))
+            }
         }
     }
 
-    // MARK: - Step 5: Ready!
-
-    private var readyStep: some View {
-        VStack(spacing: 22) {
-            ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [DesignTokens.accentMint.opacity(0.45), .clear], center: .center, startRadius: 12, endRadius: 92))
-                    .frame(width: 164, height: 164)
-                GlassOrbView(
-                    size: CGSize(width: 96, height: 96),
-                    cornerRadius: 48,
-                    wobbles: !a11y.isReduceMotionEnabled,
-                    isExpanded: true,
-                    topGlowColor: DesignTokens.accentMint,
-                    bottomGlowColor: DesignTokens.accentTeal,
-                    content: {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 38, weight: .bold, design: .rounded))
-                            .foregroundStyle(DesignTokens.accentMint)
-                    }
-                )
+    private func onboardingToggleRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        color: Color,
+        isOn: Binding<Bool>
+    ) -> some View {
+        HStack(spacing: 12) {
+            SettingsIconBadge(symbol: icon, color: color, size: 30, isActive: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.white.opacity(0.70))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            VStack(spacing: 8) {
-                StaggerTextEffect(
-                    text: "You're ready to go",
-                    font: .system(size: 32, weight: .semibold, design: .rounded),
-                    color: .white,
-                    isShown: stepAppeared,
-                    staggerStep: 0.03
-                )
-                Text("Look for the calm eye icon in your menu bar to check your Screen Score, trigger a quick break, or open Settings anytime.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.white.opacity(0.76))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 500)
-            }
-
-            HStack(spacing: 10) {
-                featureChip(icon: "timer", label: coordinator.settings.preset.displayName)
-                featureChip(icon: "rectangle.inset.filled", label: coordinator.settings.breakScreenStyle.displayName)
-                featureChip(icon: "figure.stand", label: coordinator.settings.wellness.standUp.isEnabled ? "Stand-Up On" : "Stand-Up Off")
-            }
-
-            Button {
-                coordinator.previewBreakScreen(mode: coordinator.settings.breakScreenStyle)
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "play.rectangle.fill")
-                        .font(.system(size: 13))
-                    Text("Try an 8-second Break Preview")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .background(Capsule(style: .continuous).fill(Color.white.opacity(0.14)))
-                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
-            }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+            Spacer(minLength: 12)
+            HiddenLabelToggle(title, isOn: isOn)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(DesignTokens.accentTeal)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
     }
 
     // MARK: - Bottom Navigation Bar
 
     private var bottomNavBar: some View {
-        HStack {
+        HStack(spacing: 12) {
             if step > 0 {
                 Button {
                     withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.onboardingWelcomeButton) {
-                        step -= 1
+                        step = max(0, step - 1)
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -795,183 +475,97 @@ struct OnboardingView: View {
                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                     }
                     .foregroundStyle(Color.white.opacity(0.84))
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 9)
                     .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
-                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-            } else {
-                Text("Step 1 of \(totalSteps)")
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.white.opacity(0.72))
+                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
             }
+
+            Button("Start with Defaults") {
+                finishOnboarding()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+            .foregroundStyle(Color.white.opacity(0.68))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
 
             Spacer()
 
-            Button {
-                if step == totalSteps - 1 {
-                    coordinator.completeOnboarding()
-                    SoundEngine.shared.playCue(.reminderTicked, volume: 0.65, respectsSyncDelay: false)
-                    onFinish()
-                } else {
+            if step < totalSteps - 1 {
+                SettingsPrimaryActionButton(title: "Continue", icon: "arrow.right") {
                     withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.onboardingWelcomeButton) {
-                        step += 1
+                        step = min(totalSteps - 1, step + 1)
                     }
-                    SoundEngine.shared.playCue(.holdOrbTap, volume: 0.45, respectsSyncDelay: false)
                 }
-            } label: {
-                HStack(spacing: 7) {
-                    Text(step == totalSteps - 1 ? "Start Using Standoo" : (step == 0 ? "Get Started" : "Continue"))
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    Image(systemName: step == totalSteps - 1 ? "checkmark" : "arrow.right")
-                        .font(.system(size: 11.5, weight: .bold))
+            } else {
+                SettingsPrimaryActionButton(title: "Start Standoo", icon: "checkmark") {
+                    finishOnboarding()
                 }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.32), radius: 12, x: 0, y: 4)
-                )
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-            .keyboardShortcut(.defaultAction)
         }
     }
 
-    // MARK: - Helpers
+    // MARK: - Audio & Helpers
 
-    private func triggerOnboardingLogoEasterEgg() {
+    private func triggerOnboardingLogoSound() {
         onboardingTrackIndex = (onboardingTrackIndex % 4) + 1
-        withAnimation(MotionTokens.onboardingWelcomeQuick) {
-            riseNoteTrigger &+= 1
+        isPlayingLogoAudio = true
+        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.65)) {
+            riseNoteTrigger += 1
         }
         SoundEngine.shared.playOnboardingTrack(
             onboardingTrackIndex,
-            volume: 0.8,
+            volume: 0.45,
             onBeat: { _ in
                 guard !a11y.isReduceMotionEnabled else { return }
-                withAnimation(MotionTokens.onboardingWelcomeQuick) {
+                withAnimation(.easeOut(duration: 0.09)) {
                     logoBeatPulse = 1.07
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    withAnimation(MotionTokens.onboardingWelcomeLogo) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+                    withAnimation(.easeIn(duration: 0.14)) {
                         logoBeatPulse = 1.0
                     }
                 }
+            },
+            onComplete: {
+                isPlayingLogoAudio = false
             }
         )
     }
 
-    private func featureChip(icon: String, label: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(DesignTokens.accentMint)
-                .decorativeAccessibilityHidden()
-            Text(label)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(Color.white.opacity(0.90))
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+    private func stopOnboardingAudio() {
+        SoundEngine.shared.stopAll()
+        isPlayingLogoAudio = false
+        logoBeatPulse = 1.0
     }
 
-    private func onboardingToggleRow(title: String, subtitle: String, icon: String, color: Color, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 12) {
-            SettingsIconBadge(symbol: icon, color: color, size: 28, isActive: true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.66))
-            }
-            Spacer()
-            HiddenLabelToggle(title, isOn: isOn)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(DesignTokens.accentMint)
-        }
-        .padding(.vertical, 10)
+    private func finishOnboarding() {
+        stopOnboardingAudio()
+        coordinator.completeOnboarding()
+        onFinish()
     }
 
-    private func permissionPillCard(
-        title: String,
-        subtitle: String,
-        granted: Bool,
-        isWarning: Bool,
-        buttonTitle: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: granted ? "checkmark.circle.fill" : (isWarning ? "exclamationmark.triangle.fill" : "circle.dashed"))
-                .font(.system(size: 16))
-                .foregroundStyle(granted ? DesignTokens.accentMint : (isWarning ? DesignTokens.accentAmber : Color.white.opacity(0.55)))
-                .decorativeAccessibilityHidden()
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text(subtitle)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color.white.opacity(0.64))
-            }
-            Spacer()
-            if !granted {
-                Button(buttonTitle, action: action)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
-                    .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
-    }
-
-    private var calendarActionLabel: String {
-        switch permissions.calendarState {
-        case .granted: return "Granted"
-        case .notDetermined: return "Allow"
-        case .denied, .restricted: return "Settings"
-        }
-    }
-
-    private var selectedAnimatedPreset: AnimatedBackgroundPreset {
-        if case .animated(let preset) = coordinator.settings.coverBackground {
-            return preset
-        }
-        return .aurora
-    }
-
-    private func presetSwatch(_ preset: AnimatedBackgroundPreset) -> Color {
+    private func presetIcon(for preset: BreakPreset) -> String {
         switch preset {
-        case .aurora: return DesignTokens.accentTeal
-        case .vortex: return DesignTokens.accentIndigo
-        case .nebula: return DesignTokens.accentOrchid
-        case .galaxy: return Color(red: 0.25, green: 0.35, blue: 0.78)
-        case .oceanDrift: return Color(red: 0.14, green: 0.58, blue: 0.72)
-        case .warmDusk: return DesignTokens.accentWarmAmber
+        case .standooErgonomic: return "figure.stand"
+        case .balanced: return "eye"
+        case .deepFocus: return "brain.head.profile"
+        case .eyeCare: return "sparkles"
+        case .wellness: return "heart.fill"
+        case .custom: return "slider.horizontal.3"
         }
     }
 
-    private func textureSwatch(_ tex: SplitTexturePreset) -> Color {
-        switch tex {
-        case .cuttingMatGreen: return Color(red: 0.12, green: 0.38, blue: 0.32)
-        case .leatherDark: return Color(red: 0.24, green: 0.16, blue: 0.13)
-        case .linen: return Color(red: 0.42, green: 0.40, blue: 0.36)
-        case .brushedMetal: return Color(red: 0.48, green: 0.52, blue: 0.58)
-        default: return DesignTokens.accentTeal
+    private func presetAccent(for preset: BreakPreset) -> Color {
+        switch preset {
+        case .standooErgonomic: return DesignTokens.accentIndigo
+        case .balanced: return DesignTokens.accentTeal
+        case .deepFocus: return DesignTokens.accentAmber
+        case .eyeCare: return DesignTokens.accentMint
+        case .wellness: return Color(red: 0.91, green: 0.43, blue: 0.56)
+        case .custom: return .secondary
         }
     }
 }

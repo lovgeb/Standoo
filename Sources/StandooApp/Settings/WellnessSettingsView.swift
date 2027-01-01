@@ -18,6 +18,7 @@ struct WellnessSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
     @FocusState private var isMessageFieldFocused: Bool
 
     @State private var selectedBuiltIn: BuiltInTab = .blink
@@ -73,16 +74,10 @@ struct WellnessSettingsView: View {
 
     var body: some View {
         SettingsPageContainer(tab: .wellness) {
-            SettingsPillBadge(
-                text: "-\(coordinator.settings.wellness.preBreakAvoidanceSeconds)s break avoidance",
-                color: DesignTokens.accentMint,
-                icon: "waveform.path.ecg"
-            )
-        } content: {
             // Live Interactive Wellness Studio (3 PreviewAnimationModifier cards)
             SettingsSectionCard(
                 "Wellness Studio",
-                footer: "Hover any card to animate its choreography inline, or click Preview Live to launch the real glass orb across your display."
+                footer: "Hover any card to preview its animation inline, or click Preview Live to see it on your screen."
             ) {
                 VStack(spacing: 14) {
                     HStack(spacing: 12) {
@@ -100,20 +95,20 @@ struct WellnessSettingsView: View {
                 }
             }
 
-            // Spatial Placement, Size & Precision Volume
-            SettingsSectionCard("Placement, Scale & Acoustics") {
+            // Spatial Placement, Size & Wellness Volume
+            SettingsSectionCard("Placement, Size & Volume") {
                 VStack(spacing: 12) {
                     HStack(alignment: .top, spacing: 20) {
-                        // LookAway-grade mini display position picker
+                        // Mini display position picker
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Screen Anchor · \(selectedBuiltIn.title)")
+                            Text("Screen Position · \(selectedBuiltIn.title)")
                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                                 .foregroundStyle(.secondary)
                             positionGridPicker(selection: selectedConfigBinding.position)
                         }
-                        // Size scale selector (Small 0.65x / Medium 0.825x / Large 1.0x)
+                        // Size scale selector (Small / Medium / Large)
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Orb Size")
+                            Text("Reminder Size · \(selectedBuiltIn.title)")
                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                                 .foregroundStyle(.secondary)
 
@@ -145,34 +140,35 @@ struct WellnessSettingsView: View {
                                         .selectableTile(isSelected: active, cornerRadius: 10, accentColor: selectedBuiltIn.accent)
                                     }
                                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                                    .accessibilityLabel("\(size.displayName) orb size")
+                                    .accessibilityLabel("\(size.displayName) reminder size")
                                     .accessibilityAddTraits(active ? .isSelected : [])
                                 }
-                            }
-
-                            Text("Wellness Sound Volume")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 4)
-
-                            HStack(spacing: 10) {
-                                Image(systemName: volumeIcon)
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(DesignTokens.accentWarmAmber)
-                                    .frame(width: 18)
-                                    .decorativeAccessibilityHidden()
-                                Slider(value: $coordinator.settings.soundVolume, in: 0.0...1.0, step: 0.0078125)
-                                    .tint(DesignTokens.accentTeal)
-                                    .accessibilityLabel("Wellness sound volume")
-                                Text("\(Int(round(coordinator.settings.soundVolume * 100)))%")
-                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .frame(width: 36, alignment: .trailing)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(.vertical, 8)
+
+                    SettingsRowDivider()
+
+                    SettingsRow(
+                        title: "Wellness Sound Volume",
+                        subtitle: "Applies to all wellness reminder chimes without changing your break chime volume.",
+                        icon: volumeIcon,
+                        iconColor: DesignTokens.accentWarmAmber
+                    ) {
+                        HStack(spacing: 10) {
+                            Slider(value: $coordinator.settings.wellness.soundVolume, in: 0.0...1.0, step: 0.0078125)
+                                .frame(width: 190)
+                                .tint(DesignTokens.accentTeal)
+                                .accessibilityLabel("Wellness sound volume")
+                                .accessibilityValue("\(Int(round(coordinator.settings.wellness.soundVolume * 100))) percent")
+                            Text("\(Int(round(coordinator.settings.wellness.soundVolume * 100)))%")
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .frame(width: 36, alignment: .trailing)
+                        }
+                    }
                 }
             }
 
@@ -180,7 +176,7 @@ struct WellnessSettingsView: View {
             SettingsSectionCard("Orchestration & Behavior") {
                 SettingsToggleRow(
                     title: "Combine reminders due at the same time",
-                    subtitle: "Deduplicates and parks simultaneous orbs symmetrically with 24pt spacing.",
+                    subtitle: "Shows simultaneous reminders neatly side by side instead of overlapping.",
                     icon: "square.on.square",
                     iconColor: DesignTokens.accentIndigo,
                     isOn: $coordinator.settings.wellness.combineDueReminders
@@ -196,18 +192,19 @@ struct WellnessSettingsView: View {
                 SettingsRowDivider()
                 SettingsToggleRow(
                     title: "Ripple screen edges when reminders appear",
-                    subtitle: "Triggers the Display P3 chromatic dispersion ripple around active orbs.",
+                    subtitle: "Adds a soft color ripple around the edges of your display when a reminder appears.",
                     icon: "circle.dashed",
                     iconColor: DesignTokens.accentOrchid,
                     isOn: $coordinator.settings.wellness.rippleScreenOnReminder
                 )
                 SettingsRowDivider()
-                SettingsToggleRow(
-                    title: "Mute wellness sounds during screen recording",
-                    subtitle: "Protects meetings and recordings from accidental cue chimes.",
-                    icon: "waveform.slash",
-                    iconColor: DesignTokens.accentCoral,
-                    isOn: $coordinator.settings.wellness.muteDuringScreenRecording
+                SettingsStepperRow(
+                    title: "Avoid reminders right before a break",
+                    subtitle: "Skips wellness pop-ups when a screen break is about to start.",
+                    value: $coordinator.settings.wellness.preBreakAvoidanceSeconds,
+                    range: 0...30,
+                    step: 2,
+                    formatValue: { "\($0)s" }
                 )
                 SettingsRowDivider()
                 SettingsToggleRow(
@@ -234,22 +231,9 @@ struct WellnessSettingsView: View {
                 "Custom Reminders (\(coordinator.settings.wellness.customReminders.count)/\(WellnessConfig.maxCustomReminders))",
                 footer: "Create up to 5 personal cues. Reminders set to stay until checked off fold into a breathing orb near the top edge.",
                 headerTrailing: {
-                    Button {
+                    SettingsPrimaryActionButton(title: "Create New", icon: "plus", size: .compact) {
                         sheetMode = .create
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .bold))
-                                .decorativeAccessibilityHidden()
-                            Text("Create New")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.softGradient))
                     }
-                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
                     .disabled(coordinator.settings.wellness.customReminders.count >= WellnessConfig.maxCustomReminders)
                     .opacity(coordinator.settings.wellness.customReminders.count >= WellnessConfig.maxCustomReminders ? 0.45 : 1.0)
                 },
@@ -262,20 +246,16 @@ struct WellnessSettingsView: View {
                     }
 
                     if coordinator.settings.wellness.customReminders.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 26, weight: .light))
-                                .foregroundStyle(.secondary)
-                                .decorativeAccessibilityHidden()
-                            Text("No custom reminders yet")
-                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                            Text("Hydration, breathing, wrist stretches, or tea checks — each with live fold/unfold preview.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                        SettingsEmptyStateCard(
+                            icon: "sparkles",
+                            iconColor: DesignTokens.accentOrchid,
+                            title: "No custom reminders yet",
+                            subtitle: "Add personal cues for hydration, breathing, wrist stretches, or tea checks.",
+                            actionTitle: "Create Reminder",
+                            actionIcon: "plus"
+                        ) {
+                            sheetMode = .create
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
                     } else {
                         ForEach(Array($coordinator.settings.wellness.customReminders.enumerated()), id: \.element.id) { idx, $item in
                             if idx > 0 { SettingsRowDivider() }
@@ -333,7 +313,7 @@ struct WellnessSettingsView: View {
                                     help: "Delete \(displayTitle)",
                                     minHitTarget: 24
                                 ) {
-                                    coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
+                                    deleteCustomReminder(itemSnapshot, at: idx)
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 12))
@@ -351,7 +331,7 @@ struct WellnessSettingsView: View {
                                 Button("Preview") { coordinator.previewWellnessReminder(itemSnapshot) }
                                 Button("Edit") { sheetMode = .edit(itemSnapshot) }
                                 Button("Delete", role: .destructive) {
-                                    coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
+                                    deleteCustomReminder(itemSnapshot, at: idx)
                                 }
                             }
                         }
@@ -384,7 +364,7 @@ struct WellnessSettingsView: View {
             CustomReminderEditorSheet(
                 initial: draft,
                 isNew: existing == nil,
-                soundVolume: coordinator.settings.soundVolume,
+                soundVolume: coordinator.settings.wellness.soundVolume,
                 onTestLive: { item in
                     coordinator.previewWellnessReminder(item)
                 },
@@ -546,7 +526,7 @@ struct WellnessSettingsView: View {
                     help: "Preview sound",
                     minHitTarget: 24
                 ) {
-                    SoundEngine.shared.play(binding.wrappedValue.sound, volume: coordinator.settings.soundVolume)
+                    SoundEngine.shared.play(binding.wrappedValue.sound, volume: coordinator.settings.wellness.soundVolume)
                 } label: {
                     Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 11.5))
@@ -733,8 +713,17 @@ struct WellnessSettingsView: View {
         }
     }
 
+    private func deleteCustomReminder(_ item: CustomWellnessReminder, at index: Int) {
+        coordinator.settings.wellness.customReminders.removeAll { $0.id == item.id }
+        undoBuffer?.register(message: "Deleted \"\(item.displayTitle)\"") {
+            guard !coordinator.settings.wellness.customReminders.contains(where: { $0.id == item.id }) else { return }
+            let insertionIndex = min(index, coordinator.settings.wellness.customReminders.count)
+            coordinator.settings.wellness.customReminders.insert(item, at: insertionIndex)
+        }
+    }
+
     private var volumeIcon: String {
-        let v = coordinator.settings.soundVolume
+        let v = coordinator.settings.wellness.soundVolume
         if v <= 0.01 { return "speaker.slash.fill" }
         if v < 0.34 { return "speaker.wave.1.fill" }
         if v < 0.67 { return "speaker.wave.2.fill" }
@@ -926,9 +915,9 @@ private struct CustomReminderEditorSheet: View {
 
                     HStack(spacing: 10) {
                         SettingsPillBadge(
-                            text: String(format: "%.1fs hold @ 66 pt/s", holdReadout),
+                            text: String(format: "Shows for %.1fs", holdReadout),
                             color: DesignTokens.accentMint,
-                            icon: "speedometer"
+                            icon: "clock"
                         )
                         SettingsPillBadge(
                             text: draft.staysUntilCheckedOff ? "Folds to Hold Orb" : "Auto-dismiss",

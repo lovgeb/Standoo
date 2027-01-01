@@ -5,6 +5,7 @@ struct PlannedBreaksSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
     @State private var editingItem: PlannedBreak?
     @State private var isPresentingEditor = false
 
@@ -14,36 +15,9 @@ struct PlannedBreaksSettingsView: View {
 
     var body: some View {
         SettingsPageContainer(tab: .plannedBreaks) {
-            Button {
-                editingItem = PlannedBreak(
-                    name: "Afternoon Stretch",
-                    icon: "figure.walk",
-                    hour: 15,
-                    minute: 30,
-                    durationSeconds: 300,
-                    weekdays: [2, 3, 4, 5, 6],
-                    isEnabled: true,
-                    message: "Step away and stretch for 5 minutes."
-                )
-                isPresentingEditor = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
-                        .decorativeAccessibilityHidden()
-                    Text("Add Planned Break")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.24), radius: 7, x: 0, y: 3)
-                )
+            SettingsPrimaryActionButton(title: "Add Planned Break", icon: "plus") {
+                presentNewPlannedBreakEditor()
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
         } content: {
             SettingsSectionCard(
                 "Scheduled Daily Anchors",
@@ -51,23 +25,20 @@ struct PlannedBreaksSettingsView: View {
                     + "They wait politely during meetings, credit time away automatically, and suppress nearby interval breaks."
             ) {
                 if coordinator.settings.plannedBreaks.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(.system(size: 28, weight: .light))
-                            .foregroundStyle(.secondary)
-                            .decorativeAccessibilityHidden()
-                        Text("No planned breaks yet")
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        Text("Add anchors like Lunch, an Afternoon Walk, or End of Day.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                    SettingsEmptyStateCard(
+                        icon: "calendar.badge.clock",
+                        iconColor: DesignTokens.accentIndigo,
+                        title: "No planned breaks yet",
+                        subtitle: "Add daily anchors like Lunch, an Afternoon Walk, or End of Day.",
+                        actionTitle: "Add Planned Break",
+                        actionIcon: "plus"
+                    ) {
+                        presentNewPlannedBreakEditor()
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 26)
                 } else {
                     ForEach(Array(coordinator.settings.plannedBreaks.enumerated()), id: \.element.id) { idx, item in
                         if idx > 0 { SettingsRowDivider() }
-                        plannedBreakRow(item: item, binding: $coordinator.settings.plannedBreaks[idx])
+                        plannedBreakRow(item: item, index: idx, binding: $coordinator.settings.plannedBreaks[idx])
                     }
                 }
             }
@@ -88,7 +59,30 @@ struct PlannedBreaksSettingsView: View {
         }
     }
 
-    private func plannedBreakRow(item: PlannedBreak, binding: Binding<PlannedBreak>) -> some View {
+    private func presentNewPlannedBreakEditor() {
+        editingItem = PlannedBreak(
+            name: "Afternoon Stretch",
+            icon: "figure.walk",
+            hour: 15,
+            minute: 30,
+            durationSeconds: 300,
+            weekdays: [2, 3, 4, 5, 6],
+            isEnabled: true,
+            message: "Step away and stretch for 5 minutes."
+        )
+        isPresentingEditor = true
+    }
+
+    private func deletePlannedBreak(_ item: PlannedBreak, at index: Int) {
+        coordinator.settings.plannedBreaks.removeAll { $0.id == item.id }
+        undoBuffer?.register(message: "Deleted \"\(item.name)\"") {
+            guard !coordinator.settings.plannedBreaks.contains(where: { $0.id == item.id }) else { return }
+            let insertionIndex = min(index, coordinator.settings.plannedBreaks.count)
+            coordinator.settings.plannedBreaks.insert(item, at: insertionIndex)
+        }
+    }
+
+    private func plannedBreakRow(item: PlannedBreak, index: Int, binding: Binding<PlannedBreak>) -> some View {
         HStack(spacing: 14) {
             SettingsIconBadge(
                 symbol: item.icon,
@@ -144,7 +138,7 @@ struct PlannedBreaksSettingsView: View {
                 help: "Delete \(item.name)",
                 minHitTarget: 24
             ) {
-                coordinator.settings.plannedBreaks.removeAll { $0.id == item.id }
+                deletePlannedBreak(item, at: index)
             } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 12))
@@ -164,7 +158,7 @@ struct PlannedBreaksSettingsView: View {
                 isPresentingEditor = true
             }
             Button("Delete", role: .destructive) {
-                coordinator.settings.plannedBreaks.removeAll { $0.id == item.id }
+                deletePlannedBreak(item, at: index)
             }
         }
     }
@@ -195,8 +189,21 @@ private struct PlannedBreakEditorSheet: View {
         draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var hasNoWeekdays: Bool {
+        draft.weekdays.isEmpty
+    }
+
     private var validationError: String? {
-        isNameBlank ? "Enter a name for this planned break to save." : nil
+        if isNameBlank && hasNoWeekdays {
+            return "Enter a name and select at least one day of the week to save."
+        }
+        if isNameBlank {
+            return "Enter a name for this planned break to save."
+        }
+        if hasNoWeekdays {
+            return "Select at least one day of the week to save."
+        }
+        return nil
     }
 
     var body: some View {
@@ -258,7 +265,7 @@ private struct PlannedBreakEditorSheet: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(DesignTokens.ctaTeal)
-                    .disabled(isNameBlank)
+                    .disabled(isNameBlank || hasNoWeekdays)
                     .keyboardShortcut(.defaultAction)
                 }
             }
