@@ -173,3 +173,40 @@ public struct ScreenScoreBreakdown: Equatable {
         }
     }
 }
+
+public struct CalendarDayContext: Equatable {
+    public let dateKey: String
+    public let weekday: Int
+    public let year: Int
+    public let month: Int
+    public let day: Int
+    public let startOfDay: Date
+    public let nextDayStart: Date
+    public let timeZone: TimeZone
+    public let calendarIdentifier: Calendar.Identifier
+
+    public init(date: Date, calendar: Calendar = .current) {
+        let start = calendar.startOfDay(for: date)
+        let nextStart = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        let comps = calendar.dateComponents([.year, .month, .day, .weekday], from: start)
+        let year = comps.year ?? 2026
+        let month = comps.month ?? 1
+        let day = comps.day ?? 1
+        self.dateKey = String(format: "%04d-%02d-%02d", year, month, day)
+        self.weekday = comps.weekday ?? calendar.component(.weekday, from: date)
+        self.year = year
+        self.month = month
+        self.day = day
+        self.startOfDay = start
+        self.nextDayStart = nextStart
+        self.timeZone = calendar.timeZone
+        self.calendarIdentifier = calendar.identifier
+    }
+
+    public func contains(_ date: Date, calendar: Calendar) -> Bool {
+        calendar.identifier == calendarIdentifier
+            && calendar.timeZone == timeZone
+            && date >= startOfDay
+            && date < nextDayStart
+    }
+}

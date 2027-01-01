@@ -14,7 +14,7 @@ struct StatsDashboardView: View {
     @State private var weekOffset: Int = 0
     @State private var displayedWeekStats: [DailyStats] = []
     @State private var scoreCache = SevenDayScoreCache()
-    @State private var usageCache = UsageRankingCache()
+    @State private var usageCache = UsageRankingCache(refreshInterval: 10)
 
     init(coordinator: AppCoordinator) {
         self._coordinator = Bindable(wrappedValue: coordinator)
@@ -30,6 +30,7 @@ struct StatsDashboardView: View {
             : (displayedWeekStats.isEmpty ? coordinator.statsWeekWindow(weekOffset: weekOffset) : displayedWeekStats)
         let recentScores = scoreCache.scores(
             recentStats: recent,
+            recentStatsRevision: weekOffset == 0 ? coordinator.recentStatsRevision : nil,
             todayDateKey: todayStats.dateKey,
             todayScore: todayScore.totalScore,
             targetIntervalMinutes: coordinator.settings.workIntervalMinutes
@@ -39,10 +40,11 @@ struct StatsDashboardView: View {
         let selectedScore =
             isViewingToday
             ? todayScore
-            : ScreenScoreCalculator.calculate(
-                stats: selectedDay,
-                targetIntervalMinutes: coordinator.settings.workIntervalMinutes
-            )
+            : (scoreCache.breakdown(for: selectedDay.dateKey)
+                ?? ScreenScoreCalculator.calculate(
+                    stats: selectedDay,
+                    targetIntervalMinutes: coordinator.settings.workIntervalMinutes
+                ))
         let apps = usageCache.topApps(from: selectedDay)
         let websites = usageCache.topWebsites(from: selectedDay)
         let targetSeconds = coordinator.settings.workIntervalMinutes * 60
@@ -52,6 +54,7 @@ struct StatsDashboardView: View {
 
         SettingsPageContainer(tab: .stats) {
             Button {
+                usageCache.invalidate()
                 coordinator.refreshRecentStats()
                 reloadDisplayedWeek(preservingSelection: true)
             } label: {
@@ -441,7 +444,7 @@ struct StatsDashboardView: View {
         canPageBackward: Bool
     ) -> some View {
         let activeEntries = recentScores.filter { entry in
-            entry.totalScore > 0 || (entry.dateKey == coordinator.todayStats.dateKey && todayScore.hasActivity)
+            entry.totalScore > 0 || (entry.dateKey == coordinator.todayDateKey && todayScore.hasActivity)
         }
         let rangeSubtitle: String = {
             guard let first = recent.first?.dateKey, let last = recent.last?.dateKey else {
@@ -506,7 +509,7 @@ struct StatsDashboardView: View {
                             Button("Today") {
                                 weekOffset = 0
                                 displayedWeekStats = []
-                                selectedDayKey = coordinator.todayStats.dateKey
+                                selectedDayKey = coordinator.todayDateKey
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
@@ -538,70 +541,12 @@ struct StatsDashboardView: View {
                     .frame(maxWidth: .infinity, minHeight: 120)
                     .padding(.vertical, 8)
                 } else {
-                    Chart {
-                        RuleMark(y: .value("Goal", 80))
-                            .foregroundStyle(DesignTokens.accentMint.opacity(0.45))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-
-                        ForEach(recentScores) { entry in
-                            let label = entry.shortLabel
-
-                            AreaMark(
-                                x: .value("Day", label),
-                                y: .value("Score", entry.totalScore)
-                            )
-                            .interpolationMethod(.catmullRom)
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [DesignTokens.accentTeal.opacity(0.30), DesignTokens.accentTeal.opacity(0.02)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-
-                            LineMark(
-                                x: .value("Day", label),
-                                y: .value("Score", entry.totalScore)
-                            )
-                            .interpolationMethod(.catmullRom)
-                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            .foregroundStyle(DesignTokens.softGradient)
-
-                            PointMark(
-                                x: .value("Day", label),
-                                y: .value("Score", entry.totalScore)
-                            )
-                            .symbolSize(entry.dateKey == selectedDay.dateKey ? 78 : 34)
-                            .foregroundStyle(
-                                entry.dateKey == selectedDay.dateKey
-                                    ? DesignTokens.scoreColor(for: entry.totalScore)
-                                    : DesignTokens.accentTeal.opacity(0.75)
-                            )
-                            .accessibilityLabel(Self.spokenDate(from: entry.dateKey))
-                            .accessibilityValue("\(entry.totalScore) out of 100")
-                        }
-                    }
-                    .chartYScale(domain: 0...108)
-                    .chartYAxis {
-                        AxisMarks(values: [0, 50, 80, 100]) {
-                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                                .foregroundStyle(Color.primary.opacity(0.08))
-                            AxisValueLabel()
-                                .font(.system(size: 10, design: .rounded))
-                        }
-                    }
-                    .chartXAxis {
-                        AxisMarks {
-                            AxisValueLabel()
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                        }
-                    }
-                    .frame(height: 128)
-                    .accessibilityChartDescriptor(
-                        SevenDayScoreChartDescriptor(
-                            entries: activeEntries.map { (Self.spokenDate(from: $0.dateKey), $0.totalScore) }
-                        )
+                    SevenDayTrendChartView(
+                        recentScores: recentScores,
+                        activeEntries: activeEntries,
+                        selectedDayKey: selectedDay.dateKey
                     )
+                    .equatable()
                 }
 
                 // Day selector pills
@@ -737,11 +682,84 @@ struct StatsDashboardView: View {
         return df
     }()
 
-    private static func spokenDate(from dateKey: String) -> String {
+    fileprivate static func spokenDate(from dateKey: String) -> String {
         if let date = keyParser.date(from: dateKey) {
             return spokenFormatter.string(from: date)
         }
         return dateKey
+    }
+}
+
+private struct SevenDayTrendChartView: View, Equatable {
+    let recentScores: [DailyScoreEntry]
+    let activeEntries: [DailyScoreEntry]
+    let selectedDayKey: String
+
+    var body: some View {
+        Chart {
+            RuleMark(y: .value("Goal", 80))
+                .foregroundStyle(DesignTokens.accentMint.opacity(0.45))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+
+            ForEach(recentScores) { entry in
+                let label = entry.shortLabel
+
+                AreaMark(
+                    x: .value("Day", label),
+                    y: .value("Score", entry.totalScore)
+                )
+                .interpolationMethod(.catmullRom)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [DesignTokens.accentTeal.opacity(0.30), DesignTokens.accentTeal.opacity(0.02)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                LineMark(
+                    x: .value("Day", label),
+                    y: .value("Score", entry.totalScore)
+                )
+                .interpolationMethod(.catmullRom)
+                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .foregroundStyle(DesignTokens.softGradient)
+
+                PointMark(
+                    x: .value("Day", label),
+                    y: .value("Score", entry.totalScore)
+                )
+                .symbolSize(entry.dateKey == selectedDayKey ? 78 : 34)
+                .foregroundStyle(
+                    entry.dateKey == selectedDayKey
+                        ? DesignTokens.scoreColor(for: entry.totalScore)
+                        : DesignTokens.accentTeal.opacity(0.75)
+                )
+                .accessibilityLabel(StatsDashboardView.spokenDate(from: entry.dateKey))
+                .accessibilityValue("\(entry.totalScore) out of 100")
+            }
+        }
+        .chartYScale(domain: 0...108)
+        .chartYAxis {
+            AxisMarks(values: [0, 50, 80, 100]) {
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                    .foregroundStyle(Color.primary.opacity(0.08))
+                AxisValueLabel()
+                    .font(.system(size: 10, design: .rounded))
+            }
+        }
+        .chartXAxis {
+            AxisMarks {
+                AxisValueLabel()
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+            }
+        }
+        .frame(height: 128)
+        .accessibilityChartDescriptor(
+            SevenDayScoreChartDescriptor(
+                entries: activeEntries.map { (StatsDashboardView.spokenDate(from: $0.dateKey), $0.totalScore) }
+            )
+        )
     }
 }
 

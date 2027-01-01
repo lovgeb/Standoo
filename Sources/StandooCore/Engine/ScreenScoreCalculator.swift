@@ -82,3 +82,146 @@ public enum ScreenScoreCalculator {
         }
     }
 }
+
+public struct ScreenScoreCache {
+    private struct ScoreInputKey: Equatable {
+        let workIntervalMinutes: Int
+        let hasActivity: Bool
+        let skippedBreaks: Int
+        let advanceSkipsUsed: Int
+        let postponesUsed: Int
+        let effectiveLongestSessionSeconds: Int
+        let effectiveMedianSessionSeconds: Int
+    }
+
+    private var cachedScore: ScreenScoreBreakdown?
+    private var cachedInputKey: ScoreInputKey?
+    private var cachedStatsRevision: Int = -1
+    private var cachedIntervalMinutes: Int = -1
+    private var cachedSortedDateKey: String = ""
+    private var cachedSortedCount: Int = -1
+    private var cachedSortedCompleted: [Int] = []
+
+    public private(set) var calculationCount: Int = 0
+
+    public init() {}
+
+    public mutating func score(
+        for stats: DailyStats,
+        statsRevision: Int,
+        targetIntervalMinutes: Int
+    ) -> ScreenScoreBreakdown {
+        if cachedStatsRevision == statsRevision && cachedIntervalMinutes == targetIntervalMinutes, let cached = cachedScore {
+            return cached
+        }
+
+        let key = inputKey(for: stats, targetIntervalMinutes: targetIntervalMinutes)
+        if cachedInputKey == key, let cached = cachedScore {
+            cachedStatsRevision = statsRevision
+            cachedIntervalMinutes = targetIntervalMinutes
+            return cached
+        }
+
+        calculationCount += 1
+        let computed = ScreenScoreCalculator.calculate(
+            stats: stats,
+            targetIntervalMinutes: targetIntervalMinutes
+        )
+        cachedScore = computed
+        cachedInputKey = key
+        cachedStatsRevision = statsRevision
+        cachedIntervalMinutes = targetIntervalMinutes
+        return computed
+    }
+
+    private mutating func inputKey(for stats: DailyStats, targetIntervalMinutes: Int) -> ScoreInputKey {
+        let hasActivity =
+            stats.totalActiveSeconds > 0
+            || stats.currentSessionSeconds > 0
+            || !stats.completedSessionLengths.isEmpty
+            || stats.completedBreaks > 0
+            || stats.skippedBreaks > 0
+            || stats.advanceSkipsUsed > 0
+            || stats.postponesUsed > 0
+
+        guard hasActivity else {
+            return ScoreInputKey(
+                workIntervalMinutes: targetIntervalMinutes,
+                hasActivity: false,
+                skippedBreaks: 0,
+                advanceSkipsUsed: 0,
+                postponesUsed: 0,
+                effectiveLongestSessionSeconds: 0,
+                effectiveMedianSessionSeconds: 0
+            )
+        }
+
+        if cachedSortedDateKey != stats.dateKey || cachedSortedCount != stats.completedSessionLengths.count {
+            cachedSortedDateKey = stats.dateKey
+            cachedSortedCount = stats.completedSessionLengths.count
+            cachedSortedCompleted = stats.completedSessionLengths.filter { $0 > 0 }.sorted()
+        }
+
+        let (longest, median) = effectiveSessionStats(
+            sortedCompleted: cachedSortedCompleted,
+            currentSessionSeconds: stats.currentSessionSeconds
+        )
+        return ScoreInputKey(
+            workIntervalMinutes: targetIntervalMinutes,
+            hasActivity: true,
+            skippedBreaks: stats.skippedBreaks,
+            advanceSkipsUsed: stats.advanceSkipsUsed,
+            postponesUsed: stats.postponesUsed,
+            effectiveLongestSessionSeconds: longest,
+            effectiveMedianSessionSeconds: median
+        )
+    }
+
+    private func effectiveSessionStats(
+        sortedCompleted: [Int],
+        currentSessionSeconds: Int
+    ) -> (longest: Int, median: Int) {
+        let count = sortedCompleted.count
+        guard currentSessionSeconds > 0 else {
+            guard count > 0 else { return (0, 0) }
+            let longest = sortedCompleted[count - 1]
+            let mid = count / 2
+            let median = count % 2 == 1 ? sortedCompleted[mid] : (sortedCompleted[mid - 1] + sortedCompleted[mid]) / 2
+            return (longest, median)
+        }
+
+        if count == 0 {
+            return (currentSessionSeconds, currentSessionSeconds)
+        }
+
+        let longest = max(sortedCompleted[count - 1], currentSessionSeconds)
+        let totalCount = count + 1
+        let mid = totalCount / 2
+        let median: Int
+        if totalCount % 2 == 1 {
+            if currentSessionSeconds <= sortedCompleted[mid - 1] {
+                median = sortedCompleted[mid - 1]
+            } else if currentSessionSeconds >= sortedCompleted[mid] {
+                median = sortedCompleted[mid]
+            } else {
+                median = currentSessionSeconds
+            }
+        } else if count == 1 {
+            median = (sortedCompleted[0] + currentSessionSeconds) / 2
+        } else {
+            let low = sortedCompleted[mid - 2]
+            let center = sortedCompleted[mid - 1]
+            let high = sortedCompleted[mid]
+            if currentSessionSeconds <= low {
+                median = (low + center) / 2
+            } else if currentSessionSeconds <= center {
+                median = (currentSessionSeconds + center) / 2
+            } else if currentSessionSeconds <= high {
+                median = (center + currentSessionSeconds) / 2
+            } else {
+                median = (center + high) / 2
+            }
+        }
+        return (longest, median)
+    }
+}

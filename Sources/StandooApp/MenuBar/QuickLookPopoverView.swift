@@ -14,6 +14,7 @@ struct QuickLookPopoverView: View {
     @State private var customBreakMessage: String = ""
     @State private var statusPulse: Bool = false
     @State private var confirmingRestart = false
+    @State private var scoreCache = SevenDayScoreCache()
 
     private var presentation: TimerPresentationModel {
         coordinator.timerPresentation()
@@ -424,7 +425,7 @@ struct QuickLookPopoverView: View {
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(DesignTokens.textTeal)
                             .decorativeAccessibilityHidden()
-                        Text("\(coordinator.todayStats.completedBreaks) taken")
+                        Text("\(coordinator.todayCompletedBreaks) taken")
                             .font(.system(size: 10, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(Color.primary.opacity(0.76))
@@ -437,7 +438,7 @@ struct QuickLookPopoverView: View {
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(DesignTokens.textIndigo)
                             .decorativeAccessibilityHidden()
-                        Text("\(coordinator.todayStats.standBreaksCompleted) stand")
+                        Text("\(coordinator.todayStandBreaksCompleted) stand")
                             .font(.system(size: 10, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(Color.primary.opacity(0.76))
@@ -460,17 +461,20 @@ struct QuickLookPopoverView: View {
         .accessibilityLabel(
             "Screen Score: "
                 + (score.hasActivity ? "\(score.totalScore) out of 100, \(score.gradeLabel)" : score.gradeLabel)
-                + ", \(coordinator.todayStats.completedBreaks) breaks taken, "
-                + "\(coordinator.todayStats.standBreaksCompleted) stand breaks"
+                + ", \(coordinator.todayCompletedBreaks) breaks taken, "
+                + "\(coordinator.todayStandBreaksCompleted) stand breaks"
         )
     }
 
     private var sevenDayScoreValues: [Double] {
-        let days = coordinator.recentSevenDaysStats()
-        let interval = coordinator.settings.workIntervalMinutes
-        let values = days.map {
-            Double(ScreenScoreCalculator.calculate(stats: $0, targetIntervalMinutes: interval).totalScore)
-        }
+        let entries = scoreCache.scores(
+            recentStats: coordinator.cachedRecentStats,
+            recentStatsRevision: coordinator.recentStatsRevision,
+            todayDateKey: coordinator.todayDateKey,
+            todayScore: coordinator.currentScore.totalScore,
+            targetIntervalMinutes: coordinator.settings.workIntervalMinutes
+        )
+        let values = entries.map { Double($0.totalScore) }
         return values.isEmpty ? [Double(coordinator.currentScore.totalScore)] : values
     }
 

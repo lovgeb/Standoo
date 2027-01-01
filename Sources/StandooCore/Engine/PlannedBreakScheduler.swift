@@ -20,6 +20,14 @@ public final class PlannedBreakScheduler {
     private var activeWindowCreditByID: [UUID: Int] = [:]
     private var deferredInfo: DeferredPlannedBreakInfo?
 
+    private var cachedDayContext: CalendarDayContext?
+    private var cachedTargetsDateKey: String = ""
+    private var cachedTargetsTimeZone: TimeZone?
+    private var cachedTargetsCalendarIdentifier: Calendar.Identifier?
+    private var cachedPlannedBreaks: [PlannedBreak] = []
+    private var cachedDayTargets: [(item: PlannedBreak, targetDate: Date)] = []
+
+    public private(set) var targetDateRebuildCount: Int = 0
     public let suppressionWindowSeconds: Int
 
     public init(suppressionWindowSeconds: Int = 180) {
@@ -30,10 +38,14 @@ public final class PlannedBreakScheduler {
         deferredInfo
     }
 
-    public func resetDayIfNeeded(for date: Date, calendar: Calendar = .current) {
-        let key = DailyStats.dateKey(for: date, calendar: calendar)
-        if key != trackedDateKey {
-            trackedDateKey = key
+    public func resetDayIfNeeded(
+        for date: Date,
+        calendar: Calendar = .current,
+        dayContext: CalendarDayContext? = nil
+    ) {
+        let context = resolveDayContext(for: date, calendar: calendar, provided: dayContext)
+        if context.dateKey != trackedDateKey {
+            trackedDateKey = context.dateKey
             completedTodayIDs.removeAll()
             skippedTodayIDs.removeAll()
             activeWindowCreditByID.removeAll()
@@ -62,19 +74,19 @@ public final class PlannedBreakScheduler {
     public func shouldSuppressIntervalBreak(
         now: Date,
         plannedBreaks: [PlannedBreak],
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        dayContext: CalendarDayContext? = nil
     ) -> Bool {
-        resetDayIfNeeded(for: now, calendar: calendar)
-        guard let weekday = calendar.dateComponents([.weekday], from: now).weekday else {
-            return false
-        }
+        let context = resolveDayContext(for: now, calendar: calendar, provided: dayContext)
+        resetDayIfNeeded(for: now, calendar: calendar, dayContext: context)
+        let targets = resolvedTargets(for: context, plannedBreaks: plannedBreaks, calendar: calendar)
 
-        for item in plannedBreaks where item.isEnabled && item.weekdays.contains(weekday) {
+        for entry in targets {
+            let item = entry.item
             if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
                 continue
             }
-            let target = targetDate(for: item, on: now, calendar: calendar)
-            let secondsUntil = target.timeIntervalSince(now)
+            let secondsUntil = entry.targetDate.timeIntervalSince(now)
             if secondsUntil >= -Double(item.durationSeconds) && secondsUntil <= Double(suppressionWindowSeconds) {
                 return true
             }
@@ -85,19 +97,20 @@ public final class PlannedBreakScheduler {
     public func nextUpcomingPlannedBreak(
         after now: Date,
         plannedBreaks: [PlannedBreak],
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        dayContext: CalendarDayContext? = nil
     ) -> (item: PlannedBreak, date: Date)? {
-        resetDayIfNeeded(for: now, calendar: calendar)
-        guard let weekday = calendar.dateComponents([.weekday], from: now).weekday else {
-            return nil
-        }
+        let context = resolveDayContext(for: now, calendar: calendar, provided: dayContext)
+        resetDayIfNeeded(for: now, calendar: calendar, dayContext: context)
+        let targets = resolvedTargets(for: context, plannedBreaks: plannedBreaks, calendar: calendar)
 
         var best: (PlannedBreak, Date)?
-        for item in plannedBreaks where item.isEnabled && item.weekdays.contains(weekday) {
+        for entry in targets {
+            let item = entry.item
             if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
                 continue
             }
-            let target = targetDate(for: item, on: now, calendar: calendar)
+            let target = entry.targetDate
             if target.timeIntervalSince(now) > -Double(item.durationSeconds) {
                 if let currentBest = best {
                     if target < currentBest.1 {
@@ -151,20 +164,20 @@ public final class PlannedBreakScheduler {
         plannedBreaks: [PlannedBreak],
         calendar: Calendar = .current
     ) -> PlannedBreakEvaluation {
-        resetDayIfNeeded(for: now, calendar: calendar)
-        guard let weekday = calendar.dateComponents([.weekday], from: now).weekday else {
-            return .none
-        }
+        let context = resolveDayContext(for: now, calendar: calendar, provided: nil)
+        resetDayIfNeeded(for: now, calendar: calendar, dayContext: context)
+        let targets = resolvedTargets(for: context, plannedBreaks: plannedBreaks, calendar: calendar)
 
         let activeCooldown = (smartPauseCooldownRemaining ?? 0) > 0 ? smartPauseCooldownRemaining : nil
         let hasActiveEngagement = !smartPauseReasons.isDisjoint(with: SmartPauseReason.activeEngagementReasons)
 
-        for item in plannedBreaks where item.isEnabled && item.weekdays.contains(weekday) {
+        for entry in targets {
+            let item = entry.item
             if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
                 continue
             }
 
-            let target = targetDate(for: item, on: now, calendar: calendar)
+            let target = entry.targetDate
             let secondsPastStart = now.timeIntervalSince(target)
 
             // Not due yet.
@@ -231,11 +244,60 @@ public final class PlannedBreakScheduler {
         return .none
     }
 
-    private func targetDate(for item: PlannedBreak, on now: Date, calendar: Calendar) -> Date {
-        var comps = calendar.dateComponents([.year, .month, .day], from: now)
+    private func resolveDayContext(
+        for date: Date,
+        calendar: Calendar,
+        provided: CalendarDayContext?
+    ) -> CalendarDayContext {
+        if let provided {
+            cachedDayContext = provided
+            return provided
+        }
+        if let cached = cachedDayContext, cached.contains(date, calendar: calendar) {
+            return cached
+        }
+        let created = CalendarDayContext(date: date, calendar: calendar)
+        cachedDayContext = created
+        return created
+    }
+
+    private func resolvedTargets(
+        for context: CalendarDayContext,
+        plannedBreaks: [PlannedBreak],
+        calendar: Calendar
+    ) -> [(item: PlannedBreak, targetDate: Date)] {
+        let isCacheHit =
+            cachedTargetsDateKey == context.dateKey
+            && cachedTargetsTimeZone == calendar.timeZone
+            && cachedTargetsCalendarIdentifier == calendar.identifier
+            && cachedPlannedBreaks == plannedBreaks
+        if isCacheHit {
+            return cachedDayTargets
+        }
+
+        targetDateRebuildCount += 1
+        var targets: [(item: PlannedBreak, targetDate: Date)] = []
+        targets.reserveCapacity(plannedBreaks.count)
+        for item in plannedBreaks where item.isEnabled && item.weekdays.contains(context.weekday) {
+            let target = targetDate(for: item, context: context, calendar: calendar)
+            targets.append((item: item, targetDate: target))
+        }
+        cachedTargetsDateKey = context.dateKey
+        cachedTargetsTimeZone = calendar.timeZone
+        cachedTargetsCalendarIdentifier = calendar.identifier
+        cachedPlannedBreaks = plannedBreaks
+        cachedDayTargets = targets
+        return targets
+    }
+
+    private func targetDate(for item: PlannedBreak, context: CalendarDayContext, calendar: Calendar) -> Date {
+        var comps = DateComponents()
+        comps.year = context.year
+        comps.month = context.month
+        comps.day = context.day
         comps.hour = item.hour
         comps.minute = item.minute
         comps.second = 0
-        return calendar.date(from: comps) ?? now
+        return calendar.date(from: comps) ?? context.startOfDay
     }
 }

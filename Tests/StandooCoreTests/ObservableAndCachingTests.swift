@@ -392,4 +392,376 @@ final class ObservableAndCachingTests: XCTestCase {
         XCTAssertEqual(cache.appSortCount, 2)
         XCTAssertEqual(cache.websiteSortCount, 1)
     }
+
+    // MARK: - Fine-Grained Scalar Observation Tests
+
+    @Observable
+    final class MockScalarStatsCoordinator {
+        var todayStats: DailyStats = DailyStats(dateKey: "2026-12-30")
+        var todayCompletedBreaks: Int = 0
+        var todayStandBreaksCompleted: Int = 0
+        var todayDateKey: String = "2026-12-30"
+        var todayCurrentSessionSeconds: Int = 0
+        @ObservationIgnored private var lastSyncedStatsRevision: Int = -1
+
+        func sync(from engine: BreakSchedulerEngine) {
+            let revision = engine.statsRevision
+            guard lastSyncedStatsRevision != revision else { return }
+            lastSyncedStatsRevision = revision
+            let latest = engine.dailyStats
+            todayStats = latest
+            if todayCompletedBreaks != latest.completedBreaks {
+                todayCompletedBreaks = latest.completedBreaks
+            }
+            if todayStandBreaksCompleted != latest.standBreaksCompleted {
+                todayStandBreaksCompleted = latest.standBreaksCompleted
+            }
+            if todayDateKey != latest.dateKey {
+                todayDateKey = latest.dateKey
+            }
+            if todayCurrentSessionSeconds != latest.currentSessionSeconds {
+                todayCurrentSessionSeconds = latest.currentSessionSeconds
+            }
+        }
+    }
+
+    func testActiveSecondsMutationDoesNotNotifyCompletedBreakScalarObservers() {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = Date(timeIntervalSince1970: 1_798_632_000)
+        let engine = BreakSchedulerEngine(settings: .default, calendar: calendar, now: start)
+        let coordinator = MockScalarStatsCoordinator()
+        coordinator.sync(from: engine)
+
+        let completedCounter = ChangeCounter()
+        let standCounter = ChangeCounter()
+        let sessionCounter = ChangeCounter()
+
+        withObservationTracking {
+            _ = coordinator.todayCompletedBreaks
+        } onChange: {
+            completedCounter.increment()
+        }
+
+        withObservationTracking {
+            _ = coordinator.todayStandBreaksCompleted
+        } onChange: {
+            standCounter.increment()
+        }
+
+        withObservationTracking {
+            _ = coordinator.todayCurrentSessionSeconds
+        } onChange: {
+            sessionCounter.increment()
+        }
+
+        // 10 active 1 Hz ticks mutate totalActiveSeconds & currentSessionSeconds, NOT break counts.
+        var now = start
+        for _ in 0..<10 {
+            now = now.addingTimeInterval(1)
+            _ = engine.tick(
+                now: now,
+                snapshot: ActivitySnapshot(
+                    frontmostAppBundleID: "com.apple.dt.Xcode",
+                    frontmostAppName: "Xcode",
+                    activeBrowserDomain: "github.com"
+                )
+            )
+            coordinator.sync(from: engine)
+        }
+
+        XCTAssertEqual(completedCounter.count, 0)
+        XCTAssertEqual(standCounter.count, 0)
+        XCTAssertEqual(sessionCounter.count, 1)
+        XCTAssertEqual(coordinator.todayCurrentSessionSeconds, 10)
+
+        // Completing a stand break notifies both scalar observers.
+        _ = engine.startStandBreakNow(now: now)
+        let standDuration = engine.settings.standBreakSeconds
+        for _ in 0..<standDuration {
+            now = now.addingTimeInterval(1)
+            _ = engine.tick(now: now, snapshot: ActivitySnapshot())
+        }
+        coordinator.sync(from: engine)
+
+        XCTAssertEqual(completedCounter.count, 1)
+        XCTAssertEqual(standCounter.count, 1)
+        XCTAssertEqual(coordinator.todayCompletedBreaks, 1)
+        XCTAssertEqual(coordinator.todayStandBreaksCompleted, 1)
+    }
+
+    // MARK: - BreakSchedulerEngine Cached ScreenScore & statsRevision Tests
+
+    func testEngineScreenScoreMatchesCalculatorAndSkipsUnchangedTicks() {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = Date(timeIntervalSince1970: 1_798_632_000)
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 20
+        let initialStats = DailyStats(
+            dateKey: DailyStats.dateKey(for: start, calendar: calendar),
+            totalActiveSeconds: 3600,
+            completedBreaks: 3,
+            completedSessionLengths: [1100, 1200, 1300]
+        )
+        let engine = BreakSchedulerEngine(settings: settings, initialStats: initialStats, calendar: calendar, now: start)
+
+        // Initial score read computes once.
+        let initialScore = engine.screenScore
+        XCTAssertEqual(initialScore, ScreenScoreCalculator.calculate(stats: engine.dailyStats, targetIntervalMinutes: 20))
+        XCTAssertEqual(engine.screenScoreCalculationCount, 1)
+
+        // Idle/paused ticks do not bump statsRevision or recompute screenScore.
+        let revisionBeforeIdle = engine.statsRevision
+        _ = engine.pauseManual(for: nil, now: start)
+        var now = start
+        for _ in 0..<20 {
+            now = now.addingTimeInterval(1)
+            _ = engine.tick(now: now, snapshot: ActivitySnapshot())
+            XCTAssertEqual(engine.screenScore, initialScore)
+        }
+        XCTAssertEqual(engine.statsRevision, revisionBeforeIdle)
+        XCTAssertEqual(engine.screenScoreCalculationCount, 1)
+
+        // Resume and run 100 active ticks while currentSessionSeconds <= 1100 (below min completed session).
+        // For sortedCompleted = [1100, 1200, 1300], any current <= 1100 has identical longest (1300) and median (1150).
+        _ = engine.resumeManual(now: now)
+        let calcsBeforeActive = engine.screenScoreCalculationCount
+        for _ in 0..<100 {
+            now = now.addingTimeInterval(1)
+            _ = engine.tick(now: now, snapshot: ActivitySnapshot())
+            let cached = engine.screenScore
+            let expected = ScreenScoreCalculator.calculate(stats: engine.dailyStats, targetIntervalMinutes: 20)
+            XCTAssertEqual(cached, expected)
+        }
+        // Only the very first active tick (currentSessionSeconds 0 -> 1) changes median from 1200 to 1150;
+        // the remaining 99 active ticks skip ScreenScoreCalculator.calculate completely.
+        XCTAssertEqual(engine.screenScoreCalculationCount, calcsBeforeActive + 1)
+
+        // Postpone and push into overtime (> 1300s) -> screenScore updates and matches calculator.
+        _ = engine.postponeBreak(by: 1800, now: now)
+        for _ in 0..<1300 {
+            now = now.addingTimeInterval(1)
+            _ = engine.tick(now: now, snapshot: ActivitySnapshot())
+        }
+        XCTAssertEqual(
+            engine.screenScore,
+            ScreenScoreCalculator.calculate(stats: engine.dailyStats, targetIntervalMinutes: 20)
+        )
+
+        // Changing workIntervalMinutes invalidates cache immediately.
+        let calcsBeforeIntervalChange = engine.screenScoreCalculationCount
+        engine.settings.workIntervalMinutes = 15
+        XCTAssertEqual(
+            engine.screenScore,
+            ScreenScoreCalculator.calculate(stats: engine.dailyStats, targetIntervalMinutes: 15)
+        )
+        XCTAssertEqual(engine.screenScoreCalculationCount, calcsBeforeIntervalChange + 1)
+    }
+
+    // MARK: - SevenDayScoreCache Revision Fast Path Tests
+
+    func testSevenDayScoreCacheSkipsDeepComparisonWithRevisionFastPath() {
+        let pastDays: [DailyStats] = [
+            DailyStats(dateKey: "2026-12-24", completedSessionLengths: [1200]),
+            DailyStats(dateKey: "2026-12-25", skippedBreaks: 1, completedSessionLengths: [1500]),
+            DailyStats(dateKey: "2026-12-26", completedSessionLengths: [1100]),
+            DailyStats(dateKey: "2026-12-27", postponesUsed: 2, completedSessionLengths: [1400]),
+            DailyStats(dateKey: "2026-12-28", completedSessionLengths: [900]),
+            DailyStats(dateKey: "2026-12-29", completedSessionLengths: [1200]),
+            DailyStats(dateKey: "2026-12-30", completedSessionLengths: [600])
+        ]
+
+        let cache = SevenDayScoreCache()
+        let first = cache.scores(
+            recentStats: pastDays,
+            recentStatsRevision: 1,
+            todayDateKey: "2026-12-30",
+            todayScore: 90,
+            targetIntervalMinutes: 20
+        )
+        XCTAssertEqual(cache.historicalCalculationCount, 6)
+        XCTAssertEqual(cache.deepComparisonCount, 0)
+        XCTAssertEqual(first.last?.totalScore, 90)
+        XCTAssertEqual(
+            cache.breakdown(for: "2026-12-25"),
+            ScreenScoreCalculator.calculate(stats: pastDays[1], targetIntervalMinutes: 20)
+        )
+
+        // Repeated calls with same revision skip both deep comparison and historical recalculation.
+        for score in 91...95 {
+            let next = cache.scores(
+                recentStats: pastDays,
+                recentStatsRevision: 1,
+                todayDateKey: "2026-12-30",
+                todayScore: score,
+                targetIntervalMinutes: 20
+            )
+            XCTAssertEqual(next.last?.totalScore, score)
+        }
+        XCTAssertEqual(cache.historicalCalculationCount, 6)
+        XCTAssertEqual(cache.deepComparisonCount, 0)
+
+        // Revision bump invalidates immediately without deep comparison.
+        _ = cache.scores(
+            recentStats: pastDays,
+            recentStatsRevision: 2,
+            todayDateKey: "2026-12-30",
+            todayScore: 95,
+            targetIntervalMinutes: 20
+        )
+        XCTAssertEqual(cache.historicalCalculationCount, 12)
+        XCTAssertEqual(cache.deepComparisonCount, 0)
+
+        // Date rollover invalidates immediately.
+        _ = cache.scores(
+            recentStats: pastDays,
+            recentStatsRevision: 2,
+            todayDateKey: "2026-12-31",
+            todayScore: 100,
+            targetIntervalMinutes: 20
+        )
+        XCTAssertEqual(cache.historicalCalculationCount, 19)
+        XCTAssertEqual(cache.deepComparisonCount, 0)
+
+        // Target interval change invalidates immediately.
+        _ = cache.scores(
+            recentStats: pastDays,
+            recentStatsRevision: 2,
+            todayDateKey: "2026-12-31",
+            todayScore: 100,
+            targetIntervalMinutes: 30
+        )
+        XCTAssertEqual(cache.historicalCalculationCount, 26)
+        XCTAssertEqual(cache.deepComparisonCount, 0)
+    }
+
+    // MARK: - UsageRankingCache Coalescing Refresh Tests
+
+    func testUsageRankingCacheThrottlesContinuousIncrementsAndRefreshesOnKeyChangeOrForce() {
+        let cache = UsageRankingCache(refreshInterval: 10)
+        let t0 = Date(timeIntervalSince1970: 1_798_632_000)
+        var stats = DailyStats(
+            dateKey: "2026-12-30",
+            appUsageSeconds: ["com.apple.dt.Xcode": 100, "com.apple.Safari": 50],
+            appDisplayNames: ["com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari"],
+            websiteUsageSeconds: ["github.com": 100, "docs.apple.com": 50]
+        )
+
+        _ = cache.topApps(from: stats, now: t0)
+        _ = cache.topWebsites(from: stats, now: t0)
+        XCTAssertEqual(cache.appSortCount, 1)
+        XCTAssertEqual(cache.websiteSortCount, 1)
+
+        // 9 seconds of 1 Hz active increments on existing keys should NOT re-sort.
+        for sec in 1...9 {
+            stats.recordAppActive(bundleID: "com.apple.dt.Xcode", displayName: "Xcode", seconds: 1)
+            stats.recordDomainActive(domain: "github.com", seconds: 1)
+            let now = t0.addingTimeInterval(TimeInterval(sec))
+            _ = cache.topApps(from: stats, now: now)
+            _ = cache.topWebsites(from: stats, now: now)
+        }
+        XCTAssertEqual(cache.appSortCount, 1)
+        XCTAssertEqual(cache.websiteSortCount, 1)
+
+        // At t + 10s, coalesced refresh runs once.
+        let t10 = t0.addingTimeInterval(10)
+        let appsAt10 = cache.topApps(from: stats, now: t10)
+        let sitesAt10 = cache.topWebsites(from: stats, now: t10)
+        XCTAssertEqual(cache.appSortCount, 2)
+        XCTAssertEqual(cache.websiteSortCount, 2)
+        XCTAssertEqual(appsAt10.first?.seconds, 109)
+        XCTAssertEqual(sitesAt10.first?.seconds, 109)
+
+        // Adding a new app or domain invalidates immediately even within 1 second.
+        let t11 = t0.addingTimeInterval(11)
+        stats.recordAppActive(bundleID: "com.figma.Desktop", displayName: "Figma", seconds: 1)
+        stats.recordDomainActive(domain: "swift.org", seconds: 1)
+        let appsWithNew = cache.topApps(from: stats, now: t11)
+        let sitesWithNew = cache.topWebsites(from: stats, now: t11)
+        XCTAssertEqual(cache.appSortCount, 3)
+        XCTAssertEqual(cache.websiteSortCount, 3)
+        XCTAssertEqual(appsWithNew.count, 3)
+        XCTAssertEqual(sitesWithNew.count, 3)
+
+        // Explicit forceRefresh bypasses throttle immediately.
+        let t12 = t0.addingTimeInterval(12)
+        stats.recordAppActive(bundleID: "com.apple.dt.Xcode", displayName: "Xcode", seconds: 5)
+        let forcedApps = cache.topApps(from: stats, now: t12, forceRefresh: true)
+        XCTAssertEqual(cache.appSortCount, 4)
+        XCTAssertEqual(forcedApps.first?.seconds, 114)
+    }
+
+    // MARK: - 600-Tick Caching Benchmark
+
+    func testSixHundredTickCachingBenchmarkConfirmsReducedCalculationsAndSorts() {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = Date(timeIntervalSince1970: 1_798_632_000)
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 20
+
+        var appUsage: [String: Int] = [:]
+        var appNames: [String: String] = [:]
+        var siteUsage: [String: Int] = [:]
+        for i in 0..<25 {
+            appUsage["com.example.app\(i)"] = (i + 1) * 30
+            appNames["com.example.app\(i)"] = "App \(i)"
+            siteUsage["site\(i).example.com"] = (i + 1) * 20
+        }
+        let todayKey = DailyStats.dateKey(for: start, calendar: calendar)
+        let populatedStats = DailyStats(
+            dateKey: todayKey,
+            totalActiveSeconds: 7200,
+            completedBreaks: 4,
+            completedSessionLengths: [1100, 1150, 1200, 1250],
+            appUsageSeconds: appUsage,
+            appDisplayNames: appNames,
+            websiteUsageSeconds: siteUsage
+        )
+        let recentDays = (0..<6).map { offset in
+            DailyStats(
+                dateKey: "2026-12-\(24 + offset)",
+                totalActiveSeconds: 5000,
+                completedSessionLengths: [1000, 1100, 1200, 1300],
+                appUsageSeconds: appUsage,
+                appDisplayNames: appNames,
+                websiteUsageSeconds: siteUsage
+            )
+        } + [populatedStats]
+
+        let engine = BreakSchedulerEngine(settings: settings, initialStats: populatedStats, calendar: calendar, now: start)
+        let scoreCache = SevenDayScoreCache()
+        let usageCache = UsageRankingCache(refreshInterval: 10)
+
+        var now = start
+        // 300 active ticks + 300 paused ticks = 600 ticks
+        for tickIndex in 0..<600 {
+            if tickIndex == 300 {
+                _ = engine.pauseManual(for: nil, now: now)
+            }
+            now = now.addingTimeInterval(1)
+            let snapshot = ActivitySnapshot(
+                frontmostAppBundleID: "com.example.app0",
+                frontmostAppName: "App 0",
+                activeBrowserDomain: "site0.example.com"
+            )
+            _ = engine.tick(now: now, snapshot: snapshot)
+            let score = engine.screenScore
+            _ = scoreCache.scores(
+                recentStats: recentDays,
+                recentStatsRevision: 1,
+                todayDateKey: engine.dailyStats.dateKey,
+                todayScore: score.totalScore,
+                targetIntervalMinutes: settings.workIntervalMinutes
+            )
+            _ = usageCache.topApps(from: engine.dailyStats, now: now)
+            _ = usageCache.topWebsites(from: engine.dailyStats, now: now)
+        }
+
+        // Without caching: 600 screenScore calculations, 600 deep 7-day comparisons, 300 app sorts, 300 website sorts.
+        // With caching: <= 2 screenScore calculations, 0 deep 7-day comparisons, <= 31 app/website sorts (1 per 10s while active).
+        XCTAssertLessThanOrEqual(engine.screenScoreCalculationCount, 2)
+        XCTAssertEqual(scoreCache.historicalCalculationCount, 6)
+        XCTAssertEqual(scoreCache.deepComparisonCount, 0)
+        XCTAssertLessThanOrEqual(usageCache.appSortCount, 31)
+        XCTAssertLessThanOrEqual(usageCache.websiteSortCount, 31)
+    }
 }

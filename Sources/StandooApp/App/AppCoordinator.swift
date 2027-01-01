@@ -41,6 +41,9 @@ public final class AppCoordinator {
                     pauseOnCameraOnly: settings.pauseOnCameraOnly
                 )
             }
+            if oldValue.excludedMeetingBundleIDs != settings.excludedMeetingBundleIDs {
+                cachedExcludedMeetingBundleIDs = Set(settings.excludedMeetingBundleIDs)
+            }
         }
     }
 
@@ -54,6 +57,10 @@ public final class AppCoordinator {
     public private(set) var nextBreakKind: BreakKind = .short
     public private(set) var completedBreaksInCycle: Int = 0
     public private(set) var todayStats: DailyStats
+    public private(set) var todayCompletedBreaks: Int
+    public private(set) var todayStandBreaksCompleted: Int
+    public private(set) var todayDateKey: String
+    public private(set) var todayCurrentSessionSeconds: Int
     public private(set) var currentScore: ScreenScoreBreakdown
     public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
     public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
@@ -65,6 +72,7 @@ public final class AppCoordinator {
     public var corruptSettingsErrorMessage: String?
     public var settingsSaveErrorMessage: String?
     public private(set) var cachedRecentStats: [DailyStats] = []
+    public private(set) var recentStatsRevision: Int = 0
 
     @ObservationIgnored internal let settingsStore = SettingsStore()
     @ObservationIgnored private let statsStore = StatsStore()
@@ -86,6 +94,8 @@ public final class AppCoordinator {
     @ObservationIgnored private var lastURLCommandDate: Date?
     @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
     @ObservationIgnored private var previewBreakStyleOverride: BreakScreenStyle?
+    @ObservationIgnored private var lastSyncedStatsRevision: Int = -1
+    @ObservationIgnored private var cachedExcludedMeetingBundleIDs: Set<String> = []
 
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
@@ -106,7 +116,13 @@ public final class AppCoordinator {
         self.corruptSettingsBackupURL = loadResult.corruptBackupURL
         self.corruptSettingsErrorMessage = loadResult.errorDescription
         self.todayStats = loadedStats
+        self.todayCompletedBreaks = loadedStats.completedBreaks
+        self.todayStandBreaksCompleted = loadedStats.standBreaksCompleted
+        self.todayDateKey = loadedStats.dateKey
+        self.todayCurrentSessionSeconds = loadedStats.currentSessionSeconds
+        self.cachedExcludedMeetingBundleIDs = Set(loadedSettings.excludedMeetingBundleIDs)
         self.engine = BreakSchedulerEngine(settings: loadedSettings, initialStats: loadedStats)
+        self.lastSyncedStatsRevision = engine.statsRevision
         self.currentScore = engine.screenScore
         self.secondsUntilNextBreak = engine.secondsUntilNextBreak
         self.effectiveIntervalTargetSeconds = engine.effectiveIntervalTargetSeconds
@@ -809,7 +825,7 @@ public final class AppCoordinator {
             let meeting: MeetingDetectionStatus
             if settings.pauseDuringMeetings {
                 meeting = MeetingMonitor.shared.detectStatus(
-                    excludedBundleIDs: Set(settings.excludedMeetingBundleIDs)
+                    excludedBundleIDs: cachedExcludedMeetingBundleIDs
                 )
             } else {
                 meeting = MeetingDetectionStatus(
@@ -969,9 +985,23 @@ extension AppCoordinator {
             completedBreaksInCycle = newCompletedInCycle
         }
 
-        let newTodayStats = engine.dailyStats
-        if todayStats != newTodayStats {
+        let newStatsRevision = engine.statsRevision
+        if lastSyncedStatsRevision != newStatsRevision {
+            lastSyncedStatsRevision = newStatsRevision
+            let newTodayStats = engine.dailyStats
             todayStats = newTodayStats
+            if todayCompletedBreaks != newTodayStats.completedBreaks {
+                todayCompletedBreaks = newTodayStats.completedBreaks
+            }
+            if todayStandBreaksCompleted != newTodayStats.standBreaksCompleted {
+                todayStandBreaksCompleted = newTodayStats.standBreaksCompleted
+            }
+            if todayDateKey != newTodayStats.dateKey {
+                todayDateKey = newTodayStats.dateKey
+            }
+            if todayCurrentSessionSeconds != newTodayStats.currentSessionSeconds {
+                todayCurrentSessionSeconds = newTodayStats.currentSessionSeconds
+            }
         }
 
         let newCurrentScore = engine.screenScore
@@ -1007,10 +1037,7 @@ extension AppCoordinator {
             nextOfficeHoursResumeDate = newOfficeHoursResume
         }
 
-        let newNextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
-            after: now,
-            plannedBreaks: settings.plannedBreaks
-        )?.item
+        let newNextUpcomingPlannedBreak = engine.nextUpcomingPlannedBreak(after: now)?.item
         if nextUpcomingPlannedBreak != newNextUpcomingPlannedBreak {
             nextUpcomingPlannedBreak = newNextUpcomingPlannedBreak
         }
@@ -1039,7 +1066,7 @@ extension AppCoordinator {
             secondsUntilNextBreak: secondsUntilNextBreak,
             effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
             nextBreakKind: nextBreakKind,
-            currentSessionSeconds: todayStats.currentSessionSeconds,
+            currentSessionSeconds: todayCurrentSessionSeconds,
             nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
             now: now,
             calendar: calendar
@@ -1084,6 +1111,7 @@ extension AppCoordinator {
         let loaded = statsStore.loadRecentDays(count: 7)
         if cachedRecentStats != loaded {
             cachedRecentStats = loaded
+            recentStatsRevision &+= 1
         }
         syncPublishedState()
     }
