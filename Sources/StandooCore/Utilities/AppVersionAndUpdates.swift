@@ -45,7 +45,8 @@ public struct SemanticVersion: Comparable, Equatable, Codable, Sendable, CustomS
         let components = corePart.split(separator: ".", omittingEmptySubsequences: false)
         guard (2...3).contains(components.count) else { return nil }
         guard let maj = Int(components[0]), maj >= 0,
-              let min = Int(components[1]), min >= 0 else {
+            let min = Int(components[1]), min >= 0
+        else {
             return nil
         }
         let pat: Int
@@ -78,7 +79,7 @@ public struct SemanticVersion: Comparable, Equatable, Codable, Sendable, CustomS
         case (nil, nil):
             return false
         case (_?, nil):
-            return true // prerelease has lower precedence than stable release
+            return true  // prerelease has lower precedence than stable release
         case (nil, _?):
             return false
         case (let lPre?, let rPre?):
@@ -165,7 +166,8 @@ public enum ReleaseUpdateEvaluator {
             return .ignoredNonStable
         }
         guard let current = SemanticVersion(parsing: currentVersionString),
-              let latest = SemanticVersion(parsing: release.tagName) else {
+            let latest = SemanticVersion(parsing: release.tagName)
+        else {
             return .invalidVersion
         }
         guard !latest.isPrerelease else {

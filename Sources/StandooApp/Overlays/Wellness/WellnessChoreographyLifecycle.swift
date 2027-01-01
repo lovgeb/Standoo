@@ -101,8 +101,7 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
                         syncDelay: 0.0
                     )
                 }
-                if !config.managesAutoDismissExternally,
-                   let fallbackSeconds = config.reduceMotionFallbackSeconds {
+                if !config.managesAutoDismissExternally, let fallbackSeconds = config.reduceMotionFallbackSeconds {
                     sequenceTask = Task { @MainActor in
                         try? await Task.sleep(nanoseconds: UInt64(fallbackSeconds * 1_000_000_000))
                         guard !Task.isCancelled else { return }

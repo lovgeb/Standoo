@@ -50,38 +50,43 @@ public enum DiagnosticsExporter {
         let generatedAt = ISO8601DateFormatter().string(from: Date())
         let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
 
-        sections.append("""
-        === Standoo Diagnostics Report ===
-        Generated: \(generatedAt)
-        App Version: \(updater.formattedVersionBadge)
-        macOS: \(osVersion)
-        Engine State: \(engineStateLabel)
-        """)
+        sections.append(
+            """
+            === Standoo Diagnostics Report ===
+            Generated: \(generatedAt)
+            App Version: \(updater.formattedVersionBadge)
+            macOS: \(osVersion)
+            Engine State: \(engineStateLabel)
+            """)
 
-        sections.append("""
-        === Permissions ===
-        Screen Recording: \(permissions.screenRecordingGranted ? "Granted" : "Not Granted")
-        Calendar Access: \(permissions.calendarState)
-        Browser Automation: \(permissions.aggregateAutomationState)
-        Launch at Login: \(permissions.launchAtLoginStatus)
-        """)
+        sections.append(
+            """
+            === Permissions ===
+            Screen Recording: \(permissions.screenRecordingGranted ? "Granted" : "Not Granted")
+            Calendar Access: \(permissions.calendarState)
+            Browser Automation: \(permissions.aggregateAutomationState)
+            Launch at Login: \(permissions.launchAtLoginStatus)
+            """)
 
         let redacted = DiagnosticsRedactor.redactedSettings(settings)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let jsonData = try? encoder.encode(redacted),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            sections.append("""
-            === Settings (Redacted) ===
-            \(jsonString)
-            """)
+        if let jsonData = try? encoder.encode(redacted) {
+            if let jsonString = String(data: jsonData, encoding: .utf8) {
+                sections.append(
+                    """
+                    === Settings (Redacted) ===
+                    \(jsonString)
+                    """)
+            }
         }
 
         let logs = collectRecentLogs()
-        sections.append("""
-        === Recent Application Logs (Redacted) ===
-        \(logs.isEmpty ? "(No recent process log entries found)" : logs)
-        """)
+        sections.append(
+            """
+            === Recent Application Logs (Redacted) ===
+            \(logs.isEmpty ? "(No recent process log entries found)" : logs)
+            """)
 
         return sections.joined(separator: "\n\n") + "\n"
     }

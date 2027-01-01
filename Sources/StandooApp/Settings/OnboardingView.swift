@@ -18,7 +18,7 @@ struct OnboardingView: View {
     @State private var riseNoteTrigger: Int = 0
     @State private var isLogoAudioMuted: Bool = false
     @State private var isPlayingLogoAudio: Bool = false
-    @State private var focusedWellnessDemo: Int = 0 // 0=Blink, 1=Posture, 2=Stand-Up
+    @State private var focusedWellnessDemo: Int = 0  // 0=Blink, 1=Posture, 2=Stand-Up
 
     private let totalSteps = 6
 

@@ -224,51 +224,72 @@ struct SmartPauseSettingsView: View {
                 },
                 content: {
                     VStack(alignment: .leading, spacing: 8) {
-                    if coordinator.settings.deepFocusRules.isEmpty {
-                        Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 10)
-                    } else {
-                        ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
-                            if idx > 0 { SettingsRowDivider() }
-                            let ruleSnapshot = rule
-                            HStack(spacing: 12) {
-                                SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(rule.appName)
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    Text(rule.bundleIdentifier)
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                        if coordinator.settings.deepFocusRules.isEmpty {
+                            Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 10)
+                        } else {
+                            ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
+                                if idx > 0 { SettingsRowDivider() }
+                                let ruleSnapshot = rule
+                                HStack(spacing: 12) {
+                                    SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(rule.appName)
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        Text(rule.bundleIdentifier)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
+                                        ForEach(DeepFocusTriggerMode.allCases) { mode in
+                                            Text(mode.displayName).tag(mode)
+                                        }
+                                    }
+                                    .frame(width: 196)
+                                    AccessibleIconButton(
+                                        accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
+                                        help: "Delete \(rule.appName)",
+                                        minHitTarget: 24
+                                    ) {
+                                        deleteDeepFocusRule(ruleSnapshot, at: idx)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                                 }
                                 .padding(.vertical, 8)
                                 .contextMenu {
                                     Button("Delete", role: .destructive) {
-                                        coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                                        deleteDeepFocusRule(ruleSnapshot, at: idx)
                                     }
                                 }
-                                .frame(width: 196)
-                                AccessibleIconButton(
-                                    accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
-                                    help: "Delete \(rule.appName)",
-                                    minHitTarget: 24
-                                ) {
-                                    deleteDeepFocusRule(ruleSnapshot, at: idx)
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        SettingsRowDivider()
+
+                        Button {
+                            pickApp { bundleID, name in
+                                if !coordinator.settings.deepFocusRules.contains(where: { $0.bundleIdentifier == bundleID }) {
+                                    coordinator.settings.deepFocusRules.append(
+                                        DeepFocusAppRule(bundleIdentifier: bundleID, appName: name)
+                                    )
                                 }
-                                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundStyle(DesignTokens.accentTeal)
+                                Text("Add Deep Focus App…")
+                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             }
                             .padding(.vertical, 8)
-                            .contextMenu {
-                                Button("Delete", role: .destructive) {
-                                    deleteDeepFocusRule(ruleSnapshot, at: idx)
-                                }
-                            }
                         }
                         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                     }

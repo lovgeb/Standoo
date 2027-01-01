@@ -65,7 +65,8 @@ public final class PreBreakHUDController {
         lastHUDPauseAnimations = settings.pauseAnimations
 
         let panel = ensureHUDPanel()
-        let duration: TimeInterval? = settings.autoDismissNotifications
+        let duration: TimeInterval? =
+            settings.autoDismissNotifications
             ? TimeInterval(max(3, visibleSeconds))
             : nil
 

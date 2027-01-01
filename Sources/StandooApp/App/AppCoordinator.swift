@@ -221,7 +221,8 @@ public final class AppCoordinator {
 
     public func previewBreakScreen(mode: BreakScreenStyle? = nil) {
         previewBreakStyleOverride = mode
-        let message = mode == .splitScreen
+        let message =
+            mode == .splitScreen
             ? "Split the Screen — gently step back and soften your gaze."
             : "Previewing your calm Standoo break screen."
         applyEffects(engine.startCustomBreak(seconds: 8, message: message, isPreview: true))
@@ -460,9 +461,9 @@ public final class AppCoordinator {
     public func handleURL(_ url: URL) {
         guard settings.enableURLSchemeControl else { return }
         #if DEBUG
-        if handlePreviewURL(url) {
-            return
-        }
+            if handlePreviewURL(url) {
+                return
+            }
         #endif
         guard let cmd = URLCommandParser.parse(url) else { return }
 
@@ -511,80 +512,80 @@ public final class AppCoordinator {
     }
 
     #if DEBUG
-    private func handlePreviewURL(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "standoo" else { return false }
-        let host = (url.host ?? "").lowercased()
-        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
-        let verb = host.isEmpty ? path : host
-        let previewVerbs: Set<String> = [
-            "preview-wellness", "wellness-preview",
-            "hide-wellness", "onboarding",
-            "preview-break", "break-preview",
-            "end-break", "hide-break"
-        ]
-        guard previewVerbs.contains(verb) else { return false }
+        private func handlePreviewURL(_ url: URL) -> Bool {
+            guard url.scheme?.lowercased() == "standoo" else { return false }
+            let host = (url.host ?? "").lowercased()
+            let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            let verb = host.isEmpty ? path : host
+            let previewVerbs: Set<String> = [
+                "preview-wellness", "wellness-preview",
+                "hide-wellness", "onboarding",
+                "preview-break", "break-preview",
+                "end-break", "hide-break"
+            ]
+            guard previewVerbs.contains(verb) else { return false }
 
-        let now = Date()
-        if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
-            return true
+            let now = Date()
+            if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
+                return true
+            }
+            lastURLCommandDate = now
+
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+
+            func query(_ name: String) -> String? {
+                items.first(where: { $0.name.lowercased() == name.lowercased() })?.value
+            }
+
+            switch verb {
+            case "preview-wellness", "wellness-preview":
+                let kindRaw = (query("kind") ?? "blink").lowercased()
+                let title = query("title").flatMap { URLCommandParser.sanitizeMessage($0) }
+                let msg = query("message").flatMap { URLCommandParser.sanitizeMessage($0) }
+                let hold = query("hold").map { $0.lowercased() == "true" || $0 == "1" }
+                let kind: WellnessReminderKind
+                switch kindRaw {
+                case "posture": kind = .posture
+                case "standup", "stand-up", "stand": kind = .standUp
+                case "custom": kind = .custom
+                default: kind = .blink
+                }
+                previewBuiltInWellness(kind, messageOverride: msg, titleOverride: title, staysUntilCheckedOff: hold)
+                return true
+
+            case "hide-wellness":
+                wellnessOverlayController.hideAll()
+                return true
+
+            case "onboarding":
+                showOnboarding()
+                return true
+
+            case "preview-break", "break-preview":
+                let modeRaw = (query("mode") ?? "").lowercased()
+                let mode: BreakScreenStyle?
+                switch modeRaw {
+                case "split", "splitscreen": mode = .splitScreen
+                case "cover": mode = .cover
+                default: mode = nil
+                }
+                previewBreakScreen(mode: mode)
+                return true
+
+            case "end-break", "hide-break":
+                if settings.confirmPrivilegedURLActions {
+                    guard confirmURLCommand(.skip) else { return true }
+                }
+                if engine.isOnBreak {
+                    applyEffects(engine.skipCurrentBreak())
+                    syncPublishedState()
+                }
+                return true
+
+            default:
+                return false
+            }
         }
-        lastURLCommandDate = now
-
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-
-        func query(_ name: String) -> String? {
-            items.first(where: { $0.name.lowercased() == name.lowercased() })?.value
-        }
-
-        switch verb {
-        case "preview-wellness", "wellness-preview":
-            let kindRaw = (query("kind") ?? "blink").lowercased()
-            let title = query("title").flatMap { URLCommandParser.sanitizeMessage($0) }
-            let msg = query("message").flatMap { URLCommandParser.sanitizeMessage($0) }
-            let hold = query("hold").map { $0.lowercased() == "true" || $0 == "1" }
-            let kind: WellnessReminderKind
-            switch kindRaw {
-            case "posture": kind = .posture
-            case "standup", "stand-up", "stand": kind = .standUp
-            case "custom": kind = .custom
-            default: kind = .blink
-            }
-            previewBuiltInWellness(kind, messageOverride: msg, titleOverride: title, staysUntilCheckedOff: hold)
-            return true
-
-        case "hide-wellness":
-            wellnessOverlayController.hideAll()
-            return true
-
-        case "onboarding":
-            showOnboarding()
-            return true
-
-        case "preview-break", "break-preview":
-            let modeRaw = (query("mode") ?? "").lowercased()
-            let mode: BreakScreenStyle?
-            switch modeRaw {
-            case "split", "splitscreen": mode = .splitScreen
-            case "cover": mode = .cover
-            default: mode = nil
-            }
-            previewBreakScreen(mode: mode)
-            return true
-
-        case "end-break", "hide-break":
-            if settings.confirmPrivilegedURLActions {
-                guard confirmURLCommand(.skip) else { return true }
-            }
-            if engine.isOnBreak {
-                applyEffects(engine.skipCurrentBreak())
-                syncPublishedState()
-            }
-            return true
-
-        default:
-            return false
-        }
-    }
     #endif
 
     private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {

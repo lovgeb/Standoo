@@ -102,7 +102,8 @@ enum OverlayPanelFactory {
             return
         }
 
-        let startFrame = reduceMotion
+        let startFrame =
+            reduceMotion
             ? targetFrame
             : targetFrame.offsetBy(dx: entryOffset.x, dy: entryOffset.y)
         panel.setFrame(startFrame, display: true)
@@ -128,23 +129,26 @@ enum OverlayPanelFactory {
         isTokenCurrent: @escaping @MainActor () -> Bool
     ) {
         OverlayFocusCoordinator.shared.releaseFocus(for: panel)
-        let targetFrame = reduceMotion
+        let targetFrame =
+            reduceMotion
             ? panel.frame
             : panel.frame.offsetBy(dx: exitOffset.x, dy: exitOffset.y)
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.14 : 0.24
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().alphaValue = 0
-            if !reduceMotion && (exitOffset.x != 0 || exitOffset.y != 0) {
-                panel.animator().setFrame(targetFrame, display: false)
-            }
-        }, completionHandler: { [weak panel] in
-            Task { @MainActor in
-                guard isTokenCurrent() else { return }
-                panel?.orderOut(nil)
-            }
-        })
+        NSAnimationContext.runAnimationGroup(
+            { ctx in
+                ctx.duration = reduceMotion ? 0.14 : 0.24
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().alphaValue = 0
+                if !reduceMotion && (exitOffset.x != 0 || exitOffset.y != 0) {
+                    panel.animator().setFrame(targetFrame, display: false)
+                }
+            },
+            completionHandler: { [weak panel] in
+                Task { @MainActor in
+                    guard isTokenCurrent() else { return }
+                    panel?.orderOut(nil)
+                }
+            })
     }
 }
 

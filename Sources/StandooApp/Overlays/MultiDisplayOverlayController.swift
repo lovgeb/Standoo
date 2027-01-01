@@ -155,9 +155,10 @@ public final class MultiDisplayOverlayController {
                     timeoutNanoseconds: 1_500_000_000
                 )
                 guard !Task.isCancelled,
-                      self.presentationGeneration == generation,
-                      let latestSession = self.currentSession,
-                      latestSession.id == session.id else {
+                    self.presentationGeneration == generation,
+                    let latestSession = self.currentSession,
+                    latestSession.id == session.id
+                else {
                     return
                 }
                 self.presentationTask = nil
@@ -175,9 +176,10 @@ public final class MultiDisplayOverlayController {
                 guard let self = self else { return }
                 await Self.awaitTaskWithBudget(waitTask, timeoutNanoseconds: 80_000_000)
                 guard !Task.isCancelled,
-                      self.presentationGeneration == generation,
-                      let latestSession = self.currentSession,
-                      latestSession.id == session.id else {
+                    self.presentationGeneration == generation,
+                    let latestSession = self.currentSession,
+                    latestSession.id == session.id
+                else {
                     return
                 }
                 self.presentationTask = nil
@@ -302,13 +304,8 @@ public final class MultiDisplayOverlayController {
                     }
                     guard self.presentationGeneration == generation else { return }
                     self.capturedImages.removeAll()
-                    self.cachedWallpapers.removeAll()
-                    self.cachedCustomBackdrop = nil
                 }
-                guard self.presentationGeneration == generation else { return }
-                self.capturedImages.removeAll()
-            }
-        })
+            })
     }
 
     private func presentWindows(session: ActiveBreakSession, settings: AppSettings, generation: UInt64) {
@@ -647,9 +644,10 @@ public final class MultiDisplayOverlayController {
         let customMaxPixel: Int
         let customKey: String?
         if case .customImage(let path) = settings.coverBackground, !path.isEmpty {
-            let maxScreenPx = screens.map {
-                Int(max($0.frame.width, $0.frame.height) * max(1.0, $0.backingScaleFactor))
-            }.max() ?? 2560
+            let maxScreenPx =
+                screens.map {
+                    Int(max($0.frame.width, $0.frame.height) * max(1.0, $0.backingScaleFactor))
+                }.max() ?? 2560
             let candidateKey = "\(path)|\(maxScreenPx)"
             if cachedCustomBackdropKey == candidateKey, cachedCustomBackdrop != nil {
                 customImageURL = nil

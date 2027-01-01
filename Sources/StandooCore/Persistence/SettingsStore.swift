@@ -165,7 +165,8 @@ public final class SettingsStore {
             throw SettingsImportError.unreadableFile
         }
         guard let rawObject = try? JSONSerialization.jsonObject(with: data, options: []),
-              let jsonDict = rawObject as? [String: Any] else {
+            let jsonDict = rawObject as? [String: Any]
+        else {
             throw SettingsImportError.invalidJSONStructure
         }
         if let version = jsonDict["schemaVersion"] as? Int, version > AppSettings.currentSchemaVersion {
@@ -178,9 +179,10 @@ public final class SettingsStore {
             throw SettingsImportError.invalidJSONStructure
         }
         guard decoded.workIntervalMinutes >= 1,
-              decoded.shortBreakSeconds >= 1,
-              decoded.longBreakSeconds >= 1,
-              decoded.standBreakSeconds >= 1 else {
+            decoded.shortBreakSeconds >= 1,
+            decoded.longBreakSeconds >= 1,
+            decoded.standBreakSeconds >= 1
+        else {
             throw SettingsImportError.invalidSettingsValues
         }
         decoded.browserTracking = BrowserTrackingPreference.normalized(decoded.browserTracking)

@@ -159,12 +159,12 @@ public final class UpdateController {
         var components = URLComponents(string: "https://github.com/lovgeb/Standoo/issues/new")!
         let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
         let body = """
-        **Standoo Version:** \(formattedVersionBadge)
-        **macOS:** \(osVersion)
+            **Standoo Version:** \(formattedVersionBadge)
+            **macOS:** \(osVersion)
 
-        **What happened or what would you like to suggest?**
+            **What happened or what would you like to suggest?**
 
-        """
+            """
         components.queryItems = [
             URLQueryItem(name: "title", value: "[Feedback] "),
             URLQueryItem(name: "body", value: body)

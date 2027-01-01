@@ -199,9 +199,7 @@ public final class SmartPauseEvaluator {
             return
         }
 
-        if wasEngagedLastTick,
-           let lastEngaged = lastEngagementReasonDate,
-           settings.smartPauseCooldownSeconds > 0 {
+        if wasEngagedLastTick, let lastEngaged = lastEngagementReasonDate, settings.smartPauseCooldownSeconds > 0 {
             let elapsed = now.timeIntervalSince(lastEngaged)
             let remaining = settings.smartPauseCooldownSeconds - Int(elapsed.rounded(.down))
             if remaining > 0 {

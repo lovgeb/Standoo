@@ -102,7 +102,8 @@ public final class StatsStore {
         }
 
         for (key, stats) in cache where Self.isValidDateKey(key) {
-            let hasActivity = stats.totalActiveSeconds > 0
+            let hasActivity =
+                stats.totalActiveSeconds > 0
                 || stats.currentSessionSeconds > 0
                 || !stats.completedSessionLengths.isEmpty
                 || stats.completedBreaks > 0

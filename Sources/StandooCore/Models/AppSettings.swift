@@ -1177,10 +1177,12 @@ extension AppSettings {
         self.preBreakSound = try container.decodeIfPresent(SoundChoice.self, forKey: .preBreakSound) ?? d.preBreakSound
         self.soundVolume = try container.decodeIfPresent(Double.self, forKey: .soundVolume) ?? d.soundVolume
         var decodedWellness = try container.decodeIfPresent(WellnessConfig.self, forKey: .wellness) ?? d.wellness
-        if container.contains(.wellness),
-           let wellnessContainer = try? container.nestedContainer(keyedBy: WellnessConfig.CodingKeys.self, forKey: .wellness),
-           !wellnessContainer.contains(.soundVolume) {
-            decodedWellness.soundVolume = min(1.0, max(0.0, self.soundVolume))
+        if container.contains(.wellness) {
+            if let wellnessContainer = try? container.nestedContainer(keyedBy: WellnessConfig.CodingKeys.self, forKey: .wellness) {
+                if !wellnessContainer.contains(.soundVolume) {
+                    decodedWellness.soundVolume = min(1.0, max(0.0, self.soundVolume))
+                }
+            }
         }
         self.wellness = decodedWellness
 

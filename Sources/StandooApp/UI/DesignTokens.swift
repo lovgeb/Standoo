@@ -52,11 +52,13 @@ enum DesignTokens {
     static func frostedChipBacking(for colorScheme: ColorScheme, highContrast: Bool) -> Color {
         let srgb: SRGBColor
         if colorScheme == .dark {
-            srgb = highContrast
+            srgb =
+                highContrast
                 ? SemanticColorCatalog.frostedChipDarkBackingHighContrast
                 : SemanticColorCatalog.frostedChipDarkBacking
         } else {
-            srgb = highContrast
+            srgb =
+                highContrast
                 ? SemanticColorCatalog.frostedChipLightBackingHighContrast
                 : SemanticColorCatalog.frostedChipLightBacking
         }
@@ -65,7 +67,8 @@ enum DesignTokens {
 
     /// Contrast-safe dark backing for wellness reminder overlays over bright white windows.
     static func wellnessScrim(highContrast: Bool) -> Color {
-        let opacity = highContrast
+        let opacity =
+            highContrast
             ? SemanticColorCatalog.wellnessScrimHighContrastOpacity
             : SemanticColorCatalog.wellnessScrimOpacity
         return wellnessScrimBase.opacity(opacity)

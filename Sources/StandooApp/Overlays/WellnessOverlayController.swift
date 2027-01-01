@@ -297,8 +297,7 @@ public final class WellnessOverlayController {
         if let main = NSScreen.main {
             return main
         }
-        if let activeID = activeDisplayID,
-           let matched = NSScreen.screens.first(where: { screenID(for: $0) == activeID }) {
+        if let activeID = activeDisplayID, let matched = NSScreen.screens.first(where: { screenID(for: $0) == activeID }) {
             return matched
         }
         return NSScreen.screens.first
@@ -621,7 +620,8 @@ public final class WellnessOverlayController {
                         // Ensure top chromatic halo and orb rim clear the menu bar gracefully
                         let minTopCenterY = (placed?.frame.height ?? 120) * 0.5 + 88
                         let customScale = max(0.7, min(1.1, scaleFactor))
-                        let parkedOffsetX: CGFloat = (entry.reminder.kind == .custom && entry.lifecycle.isDocked)
+                        let parkedOffsetX: CGFloat =
+                            (entry.reminder.kind == .custom && entry.lifecycle.isDocked)
                             ? CGFloat(
                                 WellnessOverlayPresentationPolicy.dockedHorizontalOffset(
                                     parkedSlot: entry.hold?.parkedSlot ?? entry.reminder.parkedSlot,

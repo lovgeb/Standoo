@@ -697,7 +697,11 @@ final class BreakSchedulerEngineTests: XCTestCase {
         // Return to active input after video -> no Natural Break toast
         t = t.addingTimeInterval(1)
         let returnEffects = engine.tick(now: t, snapshot: ActivitySnapshot(idleSeconds: 0))
-        XCTAssertFalse(returnEffects.contains { if case .showNaturalBreakToast = $0 { return true }; return false })
+        XCTAssertFalse(
+            returnEffects.contains {
+                if case .showNaturalBreakToast = $0 { return true }
+                return false
+            })
         XCTAssertNil(engine.lastNaturalBreakDecision)
 
         // Hard screen lock during video playback DOES enter .idleAway and triggers Natural Break on unlock
@@ -744,11 +748,12 @@ final class BreakSchedulerEngineTests: XCTestCase {
         for _ in 0..<54 {
             t = t.addingTimeInterval(1)
             let effects = engine.tick(now: t, snapshot: ActivitySnapshot())
-            XCTAssertFalse(effects.contains { effect in
-                if case .showPreBreakHUD = effect { return true }
-                if case .updatePreBreakHUD = effect { return true }
-                return false
-            })
+            XCTAssertFalse(
+                effects.contains { effect in
+                    if case .showPreBreakHUD = effect { return true }
+                    if case .updatePreBreakHUD = effect { return true }
+                    return false
+                })
         }
 
         // Tick 55: 5s remaining -> emits .showPreBreakHUD + .playSound, not .updatePreBreakHUD.
@@ -756,21 +761,23 @@ final class BreakSchedulerEngineTests: XCTestCase {
         let firstWarningEffects = engine.tick(now: t, snapshot: ActivitySnapshot())
         XCTAssertTrue(firstWarningEffects.contains(.showPreBreakHUD(nextKind: .short, secondsRemaining: 5, visibleSeconds: 12)))
         XCTAssertTrue(firstWarningEffects.contains(.playSound(.softChime)))
-        XCTAssertFalse(firstWarningEffects.contains { effect in
-            if case .updatePreBreakHUD = effect { return true }
-            return false
-        })
+        XCTAssertFalse(
+            firstWarningEffects.contains { effect in
+                if case .updatePreBreakHUD = effect { return true }
+                return false
+            })
 
         // Ticks 56..58: 4s, 3s, 2s remaining -> emits .updatePreBreakHUD without repeating .showPreBreakHUD or sound.
         for expectedRemaining in [4, 3, 2] {
             t = t.addingTimeInterval(1)
             let nextEffects = engine.tick(now: t, snapshot: ActivitySnapshot())
             XCTAssertTrue(nextEffects.contains(.updatePreBreakHUD(nextKind: .short, secondsRemaining: expectedRemaining)))
-            XCTAssertFalse(nextEffects.contains { effect in
-                if case .showPreBreakHUD = effect { return true }
-                if case .playSound = effect { return true }
-                return false
-            })
+            XCTAssertFalse(
+                nextEffects.contains { effect in
+                    if case .showPreBreakHUD = effect { return true }
+                    if case .playSound = effect { return true }
+                    return false
+                })
         }
     }
 }

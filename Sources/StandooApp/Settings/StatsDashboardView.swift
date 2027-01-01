@@ -24,7 +24,8 @@ struct StatsDashboardView: View {
     var body: some View {
         let todayStats = coordinator.todayStats
         let todayScore = coordinator.currentScore
-        let recent: [DailyStats] = weekOffset == 0
+        let recent: [DailyStats] =
+            weekOffset == 0
             ? coordinator.recentSevenDaysStats()
             : (displayedWeekStats.isEmpty ? coordinator.statsWeekWindow(weekOffset: weekOffset) : displayedWeekStats)
         let recentScores = scoreCache.scores(
@@ -35,7 +36,8 @@ struct StatsDashboardView: View {
         )
         let selectedDay = recent.first(where: { $0.dateKey == selectedDayKey }) ?? recent.last ?? todayStats
         let isViewingToday = (selectedDay.dateKey == todayStats.dateKey)
-        let selectedScore = isViewingToday
+        let selectedScore =
+            isViewingToday
             ? todayScore
             : ScreenScoreCalculator.calculate(
                 stats: selectedDay,

@@ -354,22 +354,27 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
 
         // Overlay classifier distinguishes QuickTime/conferencing idle windows from active capture HUDs
         let screens = [RecorderOverlayClassifier.ScreenSize(width: 1920, height: 1080)]
-        XCTAssertFalse(RecorderOverlayClassifier.isActiveCaptureOverlay(
-            category: .quickTimePlayer, layer: 0, width: 1280, height: 720, screenSizes: screens
-        ))
-        XCTAssertTrue(RecorderOverlayClassifier.isActiveCaptureOverlay(
-            category: .quickTimePlayer, layer: 3, width: 280, height: 48, screenSizes: screens
-        ))
-        XCTAssertFalse(RecorderOverlayClassifier.isActiveCaptureOverlay(
-            category: .conferencingApp, layer: 0, width: 1200, height: 800, screenSizes: screens
-        ))
-        XCTAssertTrue(RecorderOverlayClassifier.isActiveCaptureOverlay(
-            category: .conferencingApp, layer: 3, width: 320, height: 44, screenSizes: screens
-        ))
-        XCTAssertNil(RecorderOverlayClassifier.primaryActiveRecorder(
-            activeBundleIDs: ["com.obsproject.obs-studio"],
-            excludedBundleIDs: ["com.obsproject.obs-studio"]
-        ))
+        XCTAssertFalse(
+            RecorderOverlayClassifier.isActiveCaptureOverlay(
+                category: .quickTimePlayer, layer: 0, width: 1280, height: 720, screenSizes: screens
+            ))
+        XCTAssertTrue(
+            RecorderOverlayClassifier.isActiveCaptureOverlay(
+                category: .quickTimePlayer, layer: 3, width: 280, height: 48, screenSizes: screens
+            ))
+        XCTAssertFalse(
+            RecorderOverlayClassifier.isActiveCaptureOverlay(
+                category: .conferencingApp, layer: 0, width: 1200, height: 800, screenSizes: screens
+            ))
+        XCTAssertTrue(
+            RecorderOverlayClassifier.isActiveCaptureOverlay(
+                category: .conferencingApp, layer: 3, width: 320, height: 44, screenSizes: screens
+            ))
+        XCTAssertNil(
+            RecorderOverlayClassifier.primaryActiveRecorder(
+                activeBundleIDs: ["com.obsproject.obs-studio"],
+                excludedBundleIDs: ["com.obsproject.obs-studio"]
+            ))
     }
 
     func testEffectiveRestartThresholdHonorsLongBreakOverride() {

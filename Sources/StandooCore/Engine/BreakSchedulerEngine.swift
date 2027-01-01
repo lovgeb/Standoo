@@ -467,9 +467,7 @@ public final class BreakSchedulerEngine {
             active.canPostpone = !active.isPreview && !active.isCustom && !active.kind.isPlanned && canPostponeToday
             if !active.isCustom && !active.isPreview {
                 let progress = Double(breakElapsedSeconds) / Double(max(1, active.totalDuration))
-                active.canEndEarly = settings.skipDifficulty != .hardcore &&
-                    settings.allowEndBreakEarly &&
-                    progress >= settings.endBreakEarlyRatio
+                active.canEndEarly = settings.skipDifficulty != .hardcore && settings.allowEndBreakEarly && progress >= settings.endBreakEarlyRatio
             } else {
                 active.canEndEarly = true
             }
@@ -604,19 +602,21 @@ public final class BreakSchedulerEngine {
             if settings.showPreBreakWarning {
                 if !preBreakBannerShownForCycle {
                     preBreakBannerShownForCycle = true
-                    effects.append(.showPreBreakHUD(
-                        nextKind: upcomingKind,
-                        secondsRemaining: remaining,
-                        visibleSeconds: settings.preBreakVisibleSeconds
-                    ))
+                    effects.append(
+                        .showPreBreakHUD(
+                            nextKind: upcomingKind,
+                            secondsRemaining: remaining,
+                            visibleSeconds: settings.preBreakVisibleSeconds
+                        ))
                     if settings.preBreakSound != .none {
                         effects.append(.playSound(settings.preBreakSound))
                     }
                 } else {
-                    effects.append(.updatePreBreakHUD(
-                        nextKind: upcomingKind,
-                        secondsRemaining: remaining
-                    ))
+                    effects.append(
+                        .updatePreBreakHUD(
+                            nextKind: upcomingKind,
+                            secondsRemaining: remaining
+                        ))
                 }
             }
             if settings.showCursorCountdown && remaining <= 15 {
@@ -1036,8 +1036,10 @@ extension BreakSchedulerEngine {
             }
             return nextRotatedMessage(from: settings.customBreakMessages, fallback: "Rest your eyes and breathe slowly.")
         case .planned(let id, _, _):
-            if let item = settings.plannedBreaks.first(where: { $0.id == id }), !item.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return item.message
+            if let item = settings.plannedBreaks.first(where: { $0.id == id }) {
+                if !item.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return item.message
+                }
             }
             return "Enjoy your planned break away from the screen."
         case .standUp:

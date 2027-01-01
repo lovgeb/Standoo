@@ -430,9 +430,9 @@ struct OnboardingAtmosphericMetalView: View {
     }
 }
 
-private extension MetalShaderLibrary {
+extension MetalShaderLibrary {
     @MainActor
-    func makePausingMTKView(
+    fileprivate func makePausingMTKView(
         fps: Int,
         clearColor: MTLClearColor,
         isOpaque: Bool = true,
@@ -462,14 +462,15 @@ private extension MetalShaderLibrary {
         return view
     }
 
-    func makeFullScreenPipeline(
+    fileprivate func makeFullScreenPipeline(
         fragmentFunction: String,
         enableBlending: Bool
     ) -> MTLRenderPipelineState? {
         guard let device,
-              let library,
-              let vs = library.makeFunction(name: "standooFullScreenVS"),
-              let fs = library.makeFunction(name: fragmentFunction) else {
+            let library,
+            let vs = library.makeFunction(name: "standooFullScreenVS"),
+            let fs = library.makeFunction(name: fragmentFunction)
+        else {
             return nil
         }
         let desc = MTLRenderPipelineDescriptor()
@@ -488,17 +489,18 @@ private extension MetalShaderLibrary {
 
     @MainActor
     @discardableResult
-    func drawFullScreenTriangle<Uniforms>(
+    fileprivate func drawFullScreenTriangle<Uniforms>(
         in view: MTKView,
         pipelineState: MTLRenderPipelineState?,
         uniforms: Uniforms
     ) -> Bool {
         guard let pipelineState,
-              let queue = commandQueue,
-              let drawable = view.currentDrawable,
-              let descriptor = view.currentRenderPassDescriptor,
-              let commandBuffer = queue.makeCommandBuffer(),
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            let queue = commandQueue,
+            let drawable = view.currentDrawable,
+            let descriptor = view.currentRenderPassDescriptor,
+            let commandBuffer = queue.makeCommandBuffer(),
+            let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
+        else {
             return false
         }
 

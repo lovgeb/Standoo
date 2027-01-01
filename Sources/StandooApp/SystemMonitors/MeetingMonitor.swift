@@ -139,17 +139,20 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         var matchedAppName: String?
         var matchedBundleID: String?
 
-        if let capturingBid = hw.activeMicProcessBundleIDs
+        let activeKnownMicBid = hw.activeMicProcessBundleIDs
             .sorted()
-            .first(where: { !excludedBundleIDs.contains($0) && Self.knownMeetingBundleIDs[$0] != nil }),
-           let name = Self.knownMeetingBundleIDs[capturingBid] {
+            .first(where: { !excludedBundleIDs.contains($0) && Self.knownMeetingBundleIDs[$0] != nil })
+        if let capturingBid = activeKnownMicBid, let name = Self.knownMeetingBundleIDs[capturingBid] {
             matchedAppName = name
             matchedBundleID = capturingBid
-        } else if let frontBid = workspace.frontmostBundleID,
-                  !excludedBundleIDs.contains(frontBid),
-                  let name = Self.knownMeetingBundleIDs[frontBid] {
-            matchedAppName = name
-            matchedBundleID = frontBid
+        } else if let frontBid = workspace.frontmostBundleID {
+            if !excludedBundleIDs.contains(frontBid), let name = Self.knownMeetingBundleIDs[frontBid] {
+                matchedAppName = name
+                matchedBundleID = frontBid
+            } else {
+                matchedAppName = nil
+                matchedBundleID = nil
+            }
         } else {
             for bid in workspace.runningBundleIDs.sorted() where !excludedBundleIDs.contains(bid) {
                 if let name = Self.knownMeetingBundleIDs[bid] {
@@ -589,8 +592,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             )
         } else {
             var active: [String] = []
-            for deviceID in inputDeviceIDs {
-                guard isAudioDeviceRunning(deviceID, scope: kAudioObjectPropertyScopeInput) else { continue }
+            for deviceID in inputDeviceIDs where isAudioDeviceRunning(deviceID, scope: kAudioObjectPropertyScopeInput) {
                 if let uid = stringProperty(for: deviceID, selector: kAudioDevicePropertyDeviceUID) {
                     active.append(uid)
                 }
@@ -631,8 +633,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         for procID in allAudioProcessObjectIDs() {
             var isRunning: UInt32 = 0
             var dataSize = UInt32(MemoryLayout<UInt32>.size)
-            if AudioObjectGetPropertyData(procID, &inputAddr, 0, nil, &dataSize, &isRunning) == noErr,
-               isRunning != 0 {
+            let status = AudioObjectGetPropertyData(procID, &inputAddr, 0, nil, &dataSize, &isRunning)
+            if status == noErr && isRunning != 0 {
                 runningProcessIDs.append(procID)
             }
         }
@@ -668,8 +670,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             var unmanagedBundle: Unmanaged<CFString>?
             var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             let processBundleID: String?
-            if AudioObjectGetPropertyData(procID, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle) == noErr,
-               let cfStr = unmanagedBundle?.takeRetainedValue() {
+            let status = AudioObjectGetPropertyData(procID, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle)
+            if status == noErr, let cfStr = unmanagedBundle?.takeRetainedValue() {
                 processBundleID = cfStr as String
             } else {
                 processBundleID = nil
@@ -820,7 +822,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             var isRunning: UInt32 = 0
             let runningSize = UInt32(MemoryLayout<UInt32>.size)
             var runningUsed: UInt32 = 0
-            if CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, runningSize, &runningUsed, &isRunning) == noErr, isRunning != 0 {
+            let status = CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, runningSize, &runningUsed, &isRunning)
+            if status == noErr && isRunning != 0 {
                 return true
             }
         }

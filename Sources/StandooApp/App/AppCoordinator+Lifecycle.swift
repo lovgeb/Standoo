@@ -78,7 +78,8 @@ extension AppCoordinator {
             settings = imported
             syncPublishedState()
 
-            let backupNote = result.backupURL != nil
+            let backupNote =
+                result.backupURL != nil
                 ? " Your previous settings were backed up automatically."
                 : ""
             presentLifecycleAlert(

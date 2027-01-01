@@ -122,21 +122,21 @@ public struct BrowserDomainTrackerState: Equatable {
                 """
         case .chromium:
             return """
-            on run argv
-                set targetBundleID to item 1 of argv
-                if application id targetBundleID is running then
-                    tell application id targetBundleID
-                        if (count of windows) > 0 then
-                            try
-                                if mode of front window is "incognito" then return ""
-                            end try
-                            return URL of active tab of front window
-                        end if
-                    end tell
-                end if
-                return ""
-            end run
-            """
+                on run argv
+                    set targetBundleID to item 1 of argv
+                    if application id targetBundleID is running then
+                        tell application id targetBundleID
+                            if (count of windows) > 0 then
+                                try
+                                    if mode of front window is "incognito" then return ""
+                                end try
+                                return URL of active tab of front window
+                            end if
+                        end tell
+                    end if
+                    return ""
+                end run
+                """
         case .firefox:
             return nil
         }

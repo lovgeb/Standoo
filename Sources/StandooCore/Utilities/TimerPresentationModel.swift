@@ -319,9 +319,10 @@ public struct TimerPresentationModel: Equatable {
         if calendar.isDate(resumeDate, inSameDayAs: now) {
             return "today at \(timeText)"
         }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
-           calendar.isDate(resumeDate, inSameDayAs: tomorrow) {
-            return "tomorrow at \(timeText)"
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) {
+            if calendar.isDate(resumeDate, inSameDayAs: tomorrow) {
+                return "tomorrow at \(timeText)"
+            }
         }
 
         let weekdayFormatter = DateFormatter()

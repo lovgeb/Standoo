@@ -732,12 +732,8 @@ struct SplitTextureSurfaceView: View {
     var body: some View {
         GeometryReader { geo in
             let cgImage: CGImage? =
-                geo.size.width > 0 && geo.size.height > 0
-                ? SplitTextureCache.shared.image(
-                    for: texture,
-                    size: geo.size,
-                    displayScale: displayScale
-                )
+                (geo.size.width > 0 && geo.size.height > 0)
+                ? SplitTextureCache.shared.image(for: texture, size: geo.size, displayScale: displayScale)
                 : nil
             if let cgImage {
                 Image(decorative: cgImage, scale: displayScale)

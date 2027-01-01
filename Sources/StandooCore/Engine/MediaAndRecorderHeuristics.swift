@@ -62,8 +62,9 @@ public final class ProcessBundleResolver: @unchecked Sendable {
             var visited: Set<Int32> = [pid]
             for _ in 0..<6 {
                 guard let parentPID = parentPIDProvider(currentPID),
-                      parentPID > 1,
-                      !visited.contains(parentPID) else {
+                    parentPID > 1,
+                    !visited.contains(parentPID)
+                else {
                     break
                 }
                 visited.insert(parentPID)
@@ -94,7 +95,8 @@ public final class ProcessBundleResolver: @unchecked Sendable {
             return preferredRunningWebKitBrowser(from: runningBundleIDs)
         }
         // Prefer the longest matching running bundle ID prefix so nested helpers resolve deterministically.
-        return runningBundleIDs
+        return
+            runningBundleIDs
             .filter { pBid.hasPrefix($0 + ".") }
             .max(by: { $0.count < $1.count })
     }
@@ -236,8 +238,7 @@ public enum RecorderOverlayClassifier {
             // Screen sharing renders either a near-fullscreen elevated border overlay
             // or an elevated floating share-control toolbar/pill (layer >= 3).
             let coversDisplay = screenSizes.contains { screen in
-                screen.width > 0 && screen.height > 0 &&
-                    width >= screen.width * 0.6 && height >= screen.height * 0.6
+                screen.width > 0 && screen.height > 0 && width >= screen.width * 0.6 && height >= screen.height * 0.6
             }
             if coversDisplay {
                 return true

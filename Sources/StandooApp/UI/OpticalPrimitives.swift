@@ -16,9 +16,9 @@ enum OpticalCapabilities {
     /// True when running macOS 26+ where native SwiftUI `.glassEffect` is publicly available.
     static var supportsNativeLiquidGlass: Bool {
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            return true
-        }
+            if #available(macOS 26.0, *) {
+                return true
+            }
         #endif
         return false
     }
@@ -100,18 +100,18 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
                     .overlay(specularRimOverlay)
             } else {
                 #if compiler(>=6.2)
-                if #available(macOS 26.0, *) {
-                    applyNativeGlass(to: content)
-                        .overlay(specularRimOverlay)
-                } else {
+                    if #available(macOS 26.0, *) {
+                        applyNativeGlass(to: content)
+                            .overlay(specularRimOverlay)
+                    } else {
+                        content
+                            .background(legacyFourLayerBackground)
+                            .overlay(specularRimOverlay)
+                    }
+                #else
                     content
                         .background(legacyFourLayerBackground)
                         .overlay(specularRimOverlay)
-                }
-                #else
-                content
-                    .background(legacyFourLayerBackground)
-                    .overlay(specularRimOverlay)
                 #endif
             }
         }
@@ -141,18 +141,18 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
     }
 
     #if compiler(>=6.2)
-    @available(macOS 26.0, *)
-    @ViewBuilder
-    private func applyNativeGlass(to content: Content) -> some View {
-        switch variant {
-        case .regular:
-            content.glassEffect(.regular.interactive(interactive), in: shape)
-        case .clear, .frostedChip:
-            content.glassEffect(.clear.interactive(interactive), in: shape)
-        case .tinted(let color):
-            content.glassEffect(.regular.tint(color).interactive(interactive), in: shape)
+        @available(macOS 26.0, *)
+        @ViewBuilder
+        private func applyNativeGlass(to content: Content) -> some View {
+            switch variant {
+            case .regular:
+                content.glassEffect(.regular.interactive(interactive), in: shape)
+            case .clear, .frostedChip:
+                content.glassEffect(.clear.interactive(interactive), in: shape)
+            case .tinted(let color):
+                content.glassEffect(.regular.tint(color).interactive(interactive), in: shape)
+            }
         }
-    }
     #endif
 
     private var legacyFourLayerBackground: some View {
@@ -766,7 +766,8 @@ struct FlowWrapLayout: Layout {
         let rows = computeRows(maxWidth: maxWidth, subviews: subviews)
         guard !rows.isEmpty else { return .zero }
 
-        let totalHeight = rows.reduce(CGFloat(0)) { $0 + $1.height }
+        let totalHeight =
+            rows.reduce(CGFloat(0)) { $0 + $1.height }
             + CGFloat(max(0, rows.count - 1)) * verticalSpacing
         let maxRowWidth = rows.map(\.width).max() ?? 0
         let resolvedWidth = maxWidth.isFinite ? min(maxWidth, maxRowWidth) : maxRowWidth
@@ -821,7 +822,8 @@ struct FlowWrapLayout: Layout {
             let rawSize = subview.sizeThatFits(.unspecified)
             let itemWidth = maxWidth.isFinite ? min(rawSize.width, maxWidth) : rawSize.width
             let itemSize = CGSize(width: itemWidth, height: rawSize.height)
-            let candidateWidth = current.indices.isEmpty
+            let candidateWidth =
+                current.indices.isEmpty
                 ? itemSize.width
                 : current.width + horizontalSpacing + itemSize.width
 

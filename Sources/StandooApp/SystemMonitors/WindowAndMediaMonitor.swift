@@ -61,11 +61,13 @@ public final class WindowAndMediaMonitor {
         "com.apple.FaceTime": "FaceTime"
     ]
 
-    nonisolated private static let residentRecorderBundleIDs: [String: String] = dedicatedResidentRecorderBundleIDs
+    nonisolated private static let residentRecorderBundleIDs: [String: String] =
+        dedicatedResidentRecorderBundleIDs
         .merging(quickTimeRecorderBundleIDs) { current, _ in current }
         .merging(conferencingRecorderBundleIDs) { current, _ in current }
 
-    nonisolated public static let recorderBundleIDs: [String: String] = ephemeralRecorderBundleIDs
+    nonisolated public static let recorderBundleIDs: [String: String] =
+        ephemeralRecorderBundleIDs
         .merging(residentRecorderBundleIDs) { current, _ in current }
 
     nonisolated public static let knownRecorderApps: [(bundleID: String, name: String)] =
@@ -139,9 +141,7 @@ public final class WindowAndMediaMonitor {
 
         let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
         let runningResidentRecorders = Set(Self.residentRecorderBundleIDs.keys).intersection(runningIDs)
-        let needsRecorderWindowProbe = isMonitoringActive &&
-            shouldMonitorScreenCapture &&
-            !runningResidentRecorders.isEmpty
+        let needsRecorderWindowProbe = isMonitoringActive && shouldMonitorScreenCapture && !runningResidentRecorders.isEmpty
 
         if !needsFullscreenProbe {
             cachedIsFullscreen = false
@@ -530,8 +530,8 @@ public final class WindowAndMediaMonitor {
             var unmanagedBundle: Unmanaged<CFString>?
             var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             let processBundleID: String?
-            let hasBundle = AudioObjectGetPropertyData(procObj, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle) == noErr
-            if hasBundle, let cfStr = unmanagedBundle?.takeRetainedValue() {
+            let status = AudioObjectGetPropertyData(procObj, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle)
+            if status == noErr, let cfStr = unmanagedBundle?.takeRetainedValue() {
                 processBundleID = cfStr as String
             } else {
                 processBundleID = nil
