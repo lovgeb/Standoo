@@ -17,8 +17,7 @@ This repository uses a split CI pipeline (`.github/workflows/build-macos.yml`), 
 - Keep `StandooApp` gated behind `#if os(macOS)` in `Package.swift` so Linux SwiftPM resolves and tests `StandooCore` and `StandooCoreTests` cleanly.
 - Keep `Resources/Standoo.sdef` `<cocoa class="..."/>` bindings in sync with `@objc(...)` classes in `Sources/StandooApp/Automation/AppleScriptCommands.swift`.
 - Never use deprecated `codesign --deep`; always sign through `scripts/sign_app.sh` with Hardened Runtime (`--options runtime`) and `Resources/Standoo.entitlements`.
-- `swiftlint lint --strict` and `shellcheck` are strictly enforced in CI (including `.github/workflows/lint.yml` and `.github/workflows/release.yml`) and must exit `0` without disabling rules or adding `continue-on-error: true`.
-- `swift format lint` (Xcode 16 built-in `swift format` subcommand) currently runs in advisory mode (without `--strict`) until a one-time baseline formatting pass is run on macOS, at which point `--strict` can be enabled.
+- `swiftlint lint --strict`, `swift format lint --strict`, and `shellcheck` are strictly enforced in CI (including `.github/workflows/lint.yml` and `.github/workflows/release.yml`) and must exit `0` without disabling rules or adding `continue-on-error: true`.
 - Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions` and `persist-credentials: false`.
 
 ## Tool Installation (macOS)
@@ -71,7 +70,7 @@ python3 -m py_compile scripts/*.py
 
 ```bash
 swiftlint lint --strict
-swift format lint --recursive Sources Tests Package.swift
+swift format lint --strict --recursive Sources Tests Package.swift
 ```
 
 ## 3. SwiftPM Unit Tests & Code Coverage (Linux & macOS)
