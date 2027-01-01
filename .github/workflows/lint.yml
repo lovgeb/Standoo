@@ -66,11 +66,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Install SwiftLint and swift-format
-        run: brew install swiftlint swift-format
+      - name: Verify SwiftLint and Xcode swift format
+        run: |
+          swiftlint version
+          swift --version
+          swift format --version
 
       - name: Run SwiftLint (strict)
         run: swiftlint lint --strict
 
-      - name: Run swift-format lint (advisory)
-        run: swift-format lint --recursive Sources Tests Package.swift
+      - name: Run swift format lint (strict)
+        run: swift format lint --strict --recursive Sources Tests Package.swift

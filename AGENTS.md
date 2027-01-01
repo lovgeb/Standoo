@@ -17,15 +17,15 @@ This repository uses a split CI pipeline (`.github/workflows/build-macos.yml`), 
 - Keep `Resources/Standoo.sdef` `<cocoa class="..."/>` bindings in sync with `@objc(...)` classes in `Sources/StandooApp/Automation/AppleScriptCommands.swift`.
 - Never use deprecated `codesign --deep`; always sign through `scripts/sign_app.sh` with Hardened Runtime (`--options runtime`) and `Resources/Standoo.entitlements`.
 - `swiftlint lint --strict` and `shellcheck` are strictly enforced in CI and must exit `0` without disabling rules or adding `continue-on-error: true`.
-- `swift-format lint` currently runs in advisory mode (without `--strict`) until a one-time `swift-format format -i --recursive Sources Tests Package.swift` baseline pass is run on macOS, at which point `--strict` can be enabled.
+- `swift format lint --strict --recursive Sources Tests Package.swift` (using Xcode 16's built-in `swift format` subcommand) is strictly enforced in CI and pre-commit without disabling rules.
 - Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions`.
 
 ## Tool Installation (macOS)
 
-Install the local lint, formatting, and build tools with Homebrew:
+Install the local lint and build tools with Homebrew (`swift format` is bundled with Xcode 16+):
 
 ```bash
-brew install pre-commit swiftlint swift-format shellcheck xcodegen
+brew install pre-commit swiftlint shellcheck xcodegen
 ```
 
 ## Pre-Commit Hooks
@@ -36,7 +36,7 @@ Install the Git pre-commit hooks once after cloning:
 pre-commit install
 ```
 
-Run every configured hook across the full repository (YAML, JSON, merge conflicts, whitespace, ShellCheck, `bash -n`, Python syntax, `verify_project.py`, `swiftlint`, and `swift-format`):
+Run every configured hook across the full repository (YAML, JSON, merge conflicts, whitespace, ShellCheck, `bash -n`, Python syntax, `verify_project.py`, `swiftlint`, and `swift format`):
 
 ```bash
 pre-commit run --all-files
@@ -66,11 +66,17 @@ shellcheck -x scripts/*.sh
 python3 -m py_compile scripts/*.py
 ```
 
-## 2. SwiftLint & `swift-format` (macOS)
+## 2. SwiftLint & `swift format` (macOS / Xcode 16+)
 
 ```bash
 swiftlint lint --strict
-swift-format lint --recursive Sources Tests Package.swift
+swift format lint --strict --recursive Sources Tests Package.swift
+```
+
+Auto-format Swift files in place before committing:
+
+```bash
+swift format format -i --recursive Sources Tests Package.swift
 ```
 
 ## 3. SwiftPM Unit Tests & Code Coverage (Linux & macOS)
