@@ -58,45 +58,45 @@ struct BlinkChoreographyView: View {
                     rippleTrigger: rippleTrigger,
                     content: {
                         ZStack {
-                        // Subtle inner contrast backing matching LookAway 0x1004d0d70
-                        Capsule(style: .continuous)
-                            .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
-                            .padding(2)
-                            .opacity(showCapsule ? 1.0 : 0.0)
+                            // Subtle inner contrast backing matching LookAway 0x1004d0d70
+                            Capsule(style: .continuous)
+                                .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
+                                .padding(2)
+                                .opacity(showCapsule ? 1.0 : 0.0)
 
-                        // Eyes + Smile stage
-                        ZStack {
-                            HStack(spacing: 0) {
-                                BlinkEyeView(isClosed: blinkEyes)
-                                    .offset(x: -16)
-                                BlinkEyeView(isClosed: blinkEyes)
-                                    .scaleEffect(x: -1, y: 1, anchor: .center)
-                                    .offset(x: 16)
-                            }
-                            .opacity(showSmile ? 0.0 : 1.0)
-                            .animation(
-                                a11y.isReduceMotionEnabled ? nil : MotionTokens.blinkEyelidFadeOut,
-                                value: showSmile
-                            )
-
-                            BlinkSmileArcShape()
-                                .stroke(
-                                    Color.white,
-                                    style: StrokeStyle(lineWidth: 5.5, lineCap: .round)
-                                )
-                                .frame(width: 34, height: 18)
-                                .offset(y: showSmile ? -2.0 : 8.0)
-                                .scaleEffect(showSmile ? 1.0 : 0.45)
-                                .opacity(showSmile ? 1.0 : 0.0)
+                            // Eyes + Smile stage
+                            ZStack {
+                                HStack(spacing: 0) {
+                                    BlinkEyeView(isClosed: blinkEyes)
+                                        .offset(x: -16)
+                                    BlinkEyeView(isClosed: blinkEyes)
+                                        .scaleEffect(x: -1, y: 1, anchor: .center)
+                                        .offset(x: 16)
+                                }
+                                .opacity(showSmile ? 0.0 : 1.0)
                                 .animation(
-                                    a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.blinkSmileBounce,
+                                    a11y.isReduceMotionEnabled ? nil : MotionTokens.blinkEyelidFadeOut,
                                     value: showSmile
                                 )
+
+                                BlinkSmileArcShape()
+                                    .stroke(
+                                        Color.white,
+                                        style: StrokeStyle(lineWidth: 5.5, lineCap: .round)
+                                    )
+                                    .frame(width: 34, height: 18)
+                                    .offset(y: showSmile ? -2.0 : 8.0)
+                                    .scaleEffect(showSmile ? 1.0 : 0.45)
+                                    .opacity(showSmile ? 1.0 : 0.0)
+                                    .animation(
+                                        a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.blinkSmileBounce,
+                                        value: showSmile
+                                    )
+                            }
+                            .padding(12)
+                            .scaleEffect(showFace ? 1.0 : 0.0001)
+                            .opacity(showFace ? 1.0 : 0.0)
                         }
-                        .padding(12)
-                        .scaleEffect(showFace ? 1.0 : 0.0001)
-                        .opacity(showFace ? 1.0 : 0.0)
-                    }
                     }
                 )
                 .scaleEffect(showCapsule ? 1.0 : 0.0001)

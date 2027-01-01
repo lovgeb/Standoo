@@ -444,7 +444,7 @@ public struct HotKeysConfig: Codable, Equatable {
 }
 
 public struct DaySchedule: Codable, Equatable, Identifiable {
-    public var weekday: Int // 1=Sun, 2=Mon, ..., 7=Sat
+    public var weekday: Int  // 1=Sun, 2=Mon, ..., 7=Sat
     public var isEnabled: Bool
     public var startHour: Int
     public var startMinute: Int
@@ -1095,9 +1095,10 @@ extension AppSettings {
         self.showOvertimeNudge = try container.decodeIfPresent(Bool.self, forKey: .showOvertimeNudge) ?? d.showOvertimeNudge
         self.overtimeNudgeMinutes = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeMinutes) ?? d.overtimeNudgeMinutes
         self.autoDismissNotifications = try container.decodeIfPresent(Bool.self, forKey: .autoDismissNotifications) ?? d.autoDismissNotifications
-        self.naturalBreakToastDurationSeconds = try container.decodeIfPresent(
-            Int.self, forKey: .naturalBreakToastDurationSeconds
-        ) ?? d.naturalBreakToastDurationSeconds
+        self.naturalBreakToastDurationSeconds =
+            try container.decodeIfPresent(
+                Int.self, forKey: .naturalBreakToastDurationSeconds
+            ) ?? d.naturalBreakToastDurationSeconds
         self.overtimeNudgeDurationSeconds = try container.decodeIfPresent(Int.self, forKey: .overtimeNudgeDurationSeconds) ?? d.overtimeNudgeDurationSeconds
 
         // Discipline & Enforcement
@@ -1125,14 +1126,16 @@ extension AppSettings {
         self.deepFocusRules = try container.decodeIfPresent([DeepFocusAppRule].self, forKey: .deepFocusRules) ?? d.deepFocusRules
         self.smartPauseCooldownSeconds = try container.decodeIfPresent(Int.self, forKey: .smartPauseCooldownSeconds) ?? d.smartPauseCooldownSeconds
         self.idlePauseThresholdSeconds = try container.decodeIfPresent(Int.self, forKey: .idlePauseThresholdSeconds) ?? d.idlePauseThresholdSeconds
-        self.naturalBreakIdleThresholdSeconds = try container.decodeIfPresent(
-            Int.self,
-            forKey: .naturalBreakIdleThresholdSeconds
-        ) ?? d.naturalBreakIdleThresholdSeconds
-        self.naturalBreakRestartThresholdSeconds = try container.decodeIfPresent(
-            Int.self,
-            forKey: .naturalBreakRestartThresholdSeconds
-        ) ?? d.naturalBreakRestartThresholdSeconds
+        self.naturalBreakIdleThresholdSeconds =
+            try container.decodeIfPresent(
+                Int.self,
+                forKey: .naturalBreakIdleThresholdSeconds
+            ) ?? d.naturalBreakIdleThresholdSeconds
+        self.naturalBreakRestartThresholdSeconds =
+            try container.decodeIfPresent(
+                Int.self,
+                forKey: .naturalBreakRestartThresholdSeconds
+            ) ?? d.naturalBreakRestartThresholdSeconds
         self.showNaturalBreakToast = try container.decodeIfPresent(Bool.self, forKey: .showNaturalBreakToast) ?? d.showNaturalBreakToast
 
         // Schedules

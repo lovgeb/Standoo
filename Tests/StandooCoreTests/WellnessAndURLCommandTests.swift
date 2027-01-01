@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class WellnessAndURLCommandTests: XCTestCase {
@@ -140,12 +141,13 @@ final class WellnessAndURLCommandTests: XCTestCase {
 
     func testAppSettingsBackwardCompatibleDecoding() throws {
         // Legacy JSON payload omitting enableURLSchemeControl and confirmPrivilegedURLActions
-        let legacyJSON = Data("""
-        {
-            "workIntervalMinutes": 25,
-            "shortBreakSeconds": 30
-        }
-        """.utf8)
+        let legacyJSON = Data(
+            """
+            {
+                "workIntervalMinutes": 25,
+                "shortBreakSeconds": 30
+            }
+            """.utf8)
 
         let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyJSON)
         XCTAssertEqual(decoded.workIntervalMinutes, 25)

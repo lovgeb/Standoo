@@ -120,8 +120,10 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
             return cached
         }
         let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
-        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config) else {
+        guard
+            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+        else {
             return nil
         }
         image.isTemplate = true

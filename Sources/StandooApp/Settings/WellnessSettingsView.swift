@@ -255,109 +255,109 @@ struct WellnessSettingsView: View {
                 },
                 content: {
                     VStack(spacing: 0) {
-                    if !coordinator.settings.wellness.customReminders.isEmpty {
-                        customPreviewStrip
-                            .padding(.vertical, 10)
-                        SettingsRowDivider()
-                    }
-
-                    if coordinator.settings.wellness.customReminders.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 26, weight: .light))
-                                .foregroundStyle(.secondary)
-                                .decorativeAccessibilityHidden()
-                            Text("No custom reminders yet")
-                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                            Text("Hydration, breathing, wrist stretches, or tea checks — each with live fold/unfold preview.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                        if !coordinator.settings.wellness.customReminders.isEmpty {
+                            customPreviewStrip
+                                .padding(.vertical, 10)
+                            SettingsRowDivider()
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
-                    } else {
-                        ForEach(Array($coordinator.settings.wellness.customReminders.enumerated()), id: \.element.id) { idx, $item in
-                            if idx > 0 { SettingsRowDivider() }
-                            let displayTitle = item.displayTitle
-                            let itemID = item.id
-                            let itemSnapshot = item
-                            HStack(spacing: 12) {
-                                SettingsIconBadge(
-                                    symbol: item.symbolName,
-                                    color: item.isEnabled ? DesignTokens.accentTeal : .secondary,
-                                    size: 32,
-                                    isActive: item.isEnabled
-                                )
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(displayTitle)
-                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        if item.staysUntilCheckedOff {
-                                            SettingsPillBadge(text: "Hold Orb", color: DesignTokens.accentOrchid)
+
+                        if coordinator.settings.wellness.customReminders.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 26, weight: .light))
+                                    .foregroundStyle(.secondary)
+                                    .decorativeAccessibilityHidden()
+                                Text("No custom reminders yet")
+                                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                Text("Hydration, breathing, wrist stretches, or tea checks — each with live fold/unfold preview.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                        } else {
+                            ForEach(Array($coordinator.settings.wellness.customReminders.enumerated()), id: \.element.id) { idx, $item in
+                                if idx > 0 { SettingsRowDivider() }
+                                let displayTitle = item.displayTitle
+                                let itemID = item.id
+                                let itemSnapshot = item
+                                HStack(spacing: 12) {
+                                    SettingsIconBadge(
+                                        symbol: item.symbolName,
+                                        color: item.isEnabled ? DesignTokens.accentTeal : .secondary,
+                                        size: 32,
+                                        isActive: item.isEnabled
+                                    )
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(displayTitle)
+                                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            if item.staysUntilCheckedOff {
+                                                SettingsPillBadge(text: "Hold Orb", color: DesignTokens.accentOrchid)
+                                            }
                                         }
+                                        Text("Every \(item.intervalMinutes)m · \(item.position.displayName) · \(item.sound.displayName)")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
                                     }
-                                    Text("Every \(item.intervalMinutes)m · \(item.position.displayName) · \(item.sound.displayName)")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
+                                    Spacer()
 
-                                AccessibleIconButton(
-                                    accessibilityLabel: "Preview \(displayTitle)",
-                                    help: "Preview \(displayTitle) on screen",
-                                    minHitTarget: 24
-                                ) {
-                                    coordinator.previewWellnessReminder(itemSnapshot)
-                                } label: {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(DesignTokens.accentTeal)
-                                        .frame(width: 26, height: 24)
-                                        .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.14)))
-                                }
-                                .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: a11y.isReduceMotionEnabled))
+                                    AccessibleIconButton(
+                                        accessibilityLabel: "Preview \(displayTitle)",
+                                        help: "Preview \(displayTitle) on screen",
+                                        minHitTarget: 24
+                                    ) {
+                                        coordinator.previewWellnessReminder(itemSnapshot)
+                                    } label: {
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(DesignTokens.accentTeal)
+                                            .frame(width: 26, height: 24)
+                                            .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.14)))
+                                    }
+                                    .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: a11y.isReduceMotionEnabled))
 
-                                ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(displayTitle)") {
-                                    sheetMode = .edit(itemSnapshot)
-                                }
-                                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                                .minimumHitTarget()
+                                    ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(displayTitle)") {
+                                        sheetMode = .edit(itemSnapshot)
+                                    }
+                                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                                    .minimumHitTarget()
 
-                                AccessibleIconButton(
-                                    accessibilityLabel: "Delete \(displayTitle)",
-                                    help: "Delete \(displayTitle)",
-                                    minHitTarget: 24
-                                ) {
-                                    coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
+                                    AccessibleIconButton(
+                                        accessibilityLabel: "Delete \(displayTitle)",
+                                        help: "Delete \(displayTitle)",
+                                        minHitTarget: 24
+                                    ) {
+                                        coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
 
-                                HiddenLabelToggle("Enable \(displayTitle)", isOn: $item.isEnabled)
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
-                                    .tint(DesignTokens.accentTeal)
-                            }
-                            .padding(.vertical, 10)
-                            .contextMenu {
-                                Button("Preview") { coordinator.previewWellnessReminder(itemSnapshot) }
-                                Button("Edit") { sheetMode = .edit(itemSnapshot) }
-                                Button("Delete", role: .destructive) {
-                                    coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
+                                    HiddenLabelToggle("Enable \(displayTitle)", isOn: $item.isEnabled)
+                                        .toggleStyle(.switch)
+                                        .controlSize(.small)
+                                        .tint(DesignTokens.accentTeal)
+                                }
+                                .padding(.vertical, 10)
+                                .contextMenu {
+                                    Button("Preview") { coordinator.previewWellnessReminder(itemSnapshot) }
+                                    Button("Edit") { sheetMode = .edit(itemSnapshot) }
+                                    Button("Delete", role: .destructive) {
+                                        coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            })
+                })
         }
         .onAppear {
             isMessageFieldFocused = false
@@ -370,17 +370,19 @@ struct WellnessSettingsView: View {
                 if case .edit(let item) = mode { return item }
                 return nil
             }()
-            let draft = existing ?? CustomWellnessReminder(
-                title: "Drink Water",
-                message: "Take a slow sip of water to stay hydrated.",
-                symbolName: "drop.fill",
-                intervalMinutes: 45,
-                size: .medium,
-                position: .topCenter,
-                sound: .waterDrop,
-                staysUntilCheckedOff: true,
-                isEnabled: true
-            )
+            let draft =
+                existing
+                ?? CustomWellnessReminder(
+                    title: "Drink Water",
+                    message: "Take a slow sip of water to stay hydrated.",
+                    symbolName: "drop.fill",
+                    intervalMinutes: 45,
+                    size: .medium,
+                    position: .topCenter,
+                    sound: .waterDrop,
+                    staysUntilCheckedOff: true,
+                    isEnabled: true
+                )
             CustomReminderEditorSheet(
                 initial: draft,
                 isNew: existing == nil,
@@ -424,30 +426,30 @@ struct WellnessSettingsView: View {
             },
             stage: {
                 switch tab {
-            case .blink:
-                BlinkChoreographyView(
-                    forPreview: true,
-                    isPlaying: true,
-                    scale: 0.72,
-                    playsAudio: false
-                )
-            case .posture:
-                PostureChoreographyView(
-                    forPreview: true,
-                    isPlaying: true,
-                    scale: 0.56,
-                    playsAudio: false
-                )
-            case .standUp:
-                StandUpChoreographyView(
-                    forPreview: true,
-                    isPlaying: true,
-                    scale: 0.52,
-                    showsCheckOff: false,
-                    playsAudio: false
-                )
-            }
-        })
+                case .blink:
+                    BlinkChoreographyView(
+                        forPreview: true,
+                        isPlaying: true,
+                        scale: 0.72,
+                        playsAudio: false
+                    )
+                case .posture:
+                    PostureChoreographyView(
+                        forPreview: true,
+                        isPlaying: true,
+                        scale: 0.56,
+                        playsAudio: false
+                    )
+                case .standUp:
+                    StandUpChoreographyView(
+                        forPreview: true,
+                        isPlaying: true,
+                        scale: 0.52,
+                        showsCheckOff: false,
+                        playsAudio: false
+                    )
+                }
+            })
     }
 
     private var selectedBuiltInEditor: some View {

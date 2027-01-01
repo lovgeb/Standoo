@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class PersistenceResilienceTests: XCTestCase {
@@ -21,8 +22,8 @@ final class PersistenceResilienceTests: XCTestCase {
     func testLegacySettingsJSONWithoutSchemaVersionOrNewKeysDecodesWithDefaults() throws {
         let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0.05)
         let legacyJSON = """
-        {"hasCompletedOnboarding":true,"workIntervalMinutes":35,"wellness":{"displayDurationSeconds":9}}
-        """
+            {"hasCompletedOnboarding":true,"workIntervalMinutes":35,"wellness":{"displayDurationSeconds":9}}
+            """
         try Data(legacyJSON.utf8).write(to: store.fileURL)
 
         let loaded = store.load()

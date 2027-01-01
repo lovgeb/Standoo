@@ -119,11 +119,13 @@ struct AnimatedBackgroundView: View {
     }
 
     private func drawAurora(context: inout GraphicsContext, size: CGSize, t: Double) {
-        drawBaseGradient(context: &context, size: size, colors: [
-            Color(red: 0.02, green: 0.06, blue: 0.11),
-            Color(red: 0.03, green: 0.10, blue: 0.16),
-            Color(red: 0.05, green: 0.06, blue: 0.14)
-        ])
+        drawBaseGradient(
+            context: &context, size: size,
+            colors: [
+                Color(red: 0.02, green: 0.06, blue: 0.11),
+                Color(red: 0.03, green: 0.10, blue: 0.16),
+                Color(red: 0.05, green: 0.06, blue: 0.14)
+            ])
         let s = max(size.width, size.height)
         drawGlowOrb(
             context: &context,
@@ -149,10 +151,12 @@ struct AnimatedBackgroundView: View {
     }
 
     private func drawVortex(context: inout GraphicsContext, size: CGSize, t: Double) {
-        drawBaseGradient(context: &context, size: size, colors: [
-            Color(red: 0.03, green: 0.03, blue: 0.09),
-            Color(red: 0.07, green: 0.05, blue: 0.16)
-        ])
+        drawBaseGradient(
+            context: &context, size: size,
+            colors: [
+                Color(red: 0.03, green: 0.03, blue: 0.09),
+                Color(red: 0.07, green: 0.05, blue: 0.16)
+            ])
         let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
         let maxR = hypot(size.width, size.height) * 0.54
         for ring in 0..<10 {
@@ -173,11 +177,13 @@ struct AnimatedBackgroundView: View {
     }
 
     private func drawNebula(context: inout GraphicsContext, size: CGSize, t: Double) {
-        drawBaseGradient(context: &context, size: size, colors: [
-            Color(red: 0.05, green: 0.025, blue: 0.10),
-            Color(red: 0.09, green: 0.04, blue: 0.15),
-            Color(red: 0.04, green: 0.06, blue: 0.13)
-        ])
+        drawBaseGradient(
+            context: &context, size: size,
+            colors: [
+                Color(red: 0.05, green: 0.025, blue: 0.10),
+                Color(red: 0.09, green: 0.04, blue: 0.15),
+                Color(red: 0.04, green: 0.06, blue: 0.13)
+            ])
         let s = max(size.width, size.height)
         drawGlowOrb(
             context: &context,
@@ -203,10 +209,12 @@ struct AnimatedBackgroundView: View {
     }
 
     private func drawGalaxy(context: inout GraphicsContext, size: CGSize, t: Double) {
-        drawBaseGradient(context: &context, size: size, colors: [
-            Color(red: 0.015, green: 0.025, blue: 0.07),
-            Color(red: 0.045, green: 0.055, blue: 0.13)
-        ])
+        drawBaseGradient(
+            context: &context, size: size,
+            colors: [
+                Color(red: 0.015, green: 0.025, blue: 0.07),
+                Color(red: 0.045, green: 0.055, blue: 0.13)
+            ])
         let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
         let s = max(size.width, size.height)
         drawGlowOrb(context: &context, center: center, radius: s * 0.46, color: Color(red: 0.28, green: 0.42, blue: 0.85), opacity: 0.24)
@@ -228,11 +236,13 @@ struct AnimatedBackgroundView: View {
     }
 
     private func drawOceanDrift(context: inout GraphicsContext, size: CGSize, t: Double) {
-        drawBaseGradient(context: &context, size: size, colors: [
-            Color(red: 0.018, green: 0.095, blue: 0.175),
-            Color(red: 0.035, green: 0.185, blue: 0.275),
-            Color(red: 0.025, green: 0.110, blue: 0.205)
-        ])
+        drawBaseGradient(
+            context: &context, size: size,
+            colors: [
+                Color(red: 0.018, green: 0.095, blue: 0.175),
+                Color(red: 0.035, green: 0.185, blue: 0.275),
+                Color(red: 0.025, green: 0.110, blue: 0.205)
+            ])
         let s = max(size.width, size.height)
         drawGlowOrb(
             context: &context,
@@ -262,11 +272,13 @@ struct AnimatedBackgroundView: View {
     }
 
     private func drawWarmDusk(context: inout GraphicsContext, size: CGSize, t: Double) {
-        drawBaseGradient(context: &context, size: size, colors: [
-            Color(red: 0.11, green: 0.06, blue: 0.13),
-            Color(red: 0.19, green: 0.095, blue: 0.13),
-            Color(red: 0.09, green: 0.07, blue: 0.15)
-        ])
+        drawBaseGradient(
+            context: &context, size: size,
+            colors: [
+                Color(red: 0.11, green: 0.06, blue: 0.13),
+                Color(red: 0.19, green: 0.095, blue: 0.13),
+                Color(red: 0.09, green: 0.07, blue: 0.15)
+            ])
         let s = max(size.width, size.height)
         drawGlowOrb(
             context: &context,
@@ -308,12 +320,14 @@ final class SplitTextureCache: @unchecked Sendable {
     private init() {}
 
     func image(for preset: SplitTexturePreset, size: CGSize, displayScale: CGFloat) -> CGImage? {
-        guard let key = SplitTextureCacheKey(
-            preset: preset,
-            logicalWidth: Double(size.width),
-            logicalHeight: Double(size.height),
-            displayScale: Double(displayScale)
-        ) else {
+        guard
+            let key = SplitTextureCacheKey(
+                preset: preset,
+                logicalWidth: Double(size.width),
+                logicalHeight: Double(size.height),
+                displayScale: Double(displayScale)
+            )
+        else {
             return nil
         }
 
@@ -331,15 +345,17 @@ final class SplitTextureCache: @unchecked Sendable {
 
     private func renderTexture(key: SplitTextureCacheKey) -> CGImage? {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: key.pixelWidth,
-            height: key.pixelHeight,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
+        guard
+            let ctx = CGContext(
+                data: nil,
+                width: key.pixelWidth,
+                height: key.pixelHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else {
             return nil
         }
 
@@ -399,11 +415,12 @@ final class SplitTextureCache: @unchecked Sendable {
     }
 
     private func drawDirectionalKeyLight(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
-        let colors = [
-            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.08])!,
-            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.0])!,
-            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.22])!
-        ] as CFArray
+        let colors =
+            [
+                CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.08])!,
+                CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.0])!,
+                CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.22])!
+            ] as CFArray
         guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 0.5, 1.0]) else {
             return
         }
@@ -542,7 +559,8 @@ final class SplitTextureCache: @unchecked Sendable {
         // Tighter recessed saddle stitching along top & bottom seam borders.
         if size.height > 36 {
             let insetY: CGFloat = 10
-            let threadComponents: [CGFloat] = preset == .leatherSaddle
+            let threadComponents: [CGFloat] =
+                preset == .leatherSaddle
                 ? [0.96, 0.82, 0.62, 0.40]
                 : [0.92, 0.88, 0.82, 0.28]
 
@@ -616,14 +634,15 @@ final class SplitTextureCache: @unchecked Sendable {
     private func drawBrushedMetal(ctx: CGContext, size: CGSize, colorSpace: CGColorSpace) {
         ctx.saveGState()
         // Anisotropic specular metallic sheen sweep
-        let sheenColors = [
-            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.18])!,
-            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.06])!,
-            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.14])!,
-            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.08])!,
-            CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.05])!,
-            CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.20])!
-        ] as CFArray
+        let sheenColors =
+            [
+                CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.18])!,
+                CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.06])!,
+                CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.14])!,
+                CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.08])!,
+                CGColor(colorSpace: colorSpace, components: [1, 1, 1, 0.05])!,
+                CGColor(colorSpace: colorSpace, components: [0, 0, 0, 0.20])!
+            ] as CFArray
         let locations: [CGFloat] = [0.0, 0.22, 0.38, 0.58, 0.78, 1.0]
         if let sheen = CGGradient(colorsSpace: colorSpace, colors: sheenColors, locations: locations) {
             ctx.drawLinearGradient(
@@ -712,12 +731,15 @@ struct SplitTextureSurfaceView: View {
 
     var body: some View {
         GeometryReader { geo in
-            if geo.size.width > 0, geo.size.height > 0,
-               let cgImage = SplitTextureCache.shared.image(
-                   for: texture,
-                   size: geo.size,
-                   displayScale: displayScale
-               ) {
+            let cgImage: CGImage? =
+                geo.size.width > 0 && geo.size.height > 0
+                ? SplitTextureCache.shared.image(
+                    for: texture,
+                    size: geo.size,
+                    displayScale: displayScale
+                )
+                : nil
+            if let cgImage {
                 Image(decorative: cgImage, scale: displayScale)
                     .resizable()
                     .frame(width: geo.size.width, height: geo.size.height)

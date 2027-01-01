@@ -586,11 +586,12 @@ public final class BreakSchedulerEngine {
             state = .preBreakWarning(nextKind: upcomingKind, secondsRemaining: remaining)
             if settings.showPreBreakWarning && !preBreakBannerShownForCycle {
                 preBreakBannerShownForCycle = true
-                effects.append(.showPreBreakHUD(
-                    nextKind: upcomingKind,
-                    secondsRemaining: remaining,
-                    visibleSeconds: settings.preBreakVisibleSeconds
-                ))
+                effects.append(
+                    .showPreBreakHUD(
+                        nextKind: upcomingKind,
+                        secondsRemaining: remaining,
+                        visibleSeconds: settings.preBreakVisibleSeconds
+                    ))
                 if settings.preBreakSound != .none {
                     effects.append(.playSound(settings.preBreakSound))
                 }
@@ -637,9 +638,7 @@ extension BreakSchedulerEngine {
         smartPause: (reasons: Set<SmartPauseReason>, cooldownRemaining: Int?),
         effects: inout [EngineEffect]
     ) -> Bool {
-        let isAwayNow = snapshot.isScreenLocked ||
-            snapshot.isSystemAsleep ||
-            Int(snapshot.idleSeconds) >= settings.idlePauseThresholdSeconds
+        let isAwayNow = snapshot.isScreenLocked || snapshot.isSystemAsleep || Int(snapshot.idleSeconds) >= settings.idlePauseThresholdSeconds
 
         let effectiveAwayStart: Date
         if rawDelta <= Self.maxSingleGapAwaySeconds, let prev = previousTickDate, prev <= now {
@@ -991,8 +990,7 @@ extension BreakSchedulerEngine {
             }
             return nextRotatedMessage(from: settings.customBreakMessages, fallback: "Rest your eyes and breathe slowly.")
         case .planned(let id, _, _):
-            if let item = settings.plannedBreaks.first(where: { $0.id == id }),
-               !item.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let item = settings.plannedBreaks.first(where: { $0.id == id }), !item.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return item.message
             }
             return "Enjoy your planned break away from the screen."

@@ -216,13 +216,13 @@ public final class SystemPermissionsManager: ObservableObject {
             false
         )
         switch status {
-        case 0: // noErr
+        case 0:  // noErr
             return .granted
-        case -1743: // errAEEventNotPermitted
+        case -1743:  // errAEEventNotPermitted
             return .denied
-        case -1744: // errAEEventWouldRequireUserConsent
+        case -1744:  // errAEEventWouldRequireUserConsent
             return .notDetermined
-        case -600: // procNotFound
+        case -600:  // procNotFound
             return .targetNotRunning
         default:
             return .unknown

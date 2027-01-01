@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class OverlayAndAccessibilitySupportTests: XCTestCase {
@@ -27,7 +28,7 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
         XCTAssertFalse(timer.isPaused)
 
         // Pause when only 1.0s remains -> resuming enforces at least the 3.0s grace period.
-        let nearEnd = now.addingTimeInterval(12.0) // 5.0s after resume at +7.0s -> 1.0s remaining
+        let nearEnd = now.addingTimeInterval(12.0)  // 5.0s after resume at +7.0s -> 1.0s remaining
         timer.pause(reason: "hover", at: nearEnd)
         XCTAssertEqual(timer.remainingSeconds(at: nearEnd), 1.0, accuracy: 0.001)
 
@@ -49,14 +50,14 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
 
     func testHotKeysConfigBackwardCompatibleDecoding() throws {
         let legacyJSON = """
-        {
-          "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": false },
-          "startNextBreak": { "keyCode": 11, "modifiers": 6400, "displayLabel": "⌃⌥⌘B", "isEnabled": true },
-          "startCustomBreak": { "keyCode": 8, "modifiers": 6400, "displayLabel": "⌃⌥⌘C", "isEnabled": true },
-          "togglePause": { "keyCode": 35, "modifiers": 6400, "displayLabel": "⌃⌥⌘P", "isEnabled": true },
-          "restartCycle": { "keyCode": 15, "modifiers": 6400, "displayLabel": "⌃⌥⌘R", "isEnabled": true }
-        }
-        """
+            {
+              "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": false },
+              "startNextBreak": { "keyCode": 11, "modifiers": 6400, "displayLabel": "⌃⌥⌘B", "isEnabled": true },
+              "startCustomBreak": { "keyCode": 8, "modifiers": 6400, "displayLabel": "⌃⌥⌘C", "isEnabled": true },
+              "togglePause": { "keyCode": 35, "modifiers": 6400, "displayLabel": "⌃⌥⌘P", "isEnabled": true },
+              "restartCycle": { "keyCode": 15, "modifiers": 6400, "displayLabel": "⌃⌥⌘R", "isEnabled": true }
+            }
+            """
         let decoded = try JSONDecoder().decode(HotKeysConfig.self, from: Data(legacyJSON.utf8))
         XCTAssertFalse(decoded.toggleQuickLook.isEnabled)
         XCTAssertEqual(decoded.skipOrEndBreak, HotKeysConfig.defaultSkipOrEndBreak)
@@ -71,18 +72,18 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
     func testAppSettingsAndWellnessConfigBackwardCompatibleDecoding() throws {
         // Simulate a legacy settings.json payload missing the newly introduced timing & hotkey fields.
         let legacyJSON = """
-        {
-          "workIntervalMinutes": 35,
-          "skipDifficulty": "hardcore",
-          "preBreakVisibleSeconds": 15,
-          "wellness": {
-            "displayDurationSeconds": 12
-          },
-          "hotKeys": {
-            "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": true }
-          }
-        }
-        """
+            {
+              "workIntervalMinutes": 35,
+              "skipDifficulty": "hardcore",
+              "preBreakVisibleSeconds": 15,
+              "wellness": {
+                "displayDurationSeconds": 12
+              },
+              "hotKeys": {
+                "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": true }
+              }
+            }
+            """
         let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(legacyJSON.utf8))
         XCTAssertEqual(decoded.workIntervalMinutes, 35)
         XCTAssertEqual(decoded.skipDifficulty, .hardcore)

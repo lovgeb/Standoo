@@ -60,25 +60,25 @@ struct PostureChoreographyView: View {
                     rippleTrigger: rippleTrigger,
                     content: {
                         ZStack {
-                        RoundedRectangle(cornerRadius: 58, style: .continuous)
-                            .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
-                            .padding(2)
-                            .opacity(showCapsule ? 1.0 : 0.0)
+                            RoundedRectangle(cornerRadius: 58, style: .continuous)
+                                .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
+                                .padding(2)
+                                .opacity(showCapsule ? 1.0 : 0.0)
 
-                        // Subtle spine alignment guide (Standoo ergonomic refinement)
-                        SpineAlignmentGuide(isAligned: openArrow)
-                            .opacity(showArrow ? (openArrow ? 0.52 : 0.22) : 0.0)
+                            // Subtle spine alignment guide (Standoo ergonomic refinement)
+                            SpineAlignmentGuide(isAligned: openArrow)
+                                .opacity(showArrow ? (openArrow ? 0.52 : 0.22) : 0.0)
 
-                        // Upward elongating chevron & stem arrow (exact LookAway geometry)
-                        PostureLiftArrowView(
-                            showArrow: showArrow,
-                            openArrow: openArrow
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: moveArrow ? .top : .bottom)
-                        .padding(.vertical, 24)
-                        .scaleEffect(showArrow ? (expandCapsule ? 1.06 : 1.0) : 0.0001)
-                        .opacity(showArrow ? 1.0 : 0.0)
-                    }
+                            // Upward elongating chevron & stem arrow (exact LookAway geometry)
+                            PostureLiftArrowView(
+                                showArrow: showArrow,
+                                openArrow: openArrow
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: moveArrow ? .top : .bottom)
+                            .padding(.vertical, 24)
+                            .scaleEffect(showArrow ? (expandCapsule ? 1.06 : 1.0) : 0.0001)
+                            .opacity(showArrow ? 1.0 : 0.0)
+                        }
                     }
                 )
                 .scaleEffect(showCapsule ? 1.0 : 0.0001)

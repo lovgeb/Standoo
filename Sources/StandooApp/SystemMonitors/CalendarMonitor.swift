@@ -81,9 +81,7 @@ public final class CalendarMonitor {
             if event.isAllDay { return false }
             if event.availability == .free { return false }
             if event.startDate > now || event.endDate <= now { return false }
-            if let attendees = event.attendees,
-               let me = attendees.first(where: { $0.isCurrentUser }),
-               me.participantStatus == .declined {
+            if let attendees = event.attendees, let me = attendees.first(where: { $0.isCurrentUser }), me.participantStatus == .declined {
                 return false
             }
             return true

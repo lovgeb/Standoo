@@ -416,7 +416,7 @@ public final class WellnessReminderEngine {
         func isSoon(id: String, intervalMinutes: Int, enabled: Bool) -> Bool {
             guard enabled else { return false }
             let elapsed = elapsedBySourceID[id] ?? 0
-            guard elapsed > 0 else { return false } // skip reminders that just fired
+            guard elapsed > 0 else { return false }  // skip reminders that just fired
             let remaining = max(60, intervalMinutes * 60) - elapsed
             return remaining > 0 && remaining <= window
         }

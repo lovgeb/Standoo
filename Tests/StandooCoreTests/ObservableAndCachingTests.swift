@@ -1,5 +1,6 @@
 import Observation
 import XCTest
+
 @testable import StandooCore
 
 final class ObservableAndCachingTests: XCTestCase {

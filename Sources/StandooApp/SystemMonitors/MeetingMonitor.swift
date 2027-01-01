@@ -39,7 +39,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         "app.tuple.app": "Tuple"
     ]
 
-    public static let knownMeetingApps: [(bundleID: String, name: String)] = knownMeetingBundleIDs
+    public static let knownMeetingApps: [(bundleID: String, name: String)] =
+        knownMeetingBundleIDs
         .map { (bundleID: $0.key, name: $0.value) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
@@ -116,8 +117,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         var matchedAppName: String?
         var matchedBundleID: String?
 
-        if let frontBid = workspace.frontmostBundleID,
-           let name = Self.knownMeetingBundleIDs[frontBid] {
+        if let frontBid = workspace.frontmostBundleID, let name = Self.knownMeetingBundleIDs[frontBid] {
             matchedAppName = name
             matchedBundleID = frontBid
         } else {
@@ -527,8 +527,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         } else {
             var active: [String] = []
             for deviceID in inputDeviceIDs {
-                if isAudioDeviceRunning(deviceID, scope: kAudioObjectPropertyScopeInput),
-                   let uid = stringProperty(for: deviceID, selector: kAudioDevicePropertyDeviceUID) {
+                guard isAudioDeviceRunning(deviceID, scope: kAudioObjectPropertyScopeInput) else { continue }
+                if let uid = stringProperty(for: deviceID, selector: kAudioDevicePropertyDeviceUID) {
                     active.append(uid)
                 }
             }
@@ -545,7 +545,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         )
         var dataSize: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &dataSize) == noErr,
-              dataSize > 0 else {
+            dataSize > 0
+        else {
             return []
         }
         let count = Int(dataSize) / MemoryLayout<AudioObjectID>.size
@@ -566,8 +567,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         for procID in allAudioProcessObjectIDs() {
             var isRunning: UInt32 = 0
             var dataSize = UInt32(MemoryLayout<UInt32>.size)
-            if AudioObjectGetPropertyData(procID, &address, 0, nil, &dataSize, &isRunning) == noErr,
-               isRunning != 0 {
+            if AudioObjectGetPropertyData(procID, &address, 0, nil, &dataSize, &isRunning) == noErr, isRunning != 0 {
                 return true
             }
         }
@@ -582,7 +582,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         )
         var dataSize: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &dataSize) == noErr,
-              dataSize > 0 else {
+            dataSize > 0
+        else {
             return []
         }
         let count = Int(dataSize) / MemoryLayout<AudioDeviceID>.size
@@ -601,7 +602,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         )
         var dataSize: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &dataSize) == noErr,
-              dataSize > 0 else {
+            dataSize > 0
+        else {
             return false
         }
         let rawBuffer = UnsafeMutableRawPointer.allocate(byteCount: Int(dataSize), alignment: MemoryLayout<AudioBufferList>.alignment)
@@ -656,7 +658,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         var dataUsed: UInt32 = 0
         let sysObj = CMIOObjectID(kCMIOObjectSystemObject)
         guard CMIOObjectGetPropertyDataSize(sysObj, &address, 0, nil, &dataSize) == noErr,
-              dataSize > 0 else {
+            dataSize > 0
+        else {
             return []
         }
         let count = Int(dataSize) / MemoryLayout<CMIOObjectID>.size
@@ -677,8 +680,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             var isRunning: UInt32 = 0
             let runningSize = UInt32(MemoryLayout<UInt32>.size)
             var runningUsed: UInt32 = 0
-            if CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, runningSize, &runningUsed, &isRunning) == noErr,
-               isRunning != 0 {
+            if CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, runningSize, &runningUsed, &isRunning) == noErr, isRunning != 0 {
                 return true
             }
         }

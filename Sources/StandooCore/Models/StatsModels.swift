@@ -37,7 +37,7 @@ public struct DailyStats: Codable, Equatable, Identifiable {
     public static let currentSchemaVersion = 1
 
     public var schemaVersion: Int
-    public var dateKey: String // YYYY-MM-DD
+    public var dateKey: String  // YYYY-MM-DD
     public var totalActiveSeconds: Int
     public var completedBreaks: Int
     public var shortBreaksCompleted: Int
@@ -141,8 +141,8 @@ public struct DailyStats: Codable, Equatable, Identifiable {
 
 public struct ScreenScoreBreakdown: Equatable {
     public var totalScore: Int
-    public var sessionDisciplineScore: Int // 0...60
-    public var breakAdherenceScore: Int    // 0...40
+    public var sessionDisciplineScore: Int  // 0...60
+    public var breakAdherenceScore: Int  // 0...40
     public var longestSessionSeconds: Int
     public var medianSessionSeconds: Int
     public var hasActivity: Bool

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import StandooCore
 
 final class SettingsStoreTests: XCTestCase {

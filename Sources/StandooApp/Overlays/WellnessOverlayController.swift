@@ -91,7 +91,8 @@ public final class WellnessOverlayController {
                     isHovered: existing.isHovered
                 )
             } else {
-                let hold: ReminderHold? = reminder.staysUntilCheckedOff
+                let hold: ReminderHold? =
+                    reminder.staysUntilCheckedOff
                     ? ReminderHold(
                         id: reminder.sourceId,
                         duration: MomentTimingConstants.customTotalHoldAnchor,
@@ -227,7 +228,8 @@ public final class WellnessOverlayController {
             window = existing
             window.reposition(for: targetScreen)
         } else {
-            let level = state.isDarkeningActive
+            let level =
+                state.isDarkeningActive
                 ? FullScreenPassthroughWindow.darkeningLevel
                 : FullScreenPassthroughWindow.overlayLevel
             window = FullScreenPassthroughWindow(screen: targetScreen, level: level)
@@ -257,7 +259,8 @@ public final class WellnessOverlayController {
 
         // Preserve screenshot visibility (`sharingType = .readOnly`) for previews and when no active capture is running.
         let isPreviewOnly = state.entries.allSatisfy { $0.id.hasPrefix("preview.") }
-        let shouldExcludeFromCapture = !isPreviewOnly
+        let shouldExcludeFromCapture =
+            !isPreviewOnly
             && lastConfig.muteDuringScreenRecording
             && SoundEngine.shared.isScreenCaptureActive
         window.setExcludedFromScreenCapture(shouldExcludeFromCapture)
@@ -385,7 +388,8 @@ public final class WellnessOverlayController {
                         let placed = state.placements[entry.id]
                         let scaleFactor = placed?.scaleFactor ?? MomentScaleTable.builtInScale(for: entry.reminder.size)
                         let defaultTopY = max(140, geo.size.height * 0.18)
-                        let rawCenter = placed.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+                        let rawCenter =
+                            placed.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
                             ?? CGPoint(x: geo.size.width * 0.5, y: defaultTopY)
                         // Ensure top chromatic halo and orb rim clear the menu bar gracefully
                         let minTopCenterY = (placed?.frame.height ?? 120) * 0.5 + 88

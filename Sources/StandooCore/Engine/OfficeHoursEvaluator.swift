@@ -12,8 +12,9 @@ public enum OfficeHoursEvaluator {
 
         let comps = calendar.dateComponents([.weekday, .hour, .minute], from: date)
         guard let weekday = comps.weekday,
-              let hour = comps.hour,
-              let minute = comps.minute else {
+            let hour = comps.hour,
+            let minute = comps.minute
+        else {
             return true
         }
         let nowMinutes = hour * 60 + minute

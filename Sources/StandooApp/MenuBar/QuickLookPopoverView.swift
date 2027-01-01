@@ -745,10 +745,7 @@ struct QuickLookPopoverView: View {
     // MARK: - Helpers
 
     private var headerStatusText: String {
-        if case .manualPaused(let until) = coordinator.engineState,
-           until != nil,
-           let remaining = coordinator.manualPauseRemainingSeconds,
-           remaining > 0 {
+        if case .manualPaused(let until) = coordinator.engineState, until != nil, let remaining = coordinator.manualPauseRemainingSeconds, remaining > 0 {
             return "Paused · \(TimeFormatting.formatCountdown(remaining))"
         }
         return coordinator.engineState.statusLabel

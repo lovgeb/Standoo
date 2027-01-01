@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class NaturalBreakAndSmartPauseTests: XCTestCase {
@@ -79,7 +80,7 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
         )
         // Both end at t=40 -> single cooldown of 60s
         let res = evaluator.evaluateWithCooldown(now: start.addingTimeInterval(40), snapshot: ActivitySnapshot(), settings: settings)
-        XCTAssertEqual(res.cooldownRemaining, 50) // 60 - (40 - 30) = 50s, not 120s
+        XCTAssertEqual(res.cooldownRemaining, 50)  // 60 - (40 - 30) = 50s, not 120s
     }
 
     func testExcludedBackgroundMeetingAppDoesNotSuppressHardwareCall() {

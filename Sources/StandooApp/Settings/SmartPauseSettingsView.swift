@@ -228,32 +228,32 @@ struct SmartPauseSettingsView: View {
                 },
                 content: {
                     if coordinator.settings.excludedMeetingBundleIDs.isEmpty {
-                    Text("No excluded meeting apps.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 10)
-                } else {
-                    ForEach(Array(coordinator.settings.excludedMeetingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
-                        if idx > 0 { SettingsRowDivider() }
-                        SettingsRow(
-                            title: displayName(for: bundleID, knownMap: MeetingMonitor.knownMeetingBundleIDs),
-                            subtitle: bundleID,
-                            icon: "video.slash",
-                            iconColor: .secondary
-                        ) {
-                            ScopedRowActionButton(
-                                "Remove",
-                                accessibilityLabel: "Remove excluded meeting app \(bundleID)",
-                                role: .destructive
+                        Text("No excluded meeting apps.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 10)
+                    } else {
+                        ForEach(Array(coordinator.settings.excludedMeetingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
+                            if idx > 0 { SettingsRowDivider() }
+                            SettingsRow(
+                                title: displayName(for: bundleID, knownMap: MeetingMonitor.knownMeetingBundleIDs),
+                                subtitle: bundleID,
+                                icon: "video.slash",
+                                iconColor: .secondary
                             ) {
-                                coordinator.settings.excludedMeetingBundleIDs.removeAll { $0 == bundleID }
+                                ScopedRowActionButton(
+                                    "Remove",
+                                    accessibilityLabel: "Remove excluded meeting app \(bundleID)",
+                                    role: .destructive
+                                ) {
+                                    coordinator.settings.excludedMeetingBundleIDs.removeAll { $0 == bundleID }
+                                }
+                                .controlSize(.small)
+                                .minimumHitTarget()
                             }
-                            .controlSize(.small)
-                            .minimumHitTarget()
                         }
                     }
-                }
-            })
+                })
 
             // Excluded Screen Recorders
             SettingsSectionCard(
@@ -292,32 +292,32 @@ struct SmartPauseSettingsView: View {
                 },
                 content: {
                     if coordinator.settings.excludedRecordingBundleIDs.isEmpty {
-                    Text("No excluded screen recorders.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 10)
-                } else {
-                    ForEach(Array(coordinator.settings.excludedRecordingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
-                        if idx > 0 { SettingsRowDivider() }
-                        SettingsRow(
-                            title: displayName(for: bundleID, knownMap: WindowAndMediaMonitor.recorderBundleIDs),
-                            subtitle: bundleID,
-                            icon: "record.circle",
-                            iconColor: .secondary
-                        ) {
-                            ScopedRowActionButton(
-                                "Remove",
-                                accessibilityLabel: "Remove excluded recorder \(bundleID)",
-                                role: .destructive
+                        Text("No excluded screen recorders.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 10)
+                    } else {
+                        ForEach(Array(coordinator.settings.excludedRecordingBundleIDs.enumerated()), id: \.element) { idx, bundleID in
+                            if idx > 0 { SettingsRowDivider() }
+                            SettingsRow(
+                                title: displayName(for: bundleID, knownMap: WindowAndMediaMonitor.recorderBundleIDs),
+                                subtitle: bundleID,
+                                icon: "record.circle",
+                                iconColor: .secondary
                             ) {
-                                coordinator.settings.excludedRecordingBundleIDs.removeAll { $0 == bundleID }
+                                ScopedRowActionButton(
+                                    "Remove",
+                                    accessibilityLabel: "Remove excluded recorder \(bundleID)",
+                                    role: .destructive
+                                ) {
+                                    coordinator.settings.excludedRecordingBundleIDs.removeAll { $0 == bundleID }
+                                }
+                                .controlSize(.small)
+                                .minimumHitTarget()
                             }
-                            .controlSize(.small)
-                            .minimumHitTarget()
                         }
                     }
-                }
-            })
+                })
 
             // Deep Focus Apps
             SettingsSectionCard(
@@ -329,76 +329,76 @@ struct SmartPauseSettingsView: View {
                 },
                 content: {
                     VStack(alignment: .leading, spacing: 8) {
-                    if coordinator.settings.deepFocusRules.isEmpty {
-                        Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 10)
-                    } else {
-                        ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
-                            if idx > 0 { SettingsRowDivider() }
-                            let ruleID = rule.id
-                            HStack(spacing: 12) {
-                                SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(rule.appName)
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    Text(rule.bundleIdentifier)
-                                        .font(.system(size: 10.5, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                        if coordinator.settings.deepFocusRules.isEmpty {
+                            Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 10)
+                        } else {
+                            ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
+                                if idx > 0 { SettingsRowDivider() }
+                                let ruleID = rule.id
+                                HStack(spacing: 12) {
+                                    SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(rule.appName)
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        Text(rule.bundleIdentifier)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
+                                        ForEach(DeepFocusTriggerMode.allCases) { mode in
+                                            Text(mode.displayName).tag(mode)
+                                        }
+                                    }
+                                    .frame(width: 196)
+                                    AccessibleIconButton(
+                                        accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
+                                        help: "Delete \(rule.appName)",
+                                        minHitTarget: 24
+                                    ) {
+                                        coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                Spacer()
-                                HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
-                                    ForEach(DeepFocusTriggerMode.allCases) { mode in
-                                        Text(mode.displayName).tag(mode)
+                                .padding(.vertical, 8)
+                                .contextMenu {
+                                    Button("Delete", role: .destructive) {
+                                        coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
                                     }
                                 }
-                                .frame(width: 196)
-                                AccessibleIconButton(
-                                    accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
-                                    help: "Delete \(rule.appName)",
-                                    minHitTarget: 24
-                                ) {
-                                    coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        SettingsRowDivider()
+
+                        Button {
+                            pickApp { bundleID, name in
+                                if !coordinator.settings.deepFocusRules.contains(where: { $0.bundleIdentifier == bundleID }) {
+                                    coordinator.settings.deepFocusRules.append(
+                                        DeepFocusAppRule(bundleIdentifier: bundleID, appName: name)
+                                    )
                                 }
-                                .buttonStyle(.plain)
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundStyle(DesignTokens.accentTeal)
+                                Text("Add Deep Focus App…")
+                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             }
                             .padding(.vertical, 8)
-                            .contextMenu {
-                                Button("Delete", role: .destructive) {
-                                    coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
-                                }
-                            }
                         }
+                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                     }
-
-                    SettingsRowDivider()
-
-                    Button {
-                        pickApp { bundleID, name in
-                            if !coordinator.settings.deepFocusRules.contains(where: { $0.bundleIdentifier == bundleID }) {
-                                coordinator.settings.deepFocusRules.append(
-                                    DeepFocusAppRule(bundleIdentifier: bundleID, appName: name)
-                                )
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundStyle(DesignTokens.accentTeal)
-                            Text("Add Deep Focus App…")
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        }
-                        .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
-                }
-            })
+                })
 
             // Idle & Natural Break Handling
             SettingsSectionCard("Idle & Natural Break Handling") {
@@ -456,8 +456,7 @@ struct SmartPauseSettingsView: View {
         if let known = knownMap[bundleID] {
             return known
         }
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
-           let bundle = Bundle(url: url) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID), let bundle = Bundle(url: url) {
             return bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
@@ -471,11 +470,9 @@ struct SmartPauseSettingsView: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        if panel.runModal() == .OK,
-           let url = panel.url,
-           let bundle = Bundle(url: url),
-           let bid = bundle.bundleIdentifier {
-            let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        if panel.runModal() == .OK, let url = panel.url, let bundle = Bundle(url: url), let bid = bundle.bundleIdentifier {
+            let name =
+                bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
             onPicked(bid, name)

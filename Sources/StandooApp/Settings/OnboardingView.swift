@@ -15,7 +15,7 @@ struct OnboardingView: View {
     @State private var logoBeatPulse: CGFloat = 1.0
     @State private var onboardingTrackIndex: Int = 0
     @State private var riseNoteTrigger: Int = 0
-    @State private var focusedWellnessDemo: Int = 0 // 0=Blink, 1=Posture, 2=Stand-Up
+    @State private var focusedWellnessDemo: Int = 0  // 0=Blink, 1=Posture, 2=Stand-Up
 
     private let totalSteps = 6
 
@@ -194,10 +194,12 @@ struct OnboardingView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(DesignTokens.accentNoteGold)
                         .offset(x: 48, y: -42)
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.4).combined(with: .opacity).combined(with: .offset(y: 16)),
-                            removal: .opacity.combined(with: .offset(y: -26))
-                        ))
+                        .transition(
+                            .asymmetric(
+                                insertion: .scale(scale: 0.4).combined(with: .opacity).combined(with: .offset(y: 16)),
+                                removal: .opacity.combined(with: .offset(y: -26))
+                            )
+                        )
                         .id(riseNoteTrigger)
                 }
             }

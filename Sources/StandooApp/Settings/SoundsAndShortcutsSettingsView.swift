@@ -95,10 +95,10 @@ struct SoundsAndShortcutsSettingsView: View {
                 },
                 content: {
                     ForEach(Array(HotKeySlot.allCases.enumerated()), id: \.element.id) { idx, slot in
-                    if idx > 0 { SettingsRowDivider() }
-                    hotKeyRow(for: slot)
-                }
-            })
+                        if idx > 0 { SettingsRowDivider() }
+                        hotKeyRow(for: slot)
+                    }
+                })
         }
         .onDisappear {
             stopRecording()
@@ -259,12 +259,15 @@ struct SoundsAndShortcutsSettingsView: View {
                 .minimumHitTarget()
                 .disabled(binding == slot.defaultBinding)
 
-                HiddenLabelToggle("Enable \(slot.displayName)", isOn: Binding(
-                    get: { coordinator.settings.hotKeys[slot].isEnabled },
-                    set: { enabled in
-                        coordinator.settings.hotKeys[slot].isEnabled = enabled
-                    }
-                ))
+                HiddenLabelToggle(
+                    "Enable \(slot.displayName)",
+                    isOn: Binding(
+                        get: { coordinator.settings.hotKeys[slot].isEnabled },
+                        set: { enabled in
+                            coordinator.settings.hotKeys[slot].isEnabled = enabled
+                        }
+                    )
+                )
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .tint(DesignTokens.accentTeal)
@@ -275,10 +278,12 @@ struct SoundsAndShortcutsSettingsView: View {
                 InlineValidationMessage(message: validationError)
                     .padding(.leading, 36)
             } else if case .conflict(let osStatus) = status {
-                Text("Could not register shortcut (OSStatus \(osStatus)) — already in use by macOS or another app. Click the shortcut to record a different chord.")
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.accentAmber)
-                    .padding(.leading, 36)
+                Text(
+                    "Could not register shortcut (OSStatus \(osStatus)) — already in use by macOS or another app. Click the shortcut to record a different chord."
+                )
+                .font(.caption)
+                .foregroundStyle(DesignTokens.accentAmber)
+                .padding(.leading, 36)
             }
         }
         .padding(.vertical, 9)
@@ -390,7 +395,8 @@ private final class NativeShortcutRecorder: ObservableObject {
 private enum CarbonKeyLabelFormatter {
     static func format(keyCode: UInt32, modifiers: UInt32) -> String {
         let modSymbols = ShortcutValidator.modifierSymbols(for: modifiers)
-        let keyLabel = specialKeyLabel(for: keyCode)
+        let keyLabel =
+            specialKeyLabel(for: keyCode)
             ?? translateKeyCode(keyCode)
             ?? "Key\(keyCode)"
         return modSymbols + keyLabel
@@ -398,7 +404,8 @@ private enum CarbonKeyLabelFormatter {
 
     private static func translateKeyCode(_ keyCode: UInt32) -> String? {
         guard let inputSource = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let layoutDataRef = TISGetInputSourceProperty(inputSource, kTISPropertyUnicodeKeyLayoutData) else {
+            let layoutDataRef = TISGetInputSourceProperty(inputSource, kTISPropertyUnicodeKeyLayoutData)
+        else {
             return nil
         }
         let layoutData = unsafeBitCast(layoutDataRef, to: CFData.self)

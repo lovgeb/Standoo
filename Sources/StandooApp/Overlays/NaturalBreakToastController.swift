@@ -21,7 +21,8 @@ public final class NaturalBreakToastController {
         dismissTimer.cancel()
         token = UUID()
 
-        let duration: TimeInterval? = settings.autoDismissNotifications
+        let duration: TimeInterval? =
+            settings.autoDismissNotifications
             ? TimeInterval(max(3, settings.naturalBreakToastDurationSeconds))
             : nil
 
@@ -100,19 +101,21 @@ public final class NaturalBreakToastController {
         let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
         let targetFrame = p.frame.offsetBy(dx: reduceMotion ? 0 : 18, dy: 0)
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.14 : 0.24
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            p.animator().alphaValue = 0
-            if !reduceMotion {
-                p.animator().setFrame(targetFrame, display: false)
-            }
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self = self, self.token == hideToken else { return }
-                self.panel?.orderOut(nil)
-            }
-        })
+        NSAnimationContext.runAnimationGroup(
+            { ctx in
+                ctx.duration = reduceMotion ? 0.14 : 0.24
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                p.animator().alphaValue = 0
+                if !reduceMotion {
+                    p.animator().setFrame(targetFrame, display: false)
+                }
+            },
+            completionHandler: { [weak self] in
+                Task { @MainActor in
+                    guard let self = self, self.token == hideToken else { return }
+                    self.panel?.orderOut(nil)
+                }
+            })
     }
 
     @discardableResult

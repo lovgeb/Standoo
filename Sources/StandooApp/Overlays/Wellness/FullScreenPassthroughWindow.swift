@@ -336,17 +336,19 @@ public final class ScreenEdgeGlowController {
     public func hide() {
         hideWorkItem?.cancel()
         guard let window = glowWindow else { return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.15
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            window.animator().alphaValue = 0.0
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                window.orderOut(nil)
-                if self?.glowWindow === window {
-                    self?.glowWindow = nil
+        NSAnimationContext.runAnimationGroup(
+            { ctx in
+                ctx.duration = 0.15
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                window.animator().alphaValue = 0.0
+            },
+            completionHandler: { [weak self] in
+                Task { @MainActor in
+                    window.orderOut(nil)
+                    if self?.glowWindow === window {
+                        self?.glowWindow = nil
+                    }
                 }
-            }
-        })
+            })
     }
 }

@@ -22,19 +22,19 @@ var targets: [Target] = [
 ]
 
 #if os(macOS)
-products.append(
-    .executable(
-        name: "StandooApp",
-        targets: ["StandooApp"]
+    products.append(
+        .executable(
+            name: "StandooApp",
+            targets: ["StandooApp"]
+        )
     )
-)
-targets.append(
-    .executableTarget(
-        name: "StandooApp",
-        dependencies: ["StandooCore"],
-        path: "Sources/StandooApp"
+    targets.append(
+        .executableTarget(
+            name: "StandooApp",
+            dependencies: ["StandooCore"],
+            path: "Sources/StandooApp"
+        )
     )
-)
 #endif
 
 let package = Package(

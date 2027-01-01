@@ -135,7 +135,8 @@ public final class MultiDisplayOverlayController {
                 guard let self = self else { return }
                 let captured = await Self.captureAllDisplaysOffMainActor(scaleFactors: scaleFactors)
                 guard self.presentationGeneration == generation,
-                      self.currentSession?.id == session.id else {
+                    self.currentSession?.id == session.id
+                else {
                     return
                 }
                 self.capturedImages.removeAll()
@@ -239,27 +240,29 @@ public final class MultiDisplayOverlayController {
         }
 
         let fadeDuration: TimeInterval = reduceMotion ? 0.16 : 0.36
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = fadeDuration
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            for entry in closingEntries {
-                entry.panel.animator().alphaValue = 0.0
-            }
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
+        NSAnimationContext.runAnimationGroup(
+            { ctx in
+                ctx.duration = fadeDuration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 for entry in closingEntries {
-                    entry.panel.orderOut(nil)
+                    entry.panel.animator().alphaValue = 0.0
                 }
-                guard let self = self else { return }
-                self.closingPanels.removeAll { panel in
-                    closingEntries.contains { $0.panel === panel }
+            },
+            completionHandler: { [weak self] in
+                Task { @MainActor in
+                    for entry in closingEntries {
+                        entry.panel.orderOut(nil)
+                    }
+                    guard let self = self else { return }
+                    self.closingPanels.removeAll { panel in
+                        closingEntries.contains { $0.panel === panel }
+                    }
+                    guard self.presentationGeneration == generation else { return }
+                    self.capturedImages.removeAll()
+                    self.cachedWallpapers.removeAll()
+                    self.cachedCustomBackdrop = nil
                 }
-                guard self.presentationGeneration == generation else { return }
-                self.capturedImages.removeAll()
-                self.cachedWallpapers.removeAll()
-                self.cachedCustomBackdrop = nil
-            }
-        })
+            })
     }
 
     private func presentWindows(session: ActiveBreakSession, settings: AppSettings, generation: UInt64) {
@@ -314,8 +317,9 @@ public final class MultiDisplayOverlayController {
             let stageDelay: TimeInterval = reduceMotion ? 0.01 : 0.045
             DispatchQueue.main.asyncAfter(deadline: .now() + stageDelay) { [weak self] in
                 guard let self = self,
-                      self.presentationGeneration == generation,
-                      let active = self.currentSession else {
+                    self.presentationGeneration == generation,
+                    let active = self.currentSession
+                else {
                     return
                 }
                 self.isSplitOpen = true
@@ -335,8 +339,9 @@ public final class MultiDisplayOverlayController {
             let revealDelay: TimeInterval = reduceMotion ? 0.0 : 0.035
             DispatchQueue.main.asyncAfter(deadline: .now() + revealDelay) { [weak self] in
                 guard let self = self,
-                      self.presentationGeneration == generation,
-                      let active = self.currentSession else {
+                    self.presentationGeneration == generation,
+                    let active = self.currentSession
+                else {
                     return
                 }
                 self.isRevealed = true
@@ -558,9 +563,10 @@ public final class MultiDisplayOverlayController {
         let customMaxPixel: Int
         if case .customImage(let path) = settings.coverBackground, !path.isEmpty {
             customImageURL = URL(fileURLWithPath: path)
-            let maxScreenPx = NSScreen.screens.map {
-                Int(max($0.frame.width, $0.frame.height) * max(1.0, $0.backingScaleFactor))
-            }.max() ?? 2560
+            let maxScreenPx =
+                NSScreen.screens.map {
+                    Int(max($0.frame.width, $0.frame.height) * max(1.0, $0.backingScaleFactor))
+                }.max() ?? 2560
             customMaxPixel = maxScreenPx
         } else {
             customImageURL = nil

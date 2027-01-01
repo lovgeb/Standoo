@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class Wave5CoreTests: XCTestCase {
@@ -149,14 +150,14 @@ final class Wave5CoreTests: XCTestCase {
 
     func testHotKeysConfigBackwardCompatibleJSONDecoding() throws {
         let legacyJSON = """
-        {
-          "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": true },
-          "startNextBreak": { "keyCode": 11, "modifiers": 6400, "displayLabel": "⌃⌥⌘B", "isEnabled": true },
-          "startCustomBreak": { "keyCode": 8, "modifiers": 6400, "displayLabel": "⌃⌥⌘C", "isEnabled": true },
-          "togglePause": { "keyCode": 35, "modifiers": 6400, "displayLabel": "⌃⌥⌘P", "isEnabled": true },
-          "restartCycle": { "keyCode": 15, "modifiers": 6400, "displayLabel": "⌃⌥⌘R", "isEnabled": true }
-        }
-        """
+            {
+              "toggleQuickLook": { "keyCode": 37, "modifiers": 6400, "displayLabel": "⌃⌥⌘L", "isEnabled": true },
+              "startNextBreak": { "keyCode": 11, "modifiers": 6400, "displayLabel": "⌃⌥⌘B", "isEnabled": true },
+              "startCustomBreak": { "keyCode": 8, "modifiers": 6400, "displayLabel": "⌃⌥⌘C", "isEnabled": true },
+              "togglePause": { "keyCode": 35, "modifiers": 6400, "displayLabel": "⌃⌥⌘P", "isEnabled": true },
+              "restartCycle": { "keyCode": 15, "modifiers": 6400, "displayLabel": "⌃⌥⌘R", "isEnabled": true }
+            }
+            """
         let decoded = try JSONDecoder().decode(HotKeysConfig.self, from: Data(legacyJSON.utf8))
         XCTAssertEqual(decoded.startNextBreak.keyCode, 11)
         XCTAssertEqual(decoded[.toggleQuickLook].displayLabel, "⌃⌥⌘L")

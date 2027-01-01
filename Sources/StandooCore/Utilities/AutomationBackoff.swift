@@ -9,10 +9,12 @@ public enum AutomationErrorClassifier {
     /// Detects macOS TCC Apple Events authorization denial (-1743 / "Not authorized to send Apple events").
     public static func classify(stderr: String, exitCode: Int32) -> AutomationScriptErrorKind {
         let lower = stderr.lowercased()
-        if lower.contains("-1743")
+        let isTCCDenied =
+            lower.contains("-1743")
             || lower.contains("not authorized to send apple events")
             || lower.contains("not authorised to send apple events")
-            || lower.contains("errAEEventNotPermitted".lowercased()) {
+            || lower.contains("errAEEventNotPermitted".lowercased())
+        if isTCCDenied {
             return .tccDenied
         }
         return .transientFailure

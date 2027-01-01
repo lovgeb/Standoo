@@ -50,7 +50,8 @@ public final class PreBreakHUDController {
         if !wasVisible {
             hudPresentationID = UUID()
         }
-        let duration: TimeInterval? = settings.autoDismissNotifications
+        let duration: TimeInterval? =
+            settings.autoDismissNotifications
             ? TimeInterval(max(3, visibleSeconds))
             : nil
 
@@ -136,7 +137,8 @@ public final class PreBreakHUDController {
         }
 
         let summary = TimeFormatting.formatDurationSummary(secondsRemaining)
-        let focusHint = settings.hotKeys.focusActiveHUD.isEnabled
+        let focusHint =
+            settings.hotKeys.focusActiveHUD.isEnabled
             ? " Press \(settings.hotKeys.focusActiveHUD.displayLabel) to focus actions."
             : ""
         AccessibilityAnnouncer.shared.announce(
@@ -162,19 +164,21 @@ public final class PreBreakHUDController {
         let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
         let targetFrame = panel.frame.offsetBy(dx: 0, dy: reduceMotion ? 0 : 10)
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.14 : 0.24
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().alphaValue = 0
-            if !reduceMotion {
-                panel.animator().setFrame(targetFrame, display: false)
-            }
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self = self, self.hudToken == token else { return }
-                self.hudPanel?.orderOut(nil)
-            }
-        })
+        NSAnimationContext.runAnimationGroup(
+            { ctx in
+                ctx.duration = reduceMotion ? 0.14 : 0.24
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().alphaValue = 0
+                if !reduceMotion {
+                    panel.animator().setFrame(targetFrame, display: false)
+                }
+            },
+            completionHandler: { [weak self] in
+                Task { @MainActor in
+                    guard let self = self, self.hudToken == token else { return }
+                    self.hudPanel?.orderOut(nil)
+                }
+            })
     }
 
     public func updateCursorCountdown(secondsRemaining: Int?, pauseAnimations: Bool = false) {
@@ -224,7 +228,8 @@ public final class PreBreakHUDController {
         let token = UUID()
         overtimeToken = token
 
-        let duration: TimeInterval? = settings.autoDismissNotifications
+        let duration: TimeInterval? =
+            settings.autoDismissNotifications
             ? TimeInterval(max(3, settings.overtimeNudgeDurationSeconds))
             : nil
 
@@ -311,15 +316,17 @@ public final class PreBreakHUDController {
         overtimeToken = token
         let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.14 : 0.24
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self = self, self.overtimeToken == token else { return }
-                self.overtimePanel?.orderOut(nil)
-            }
-        })
+        NSAnimationContext.runAnimationGroup(
+            { ctx in
+                ctx.duration = reduceMotion ? 0.14 : 0.24
+                panel.animator().alphaValue = 0
+            },
+            completionHandler: { [weak self] in
+                Task { @MainActor in
+                    guard let self = self, self.overtimeToken == token else { return }
+                    self.overtimePanel?.orderOut(nil)
+                }
+            })
     }
 
     /// Promotes the topmost visible interactive HUD panel (pre-break banner or overtime nudge)

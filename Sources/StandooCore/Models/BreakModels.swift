@@ -145,7 +145,7 @@ public struct PlannedBreak: Codable, Equatable, Identifiable {
     public var hour: Int
     public var minute: Int
     public var durationSeconds: Int
-    public var weekdays: Set<Int> // 1=Sun...7=Sat
+    public var weekdays: Set<Int>  // 1=Sun...7=Sat
     public var isEnabled: Bool
     public var message: String
 
