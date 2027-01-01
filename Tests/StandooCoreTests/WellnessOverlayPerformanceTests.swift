@@ -61,11 +61,9 @@ final class WellnessOverlayPerformanceTests: XCTestCase {
         )
 
         var rebuildCount = 0
-        for _ in 0..<50 {
-            if cache.value(forKey: key) == nil {
-                rebuildCount += 1
-                cache.insert("mask-\(rebuildCount)", forKey: key)
-            }
+        for _ in 0..<50 where cache.value(forKey: key) == nil {
+            rebuildCount += 1
+            cache.insert("mask-\(rebuildCount)", forKey: key)
         }
 
         XCTAssertEqual(rebuildCount, 1)
