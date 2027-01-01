@@ -10,17 +10,22 @@ import SwiftUI
 struct StandUpChoreographyView: View {
     var forPreview: Bool = false
     var isPlaying: Bool = true
+    var pauseAnimations: Bool = false
     var scale: CGFloat = 1.0
     var message: String?
     var ergonomicCue: String?
     var showsCheckOff: Bool = false
     var isHoveringExternal: Bool = false
+    var sound: SoundChoice = .softChime
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var interactiveBoundsID: String?
+    var managesAutoDismissExternally: Bool = false
+    var exitRequested: Bool = false
     var onCheckOff: (() -> Void)?
     var onFinished: (() -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -31,6 +36,7 @@ struct StandUpChoreographyView: View {
     @State private var cadenceIndex: Int = 0
     @State private var wasCheckedOff: Bool = false
     @State private var isResting: Bool = false
+    @State private var isExiting: Bool = false
     @State private var rippleTrigger: Int = 0
     @State private var isHoveringLocal: Bool = false
     @State private var sequenceTask: Task<Void, Never>?
@@ -38,10 +44,13 @@ struct StandUpChoreographyView: View {
     private let cadencePhases = ["Inhale", "Stand", "Stretch"]
 
     private var effectivePlaying: Bool {
-        if forPreview {
-            return isPlaying && previewActive
-        }
-        return isPlaying
+        forPreview ? (isPlaying && previewActive) : true
+    }
+
+    private var effectiveReduceMotion: Bool {
+        forPreview
+            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
+            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
     }
 
     private var isHovered: Bool {
@@ -55,14 +64,14 @@ struct StandUpChoreographyView: View {
             GlassOrbView(
                 size: CGSize(width: baseSize, height: baseSize),
                 cornerRadius: baseSize * 0.5,
-                wobbles: !a11y.isReduceMotionEnabled && showOrb,
+                wobbles: !effectiveReduceMotion && showOrb,
                 isExpanded: showOrb,
                 isInteractive: true,
                 topGlowColor: DesignTokens.accentWarmAmber,
                 bottomGlowColor: DesignTokens.accentMint,
                 showAmbientLight: showOrb,
                 rippleTrigger: rippleTrigger,
-                onTap: showsCheckOff ? handleCheckOff : nil
+                onTap: showsCheckOff ? handleCheckOff : (forPreview ? nil : { triggerExit() })
             ) {
                 ZStack {
                     // Subtle sunrise horizon fill
@@ -132,59 +141,72 @@ struct StandUpChoreographyView: View {
             )
             .frame(width: baseSize, height: baseSize)
             .scaleEffect(scale)
+            .reportWellnessInteractiveBounds(id: interactiveBoundsID)
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting && !showsCheckOff {
-                    isResting = false
-                    triggerExit()
-                }
             }
+            .wellnessHoverRestExit(
+                isHovered: isHovered,
+                canExitOnHoverEnd: !forPreview && !showsCheckOff && !managesAutoDismissExternally,
+                isResting: $isResting,
+                onExit: triggerExit
+            )
 
             if !forPreview {
                 let displayText = ergonomicCue ?? message
                 if let displayText, !displayText.isEmpty {
-                    StaggerTextEffect(
+                    WellnessOrbCaptionChip(
                         text: displayText,
-                        font: DesignTokens.Typography.caption,
-                        color: Color.white.opacity(0.94),
-                        isShown: showInner && !wasCheckedOff
+                        textOpacity: 0.94,
+                        horizontalPadding: 14,
+                        verticalPadding: 6,
+                        isTextShown: showInner && !wasCheckedOff,
+                        isChipVisible: showOrb && !wasCheckedOff,
+                        isOffsetRevealed: showInner
                     )
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .frostedCaptionChip(showsDropShadow: true)
-                    .opacity(showOrb && !wasCheckedOff ? 1.0 : 0.0)
-                    .offset(y: showInner ? 0 : 6)
                 }
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
-        .onAppear {
-            startIfNeeded()
-        }
-        .onDisappear {
-            sequenceTask?.cancel()
-            sequenceTask = nil
-        }
-        .onChange(of: effectivePlaying) { _, active in
-            if active {
-                startIfNeeded()
-            } else {
-                sequenceTask?.cancel()
-                sequenceTask = nil
-                applyStaticPreviewRest()
-            }
-        }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
-                startIfNeeded()
-            }
-        }
+        .wellnessChoreographyLifecycle(
+            config: WellnessChoreographyLifecycleConfig(
+                forPreview: forPreview,
+                isPlaying: isPlaying,
+                pauseAnimations: pauseAnimations,
+                sound: sound,
+                playsAudio: playsAudio,
+                soundVolume: soundVolume,
+                managesAutoDismissExternally: managesAutoDismissExternally,
+                reduceMotionFallbackSeconds: showsCheckOff ? nil : 3.0,
+                exitRequested: exitRequested
+            ),
+            sequenceTask: $sequenceTask,
+            onReset: {
+                wasCheckedOff = false
+                isExiting = false
+            },
+            onApplyReduceMotionState: {
+                showOrb = true
+                showInner = true
+                horizonProgress = 1.0
+                figureLift = 1.0
+                cadenceIndex = 2
+            },
+            onApplyStaticPreviewRest: applyStaticPreviewRest,
+            onRunChoreographyLoop: runChoreographyLoop,
+            onReduceMotionFallbackFinish: {
+                onFinished?()
+            },
+            onExternalExitRequested: triggerExit
+        )
     }
 
     private func handleCheckOff() {
-        guard !wasCheckedOff else { return }
+        guard !wasCheckedOff, !isExiting else { return }
+        isExiting = true
         sequenceTask?.cancel()
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.customTicked) {
+        sequenceTask = nil
+        withAnimation(effectiveReduceMotion ? .easeOut(duration: 0.2) : MotionTokens.customTicked) {
             wasCheckedOff = true
         }
         if playsAudio {
@@ -195,40 +217,6 @@ struct StandUpChoreographyView: View {
             try? await Task.sleep(nanoseconds: 750_000_000)
             await performExit()
             onFinished?()
-        }
-    }
-
-    private func startIfNeeded() {
-        sequenceTask?.cancel()
-        wasCheckedOff = false
-        if a11y.isReduceMotionEnabled {
-            showOrb = true
-            showInner = true
-            horizonProgress = 1.0
-            figureLift = 1.0
-            cadenceIndex = 2
-            if !forPreview {
-                if playsAudio {
-                    SoundEngine.shared.playCue(.standUp, volume: soundVolume, respectsSyncDelay: false)
-                }
-                if !showsCheckOff {
-                    sequenceTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        guard !Task.isCancelled else { return }
-                        onFinished?()
-                    }
-                }
-            }
-            return
-        }
-
-        if !effectivePlaying {
-            applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
         }
     }
 
@@ -280,8 +268,8 @@ struct StandUpChoreographyView: View {
                 figureLift = 0.85
                 cadenceIndex = 1
             }
-            if playsAudio && !forPreview {
-                SoundEngine.shared.playCue(.standUp, volume: soundVolume, respectsSyncDelay: false)
+            if playsAudio && !forPreview && sound != .none {
+                SoundEngine.shared.play(sound, volume: soundVolume, isWellnessCue: true, syncDelay: 0.0)
             }
 
             // t = 1.60s: full zenith arc ("Stretch")
@@ -297,7 +285,7 @@ struct StandUpChoreographyView: View {
             try? await Task.sleep(nanoseconds: 1_350_000_000)
             guard !Task.isCancelled else { return }
 
-            if (isHovered || showsCheckOff) && !forPreview {
+            if !forPreview && (managesAutoDismissExternally || isHovered || showsCheckOff) {
                 isResting = true
                 return
             }
@@ -315,6 +303,10 @@ struct StandUpChoreographyView: View {
     }
 
     private func triggerExit() {
+        guard !isExiting else { return }
+        isExiting = true
+        sequenceTask?.cancel()
+        sequenceTask = nil
         Task { @MainActor in
             await performExit()
             if !forPreview {
@@ -324,15 +316,11 @@ struct StandUpChoreographyView: View {
     }
 
     private func performExit() async {
-        withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
-            showInner = false
-        }
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        guard !Task.isCancelled else { return }
-        withAnimation(MotionTokens.blinkPostureCapsuleExit) {
-            showOrb = false
-        }
-        try? await Task.sleep(nanoseconds: 600_000_000)
+        await WellnessOrbExitHelper.performOrbExit(
+            reduceMotion: effectiveReduceMotion,
+            hideInner: { showInner = false },
+            hideOuter: { showOrb = false }
+        )
     }
 }
 

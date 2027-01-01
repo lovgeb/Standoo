@@ -430,6 +430,88 @@ struct OnboardingAtmosphericMetalView: View {
     }
 }
 
+private extension MetalShaderLibrary {
+    @MainActor
+    func makePausingMTKView(
+        fps: Int,
+        clearColor: MTLClearColor,
+        isOpaque: Bool = true,
+        delegate: MTKViewDelegate,
+        shouldAnimate: Bool? = nil
+    ) -> VisibilityPausingMTKView {
+        let view = VisibilityPausingMTKView()
+        view.device = device
+        view.colorPixelFormat = .rgba16Float
+        view.framebufferOnly = true
+        view.preferredFramesPerSecond = fps
+        view.clearColor = clearColor
+        if !isOpaque {
+            view.wantsLayer = true
+            view.layer?.isOpaque = false
+        }
+        if let metalLayer = view.layer as? CAMetalLayer {
+            if !isOpaque {
+                metalLayer.isOpaque = false
+            }
+            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        }
+        view.delegate = delegate
+        if let shouldAnimate {
+            view.shouldAnimate = shouldAnimate
+        }
+        return view
+    }
+
+    func makeFullScreenPipeline(
+        fragmentFunction: String,
+        enableBlending: Bool
+    ) -> MTLRenderPipelineState? {
+        guard let device,
+              let library,
+              let vs = library.makeFunction(name: "standooFullScreenVS"),
+              let fs = library.makeFunction(name: fragmentFunction) else {
+            return nil
+        }
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = vs
+        desc.fragmentFunction = fs
+        desc.colorAttachments[0].pixelFormat = .rgba16Float
+        if enableBlending {
+            desc.colorAttachments[0].isBlendingEnabled = true
+            desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+            desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+            desc.colorAttachments[0].sourceAlphaBlendFactor = .one
+            desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        }
+        return try? device.makeRenderPipelineState(descriptor: desc)
+    }
+
+    @discardableResult
+    func drawFullScreenTriangle<Uniforms>(
+        in view: MTKView,
+        pipelineState: MTLRenderPipelineState?,
+        uniforms: Uniforms
+    ) -> Bool {
+        guard let pipelineState,
+              let queue = commandQueue,
+              let drawable = view.currentDrawable,
+              let descriptor = view.currentRenderPassDescriptor,
+              let commandBuffer = queue.makeCommandBuffer(),
+              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            return false
+        }
+
+        var localUniforms = uniforms
+        encoder.setRenderPipelineState(pipelineState)
+        encoder.setFragmentBytes(&localUniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        commandBuffer.present(drawable)
+        commandBuffer.commit()
+        return true
+    }
+}
+
 private struct OnboardingUniforms {
     var resolution: SIMD2<Float>
     var time: Float
@@ -445,18 +527,12 @@ private struct OnboardingMetalRepresentable: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> VisibilityPausingMTKView {
-        let view = VisibilityPausingMTKView()
-        view.device = MetalShaderLibrary.shared.device
-        view.colorPixelFormat = .rgba16Float
-        view.framebufferOnly = true
-        view.preferredFramesPerSecond = 60
-        view.clearColor = MTLClearColorMake(0.02, 0.03, 0.05, 1.0)
-        view.delegate = context.coordinator
-        view.shouldAnimate = isAnimating
-        if let metalLayer = view.layer as? CAMetalLayer {
-            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-        }
-        return view
+        MetalShaderLibrary.shared.makePausingMTKView(
+            fps: 60,
+            clearColor: MTLClearColorMake(0.02, 0.03, 0.05, 1.0),
+            delegate: context.coordinator,
+            shouldAnimate: isAnimating
+        )
     }
 
     func updateNSView(_ nsView: VisibilityPausingMTKView, context: Context) {
@@ -472,52 +548,27 @@ private final class OnboardingMetalRenderer: NSObject, MTKViewDelegate {
 
     init(paletteMix: Float) {
         self.paletteMix = paletteMix
-        let lib = MetalShaderLibrary.shared
-        if let device = lib.device,
-           let library = lib.library,
-           let vs = library.makeFunction(name: "standooFullScreenVS"),
-           let fs = library.makeFunction(name: "onboardingPS") {
-            let desc = MTLRenderPipelineDescriptor()
-            desc.vertexFunction = vs
-            desc.fragmentFunction = fs
-            desc.colorAttachments[0].pixelFormat = .rgba16Float
-            desc.colorAttachments[0].isBlendingEnabled = true
-            desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-            desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-            desc.colorAttachments[0].sourceAlphaBlendFactor = .one
-            desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            self.pipelineState = try? device.makeRenderPipelineState(descriptor: desc)
-        } else {
-            self.pipelineState = nil
-        }
+        self.pipelineState = MetalShaderLibrary.shared.makeFullScreenPipeline(
+            fragmentFunction: "onboardingPS",
+            enableBlending: true
+        )
         super.init()
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard let pipelineState,
-              let queue = MetalShaderLibrary.shared.commandQueue,
-              let drawable = view.currentDrawable,
-              let descriptor = view.currentRenderPassDescriptor,
-              let commandBuffer = queue.makeCommandBuffer(),
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-            return
-        }
-
         // Exact LookAway time scalar: (CACurrentMediaTime() - startTime) * 10.0
-        var uniforms = OnboardingUniforms(
+        let uniforms = OnboardingUniforms(
             resolution: SIMD2<Float>(Float(max(1, view.bounds.width)), Float(max(1, view.bounds.height))),
             time: Float((CACurrentMediaTime() - startTime) * 10.0),
             paletteMix: paletteMix
         )
-
-        encoder.setRenderPipelineState(pipelineState)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<OnboardingUniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
+        MetalShaderLibrary.shared.drawFullScreenTriangle(
+            in: view,
+            pipelineState: pipelineState,
+            uniforms: uniforms
+        )
     }
 }
 
@@ -615,19 +666,12 @@ private struct ChromaticRippleMetalRepresentable: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> VisibilityPausingMTKView {
-        let view = VisibilityPausingMTKView()
-        view.device = MetalShaderLibrary.shared.device
-        view.colorPixelFormat = .rgba16Float
-        view.framebufferOnly = true
-        view.preferredFramesPerSecond = 60
-        view.clearColor = MTLClearColorMake(0, 0, 0, 0)
-        view.wantsLayer = true
-        view.layer?.isOpaque = false
-        if let metalLayer = view.layer as? CAMetalLayer {
-            metalLayer.isOpaque = false
-            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-        }
-        view.delegate = context.coordinator
+        let view = MetalShaderLibrary.shared.makePausingMTKView(
+            fps: 60,
+            clearColor: MTLClearColorMake(0, 0, 0, 0),
+            isOpaque: false,
+            delegate: context.coordinator
+        )
         context.coordinator.fire(trigger: trigger, in: view)
         return view
     }
@@ -658,25 +702,10 @@ private final class ChromaticRippleRenderer: NSObject, MTKViewDelegate {
         self.delay = delay
         self.duration = duration
         self.intensity = intensity
-
-        let lib = MetalShaderLibrary.shared
-        if let device = lib.device,
-           let library = lib.library,
-           let vs = library.makeFunction(name: "standooFullScreenVS"),
-           let fs = library.makeFunction(name: "chromaticRipplePS") {
-            let desc = MTLRenderPipelineDescriptor()
-            desc.vertexFunction = vs
-            desc.fragmentFunction = fs
-            desc.colorAttachments[0].pixelFormat = .rgba16Float
-            desc.colorAttachments[0].isBlendingEnabled = true
-            desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-            desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-            desc.colorAttachments[0].sourceAlphaBlendFactor = .one
-            desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            self.pipelineState = try? device.makeRenderPipelineState(descriptor: desc)
-        } else {
-            self.pipelineState = nil
-        }
+        self.pipelineState = MetalShaderLibrary.shared.makeFullScreenPipeline(
+            fragmentFunction: "chromaticRipplePS",
+            enableBlending: true
+        )
         super.init()
     }
 
@@ -690,15 +719,6 @@ private final class ChromaticRippleRenderer: NSObject, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard let pipelineState,
-              let queue = MetalShaderLibrary.shared.commandQueue,
-              let drawable = view.currentDrawable,
-              let descriptor = view.currentRenderPassDescriptor,
-              let commandBuffer = queue.makeCommandBuffer(),
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-            return
-        }
-
         let now = CACurrentMediaTime()
         let rawProgress: Double
         if let start = rippleStartTime {
@@ -708,7 +728,7 @@ private final class ChromaticRippleRenderer: NSObject, MTKViewDelegate {
         }
 
         let clampedProgress = Float(max(0.0, min(1.0, rawProgress)))
-        var uniforms = RippleUniforms(
+        let uniforms = RippleUniforms(
             resolution: SIMD2<Float>(Float(max(1, view.bounds.width)), Float(max(1, view.bounds.height))),
             progress: rawProgress < 0 ? 0.0 : clampedProgress,
             cornerRadius: Float(cornerRadius),
@@ -718,14 +738,12 @@ private final class ChromaticRippleRenderer: NSObject, MTKViewDelegate {
             pad1: 0
         )
 
-        encoder.setRenderPipelineState(pipelineState)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RippleUniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
-
-        if rawProgress >= 1.0, let pausingView = view as? VisibilityPausingMTKView {
+        let encoded = MetalShaderLibrary.shared.drawFullScreenTriangle(
+            in: view,
+            pipelineState: pipelineState,
+            uniforms: uniforms
+        )
+        if encoded && rawProgress >= 1.0, let pausingView = view as? VisibilityPausingMTKView {
             DispatchQueue.main.async {
                 pausingView.shouldAnimate = false
             }
@@ -839,18 +857,12 @@ private struct AtmosphericMetalRepresentable: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> VisibilityPausingMTKView {
-        let view = VisibilityPausingMTKView()
-        view.device = MetalShaderLibrary.shared.device
-        view.colorPixelFormat = .rgba16Float
-        view.framebufferOnly = true
-        view.preferredFramesPerSecond = 30
-        view.clearColor = MTLClearColorMake(0.02, 0.04, 0.08, 1.0)
-        if let metalLayer = view.layer as? CAMetalLayer {
-            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-        }
-        view.delegate = context.coordinator
-        view.shouldAnimate = isAnimating
-        return view
+        MetalShaderLibrary.shared.makePausingMTKView(
+            fps: 30,
+            clearColor: MTLClearColorMake(0.02, 0.04, 0.08, 1.0),
+            delegate: context.coordinator,
+            shouldAnimate: isAnimating
+        )
     }
 
     func updateNSView(_ nsView: VisibilityPausingMTKView, context: Context) {
@@ -870,45 +882,25 @@ private final class AtmosphericMetalRenderer: NSObject, MTKViewDelegate {
 
     init(presetIndex: Int32) {
         self.presetIndex = presetIndex
-        let lib = MetalShaderLibrary.shared
-        if let device = lib.device,
-           let library = lib.library,
-           let vs = library.makeFunction(name: "standooFullScreenVS"),
-           let fs = library.makeFunction(name: "atmosphericGradientPS") {
-            let desc = MTLRenderPipelineDescriptor()
-            desc.vertexFunction = vs
-            desc.fragmentFunction = fs
-            desc.colorAttachments[0].pixelFormat = .rgba16Float
-            self.pipelineState = try? device.makeRenderPipelineState(descriptor: desc)
-        } else {
-            self.pipelineState = nil
-        }
+        self.pipelineState = MetalShaderLibrary.shared.makeFullScreenPipeline(
+            fragmentFunction: "atmosphericGradientPS",
+            enableBlending: false
+        )
         super.init()
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard let pipelineState,
-              let queue = MetalShaderLibrary.shared.commandQueue,
-              let drawable = view.currentDrawable,
-              let descriptor = view.currentRenderPassDescriptor,
-              let commandBuffer = queue.makeCommandBuffer(),
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-            return
-        }
-
-        var uniforms = AtmosphereUniforms(
+        let uniforms = AtmosphereUniforms(
             resolution: SIMD2<Float>(Float(max(1, view.bounds.width)), Float(max(1, view.bounds.height))),
             time: Float(CACurrentMediaTime() - startTime),
             presetIndex: presetIndex
         )
-
-        encoder.setRenderPipelineState(pipelineState)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<AtmosphereUniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        commandBuffer.present(drawable)
-        commandBuffer.commit()
+        MetalShaderLibrary.shared.drawFullScreenTriangle(
+            in: view,
+            pipelineState: pipelineState,
+            uniforms: uniforms
+        )
     }
 }

@@ -3,46 +3,68 @@ import Combine
 import StandooCore
 import SwiftUI
 
-/// Orchestrates LookAway-grade full-screen passthrough wellness overlays across all displays:
-/// - `FullScreenPassthroughWindow` (level 999 / 998 darkening, Space-change re-pinning)
-/// - 60 Hz weak-lock `PointerHitTestCoordinator` toggling `ignoresMouseEvents` only over orbs/cards
+/// Orchestrates LookAway-grade full-screen passthrough wellness overlays on the active display:
+/// - Single active-display `FullScreenPassthroughWindow` (level 999, Space & display-change tracking)
+/// - 60 Hz weak-lock `PointerHitTestCoordinator` toggling `ignoresMouseEvents` only over tight orb/card bounds
 /// - `MomentPlacementEngine` dual-round autoscale & 24 pt horizontal collision avoidance
-/// - `MomentBackdropView` L6 smooth-max radial dimming cutout with multi-orb light morphing
-/// - Symmetric multi-Hold docking (`0.45 s` drain stagger) & `ScreenEdgeGlowController`
+/// - `MomentBackdropView` L6 smooth-max radial dimming cutout & `ScreenEdgeGlowView` ripple (auto-clearing when docked)
+/// - Centralized auto-dismiss, hover-pause, Escape dismissal, and two-phase check-off teardown
 /// - Exact choreographies: Blink, Posture, Stand-Up, Custom Fold/Hold
-/// - VoiceOver live announcements (`AccessibilityAnnouncer`) and `pauseAnimations` awareness.
+/// - VoiceOver live announcements (`AccessibilityAnnouncer`) and `MotionPolicy` reduced-motion awareness.
 @MainActor
 public final class WellnessOverlayController {
     private struct ActiveEntry: Identifiable {
         let id: String
         let reminder: DueWellnessReminder
         let hold: ReminderHold?
-        var isDocked: Bool
-        var isHovered: Bool
+        var lifecycle: WellnessEntryLifecycleState
+        var exitRequested: Bool
+        var timerScheduledAt: Date?
     }
 
     private final class OverlayState: ObservableObject {
         @Published var entries: [ActiveEntry] = []
         @Published var placements: [String: MomentPlacementEngine.PlacedItem] = [:]
         @Published var rippleTrigger: Int = 0
-        @Published var showBackdrop: Bool = false
+        @Published var isRippleEnabled: Bool = false
         @Published var soundVolume: Double = 0.65
         @Published var playsAudio: Bool = true
         @Published var pauseAnimations: Bool = false
-        @Published var isDarkeningActive: Bool = false
+
+        var presentationSnapshots: [WellnessOverlayPresentationPolicy.EntrySnapshot] {
+            entries.map {
+                WellnessOverlayPresentationPolicy.EntrySnapshot(
+                    isDocked: $0.lifecycle.isDocked,
+                    isExiting: $0.lifecycle.isExiting
+                )
+            }
+        }
+
+        var shouldShowBackdrop: Bool {
+            WellnessOverlayPresentationPolicy.shouldShowBackdrop(entries: presentationSnapshots)
+        }
+
+        var shouldShowRipple: Bool {
+            WellnessOverlayPresentationPolicy.shouldShowEdgeGlow(
+                rippleEnabled: isRippleEnabled,
+                entries: presentationSnapshots
+            )
+        }
     }
 
-    private var overlayWindows: [CGDirectDisplayID: FullScreenPassthroughWindow] = [:]
+    private var overlayWindow: FullScreenPassthroughWindow?
+    private var activeDisplayID: CGDirectDisplayID?
     private var hitTester = PointerHitTestCoordinator()
     private let placementEngine = MomentPlacementEngine()
     private let spaceObserver = SpaceChangeObserver()
-    private let edgeGlowController = ScreenEdgeGlowController()
     private var cancellables: Set<AnyCancellable> = []
 
     private let state = OverlayState()
     private var lastConfig: WellnessConfig = .default
-    private var darkeningRestoreWorkItem: DispatchWorkItem?
+    private var autoDismissWorkItems: [String: DispatchWorkItem] = [:]
+    private var exitFallbackWorkItems: [String: DispatchWorkItem] = [:]
     private var cleanupWorkItem: DispatchWorkItem?
+    private nonisolated(unsafe) var escapeKeyMonitor: Any?
 
     public var onCheckOff: ((String) -> Void)?
 
@@ -52,6 +74,19 @@ public final class WellnessOverlayController {
                 self?.handleSpaceChange()
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.handleScreenParametersChange()
+            }
+            .store(in: &cancellables)
+    }
+
+    deinit {
+        if let escapeKeyMonitor {
+            NSEvent.removeMonitor(escapeKeyMonitor)
+        }
     }
 
     /// Presents one or more due wellness reminders using MomentPlacement + full-screen passthrough orchestration.
@@ -70,36 +105,48 @@ public final class WellnessOverlayController {
         state.playsAudio = playsAudio
         state.pauseAnimations = pauseAnimations
         cleanupWorkItem?.cancel()
+        cleanupWorkItem = nil
 
         // Dock any currently active persistent custom reminder before adding new ones.
         for idx in state.entries.indices {
-            if state.entries[idx].reminder.staysUntilCheckedOff && !state.entries[idx].isDocked {
-                state.entries[idx].isDocked = true
+            if state.entries[idx].reminder.staysUntilCheckedOff && !state.entries[idx].lifecycle.isDocked {
+                state.entries[idx].lifecycle.setDocked(true)
                 state.entries[idx].hold?.isMinimized = true
             }
         }
 
+        let systemReduceMotion = MotionPolicy.shared.systemReduceMotion
+
         // Merge incoming reminders idempotently by sourceId.
         for reminder in deduplicated {
+            let plan = WellnessDismissalPolicy.plan(
+                staysUntilCheckedOff: reminder.staysUntilCheckedOff,
+                config: config,
+                systemReduceMotion: systemReduceMotion,
+                pauseAnimations: pauseAnimations
+            )
+            let lifecycle = WellnessEntryLifecycleState(
+                staysUntilCheckedOff: reminder.staysUntilCheckedOff,
+                plan: plan
+            )
+            cancelTimers(for: reminder.sourceId)
+
             if let existingIdx = state.entries.firstIndex(where: { $0.id == reminder.sourceId }) {
                 let existing = state.entries[existingIdx]
+                existing.hold?.isMinimized = false
                 state.entries[existingIdx] = ActiveEntry(
                     id: reminder.sourceId,
                     reminder: reminder,
                     hold: existing.hold,
-                    isDocked: false,
-                    isHovered: existing.isHovered
+                    lifecycle: lifecycle,
+                    exitRequested: false,
+                    timerScheduledAt: nil
                 )
             } else {
                 let hold: ReminderHold? = reminder.staysUntilCheckedOff
                     ? ReminderHold(
                         id: reminder.sourceId,
-                        duration: MomentTimingConstants.customTotalHoldAnchor,
-                        onRelease: { [weak self] ticked in
-                            if ticked {
-                                self?.onCheckOff?(reminder.sourceId)
-                            }
-                        }
+                        duration: MomentTimingConstants.customTotalHoldAnchor
                     )
                     : nil
                 state.entries.append(
@@ -107,21 +154,29 @@ public final class WellnessOverlayController {
                         id: reminder.sourceId,
                         reminder: reminder,
                         hold: hold,
-                        isDocked: false,
-                        isHovered: false
+                        lifecycle: lifecycle,
+                        exitRequested: false,
+                        timerScheduledAt: nil
                     )
                 )
             }
+
+            if plan.shouldAutoDismiss {
+                scheduleAutoDismiss(for: reminder.sourceId, after: plan.displayDurationSeconds)
+            }
+        }
+
+        state.isRippleEnabled = config.rippleScreenOnReminder
+        if config.rippleScreenOnReminder {
+            state.rippleTrigger &+= 1
+        } else {
+            state.rippleTrigger = 0
         }
 
         recomputeSymmetricParkingSlots()
-        ensureWindowsAndPresent()
-        recomputePlacements()
-
-        if config.rippleScreenOnReminder {
-            state.rippleTrigger &+= 1
-        }
-        state.showBackdrop = true
+        guard let targetScreen = ensureWindowAndPresent() else { return }
+        recomputePlacements(for: targetScreen)
+        installEscapeKeyMonitorIfNeeded()
 
         let titles = deduplicated.map { "\($0.title): \($0.message)" }.joined(separator: " ")
         AccessibilityAnnouncer.shared.announce("Wellness reminder. \(titles)", priority: .medium)
@@ -129,130 +184,141 @@ public final class WellnessOverlayController {
 
     @discardableResult
     public func focusIfVisible() -> Bool {
-        guard !state.entries.isEmpty else { return false }
-        if let firstWindow = overlayWindows.values.first(where: { $0.isVisible }) {
-            firstWindow.orderFrontRegardless()
-            let titles = state.entries.map { $0.reminder.title }.joined(separator: ", ")
-            AccessibilityAnnouncer.shared.announce("Active wellness reminder: \(titles)", priority: .high)
-            return true
-        }
-        return false
-    }
-
-    /// Triggers a display edge glow highlight (e.g., when hovering a monitor tile in Settings).
-    public func highlightDisplay(_ screen: NSScreen) {
-        edgeGlowController.show(
-            on: screen,
-            content: ScreenEdgeGlowView(
-                cornerRadius: 12,
-                lineWidth: 20,
-                blurRadius: 22,
-                glowOpacity: 0.88,
-                isActive: true
-            )
-        )
-    }
-
-    public func hideDisplayHighlight() {
-        edgeGlowController.hide()
-    }
-
-    /// Lowers overlay level briefly when MomentDarkening takes precedence (`level 998`, restores after `6.0 s`).
-    public func beginDarkeningDefer() {
-        state.isDarkeningActive = true
-        for window in overlayWindows.values {
-            window.level = FullScreenPassthroughWindow.darkeningLevel
-        }
-        darkeningRestoreWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.endDarkeningDefer()
-        }
-        darkeningRestoreWorkItem = work
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + MomentTimingConstants.darkeningRestoreSeconds,
-            execute: work
-        )
-    }
-
-    public func endDarkeningDefer() {
-        darkeningRestoreWorkItem?.cancel()
-        darkeningRestoreWorkItem = nil
-        state.isDarkeningActive = false
-        for window in overlayWindows.values {
-            window.level = FullScreenPassthroughWindow.overlayLevel
-        }
+        guard !state.entries.isEmpty, let window = overlayWindow, window.isVisible else { return false }
+        window.orderFrontRegardless()
+        let titles = state.entries.map { $0.reminder.title }.joined(separator: ", ")
+        AccessibilityAnnouncer.shared.announce("Active wellness reminder: \(titles)", priority: .high)
+        return true
     }
 
     public func hideAll() {
         cleanupWorkItem?.cancel()
-        darkeningRestoreWorkItem?.cancel()
+        cleanupWorkItem = nil
+        for work in autoDismissWorkItems.values {
+            work.cancel()
+        }
+        autoDismissWorkItems.removeAll()
+        for work in exitFallbackWorkItems.values {
+            work.cancel()
+        }
+        exitFallbackWorkItems.removeAll()
+        removeEscapeKeyMonitor()
         hitTester.detach()
         for entry in state.entries {
             entry.hold?.cancelPending()
         }
         state.entries.removeAll()
         state.placements.removeAll()
-        state.showBackdrop = false
-        for window in overlayWindows.values {
-            window.orderOut(nil)
-        }
+        state.isRippleEnabled = false
+        state.rippleTrigger = 0
+        overlayWindow?.orderOut(nil)
     }
 
     private func handleSpaceChange() {
         guard !state.entries.isEmpty else { return }
-        for screen in NSScreen.screens {
-            let id = screenID(for: screen)
-            if let window = overlayWindows[id] {
-                window.reposition(for: screen)
-                window.bringToFrontPreservingLevel()
+        guard let targetScreen = resolveTargetScreen() else {
+            hideAll()
+            return
+        }
+        if let window = overlayWindow {
+            let targetID = screenID(for: targetScreen)
+            if activeDisplayID != targetID {
+                hitTester.detach()
+                activeDisplayID = targetID
+            }
+            window.reposition(for: targetScreen)
+            window.contentView?.frame = NSRect(origin: .zero, size: targetScreen.frame.size)
+            window.bringToFrontPreservingLevel()
+            hitTester.attach(window: window) { [weak self] sourceId, isHovered in
+                self?.handleHoverChange(sourceId: sourceId, isHovered: isHovered)
             }
         }
-        recomputePlacements()
+        recomputePlacements(for: targetScreen)
     }
 
-    private func ensureWindowsAndPresent() {
-        let screens = NSScreen.screens
-        let primaryScreen = NSScreen.main ?? screens.first
-        let validIDs = Set(screens.map { screenID(for: $0) })
-
-        for (id, win) in overlayWindows where !validIDs.contains(id) {
-            win.orderOut(nil)
-            overlayWindows.removeValue(forKey: id)
+    private func handleScreenParametersChange() {
+        guard !state.entries.isEmpty else {
+            if let window = overlayWindow, NSScreen.screens.isEmpty {
+                window.orderOut(nil)
+            }
+            return
         }
+        guard let targetScreen = resolveTargetScreen() else {
+            hideAll()
+            return
+        }
+        if let window = overlayWindow {
+            let targetID = screenID(for: targetScreen)
+            let displayChanged = activeDisplayID != targetID
+            if displayChanged {
+                hitTester.detach()
+                activeDisplayID = targetID
+            }
+            window.reposition(for: targetScreen)
+            window.contentView?.frame = NSRect(origin: .zero, size: targetScreen.frame.size)
+            window.bringToFrontPreservingLevel()
+            if displayChanged {
+                hitTester.attach(window: window) { [weak self] sourceId, isHovered in
+                    self?.handleHoverChange(sourceId: sourceId, isHovered: isHovered)
+                }
+            }
+        }
+        recomputePlacements(for: targetScreen)
+    }
 
-        guard let targetScreen = primaryScreen else { return }
+    private func resolveTargetScreen() -> NSScreen? {
+        if let main = NSScreen.main {
+            return main
+        }
+        if let activeID = activeDisplayID,
+           let matched = NSScreen.screens.first(where: { screenID(for: $0) == activeID }) {
+            return matched
+        }
+        return NSScreen.screens.first
+    }
+
+    @discardableResult
+    private func ensureWindowAndPresent() -> NSScreen? {
+        guard let targetScreen = NSScreen.main ?? NSScreen.screens.first else {
+            hideAll()
+            return nil
+        }
         let targetID = screenID(for: targetScreen)
         let window: FullScreenPassthroughWindow
-        if let existing = overlayWindows[targetID] {
+
+        if let existing = overlayWindow {
             window = existing
+            if activeDisplayID != targetID {
+                hitTester.detach()
+                activeDisplayID = targetID
+            }
             window.reposition(for: targetScreen)
+            window.contentView?.frame = NSRect(origin: .zero, size: targetScreen.frame.size)
         } else {
-            let level = state.isDarkeningActive
-                ? FullScreenPassthroughWindow.darkeningLevel
-                : FullScreenPassthroughWindow.overlayLevel
-            window = FullScreenPassthroughWindow(screen: targetScreen, level: level)
+            window = FullScreenPassthroughWindow(screen: targetScreen, level: FullScreenPassthroughWindow.overlayLevel)
             let rootView = WellnessStageHostView(
                 state: state,
                 onCheckOff: { [weak self] sourceId in
-                    self?.completeEntry(sourceId: sourceId, checkOff: true)
+                    self?.acknowledgeCheckOff(sourceId: sourceId)
                 },
                 onDismiss: { [weak self] sourceId in
-                    self?.completeEntry(sourceId: sourceId, checkOff: false)
+                    self?.removeEntry(sourceId: sourceId)
                 },
-                onRegionUpdated: { [weak self] sourceId, frame in
-                    self?.hitTester.updateRegion(
-                        PointerHitTestCoordinator.InteractiveRegion(
-                            sourceId: sourceId,
-                            frameInView: frame,
-                            hitPadding: 10
-                        )
-                    )
+                onDockedChanged: { [weak self] sourceId, isDocked in
+                    self?.handleDockedChange(sourceId: sourceId, isDocked: isDocked)
+                },
+                onEscape: { [weak self] in
+                    self?.dismissNonPersistentEntries()
+                },
+                onRegionsUpdated: { [weak self] boundsMap in
+                    self?.updateHitTestRegions(boundsMap)
                 }
             )
             let host = NSHostingView(rootView: rootView)
             host.frame = NSRect(origin: .zero, size: targetScreen.frame.size)
             window.contentView = host
-            overlayWindows[targetID] = window
+            overlayWindow = window
+            activeDisplayID = targetID
         }
 
         // Preserve screenshot visibility (`sharingType = .readOnly`) for previews and when no active capture is running.
@@ -266,12 +332,40 @@ public final class WellnessOverlayController {
         hitTester.attach(window: window) { [weak self] sourceId, isHovered in
             self?.handleHoverChange(sourceId: sourceId, isHovered: isHovered)
         }
+        return targetScreen
+    }
+
+    private func updateHitTestRegions(_ boundsMap: [String: CGRect]) {
+        let activeIDs = Set(state.entries.map(\.id))
+        for (sourceId, frame) in boundsMap where activeIDs.contains(sourceId) {
+            hitTester.updateRegion(
+                PointerHitTestCoordinator.InteractiveRegion(
+                    sourceId: sourceId,
+                    frameInView: frame,
+                    hitPadding: 4
+                )
+            )
+        }
     }
 
     private func handleHoverChange(sourceId: String, isHovered: Bool) {
         guard let idx = state.entries.firstIndex(where: { $0.id == sourceId }) else { return }
-        state.entries[idx].isHovered = isHovered
+        let elapsed = state.entries[idx].timerScheduledAt.map { Date().timeIntervalSince($0) } ?? 0
+        let action = state.entries[idx].lifecycle.handleHoverChanged(isHovered, elapsedSinceSchedule: elapsed)
         state.entries[idx].hold?.setPointerOver(isHovered)
+
+        switch action {
+        case .pauseTimer:
+            autoDismissWorkItems[sourceId]?.cancel()
+            autoDismissWorkItems.removeValue(forKey: sourceId)
+            state.entries[idx].timerScheduledAt = nil
+        case .resumeTimer(let remaining):
+            scheduleAutoDismiss(for: sourceId, after: remaining)
+        case .triggerExit:
+            requestExit(sourceId: sourceId)
+        case .none, .acknowledgeCheckOffOnce:
+            break
+        }
 
         let hasActiveCustom = isHovered && state.entries[idx].reminder.kind == .custom
         for i in state.entries.indices where state.entries[i].reminder.kind == .custom {
@@ -280,30 +374,118 @@ public final class WellnessOverlayController {
         }
     }
 
-    private func completeEntry(sourceId: String, checkOff: Bool) {
-        if checkOff {
-            onCheckOff?(sourceId)
+    private func handleDockedChange(sourceId: String, isDocked: Bool) {
+        guard let idx = state.entries.firstIndex(where: { $0.id == sourceId }) else { return }
+        state.entries[idx].lifecycle.setDocked(isDocked)
+        state.entries[idx].hold?.isMinimized = isDocked
+        recomputeSymmetricParkingSlots()
+    }
+
+    private func scheduleAutoDismiss(for sourceId: String, after delay: TimeInterval) {
+        autoDismissWorkItems[sourceId]?.cancel()
+        if let idx = state.entries.firstIndex(where: { $0.id == sourceId }) {
+            state.entries[idx].timerScheduledAt = Date()
         }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.autoDismissWorkItems.removeValue(forKey: sourceId)
+            guard let idx = self.state.entries.firstIndex(where: { $0.id == sourceId }) else { return }
+            self.state.entries[idx].timerScheduledAt = nil
+            let action = self.state.entries[idx].lifecycle.handleAutoDismissTimerFired()
+            if action == .triggerExit {
+                self.requestExit(sourceId: sourceId)
+            }
+        }
+        autoDismissWorkItems[sourceId] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, delay), execute: work)
+    }
+
+    private func requestExit(sourceId: String) {
+        guard let idx = state.entries.firstIndex(where: { $0.id == sourceId }) else { return }
+        autoDismissWorkItems[sourceId]?.cancel()
+        autoDismissWorkItems.removeValue(forKey: sourceId)
+        state.entries[idx].timerScheduledAt = nil
+        _ = state.entries[idx].lifecycle.handleManualDismiss()
+        state.entries[idx].exitRequested = true
+
+        // Safety fallback in case the view is already unmounted or misses its exit callback.
+        exitFallbackWorkItems[sourceId]?.cancel()
+        let fallback = DispatchWorkItem { [weak self] in
+            self?.removeEntry(sourceId: sourceId)
+        }
+        exitFallbackWorkItems[sourceId] = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: fallback)
+    }
+
+    private func dismissNonPersistentEntries() {
+        let dismissibleIDs = state.entries
+            .filter { !$0.reminder.staysUntilCheckedOff && !$0.lifecycle.isExiting }
+            .map(\.id)
+        for sourceId in dismissibleIDs {
+            requestExit(sourceId: sourceId)
+        }
+    }
+
+    /// Phase 1 of check-off: notifies `AppCoordinator` once while keeping the view mounted for its celebration + exit.
+    private func acknowledgeCheckOff(sourceId: String) {
+        guard let idx = state.entries.firstIndex(where: { $0.id == sourceId }) else { return }
+        let action = state.entries[idx].lifecycle.handleCheckOff()
+        guard action == .acknowledgeCheckOffOnce else { return }
+        autoDismissWorkItems[sourceId]?.cancel()
+        autoDismissWorkItems.removeValue(forKey: sourceId)
+        state.entries[idx].timerScheduledAt = nil
+        onCheckOff?(sourceId)
+    }
+
+    /// Phase 2 (and standard dismissal): unmounts the entry after its exit animation finishes.
+    private func removeEntry(sourceId: String) {
+        cancelTimers(for: sourceId)
         hitTester.removeRegion(sourceId: sourceId)
         if let idx = state.entries.firstIndex(where: { $0.id == sourceId }) {
             state.entries[idx].hold?.cancelPending()
             state.entries.remove(at: idx)
         }
         recomputeSymmetricParkingSlots()
-        recomputePlacements()
+        if let screen = resolveTargetScreen() {
+            recomputePlacements(for: screen)
+        }
 
         if state.entries.isEmpty {
-            state.showBackdrop = false
+            removeEscapeKeyMonitor()
             cleanupWorkItem?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.state.entries.isEmpty else { return }
                 self.hitTester.detach()
-                for window in self.overlayWindows.values {
-                    window.orderOut(nil)
-                }
+                self.overlayWindow?.orderOut(nil)
             }
             cleanupWorkItem = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
+        }
+    }
+
+    private func cancelTimers(for sourceId: String) {
+        autoDismissWorkItems[sourceId]?.cancel()
+        autoDismissWorkItems.removeValue(forKey: sourceId)
+        exitFallbackWorkItems[sourceId]?.cancel()
+        exitFallbackWorkItems.removeValue(forKey: sourceId)
+    }
+
+    private func installEscapeKeyMonitorIfNeeded() {
+        guard escapeKeyMonitor == nil else { return }
+        escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 {
+                Task { @MainActor [weak self] in
+                    self?.dismissNonPersistentEntries()
+                }
+            }
+            return event
+        }
+    }
+
+    private func removeEscapeKeyMonitor() {
+        if let monitor = escapeKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeKeyMonitor = nil
         }
     }
 
@@ -318,8 +500,7 @@ public final class WellnessOverlayController {
         }
     }
 
-    private func recomputePlacements() {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+    private func recomputePlacements(for screen: NSScreen) {
         let insets = ScreenSafeInsets.detect(for: screen)
         // Guarantee menu bar/notch clearance + at least 16pt top breathing room so chromatic orb rims never clip at y = 0.
         let menuBarInset = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
@@ -358,7 +539,9 @@ public final class WellnessOverlayController {
         @ObservedObject var state: OverlayState
         let onCheckOff: (String) -> Void
         let onDismiss: (String) -> Void
-        let onRegionUpdated: (String, CGRect) -> Void
+        let onDockedChanged: (String, Bool) -> Void
+        let onEscape: () -> Void
+        let onRegionsUpdated: ([String: CGRect]) -> Void
 
         var body: some View {
             GeometryReader { geo in
@@ -367,17 +550,17 @@ public final class WellnessOverlayController {
                     MomentBackdropView(
                         lights: lights,
                         maxOpacity: 0.42,
-                        isVisible: state.showBackdrop && !state.entries.isEmpty,
+                        isVisible: state.shouldShowBackdrop,
                         ambientDimOpacity: 0.14
                     )
 
-                    if state.rippleTrigger > 0 {
+                    if state.isRippleEnabled && state.rippleTrigger > 0 {
                         ScreenEdgeGlowView(
                             cornerRadius: 18,
                             lineWidth: 16,
                             blurRadius: 20,
                             glowOpacity: 0.45,
-                            isActive: state.showBackdrop
+                            isActive: state.shouldShowRipple
                         )
                     }
 
@@ -389,36 +572,42 @@ public final class WellnessOverlayController {
                             ?? CGPoint(x: geo.size.width * 0.5, y: defaultTopY)
                         // Ensure top chromatic halo and orb rim clear the menu bar gracefully
                         let minTopCenterY = (placed?.frame.height ?? 120) * 0.5 + 88
-                        let center = CGPoint(x: rawCenter.x, y: max(minTopCenterY, rawCenter.y))
+                        let customScale = max(0.7, min(1.1, scaleFactor))
+                        let parkedOffsetX: CGFloat = (entry.reminder.kind == .custom && entry.lifecycle.isDocked)
+                            ? CGFloat(
+                                WellnessOverlayPresentationPolicy.dockedHorizontalOffset(
+                                    parkedSlot: entry.hold?.parkedSlot ?? entry.reminder.parkedSlot,
+                                    scale: Double(customScale)
+                                )
+                            )
+                            : 0
+                        let center = CGPoint(
+                            x: rawCenter.x + parkedOffsetX,
+                            y: max(minTopCenterY, rawCenter.y)
+                        )
 
                         reminderView(for: entry, scale: scaleFactor)
-                            .background(
-                                GeometryReader { itemGeo in
-                                    Color.clear
-                                        .onAppear {
-                                            onRegionUpdated(entry.id, itemGeo.frame(in: .global))
-                                        }
-                                        .onChange(of: itemGeo.frame(in: .global)) { _, newFrame in
-                                            onRegionUpdated(entry.id, newFrame)
-                                        }
-                                }
-                            )
                             .position(center)
                     }
                 }
+                .coordinateSpace(name: wellnessStageCoordinateSpaceName)
+                .onPreferenceChange(WellnessInteractiveBoundsKey.self) { boundsMap in
+                    onRegionsUpdated(boundsMap)
+                }
             }
             .ignoresSafeArea()
+            .onExitCommand(perform: onEscape)
         }
 
         private func buildLights(in size: CGSize) -> [MomentLight] {
             var lights: [MomentLight] = []
-            for entry in state.entries {
+            for entry in state.entries where !entry.lifecycle.isDocked && !entry.lifecycle.isExiting {
                 guard let placed = state.placements[entry.id] else { continue }
                 let capsuleLights = MomentBackdropView.lightsForCapsule(
                     rect: placed.frame,
                     in: size,
                     idPrefix: entry.id,
-                    isHeld: entry.hold != nil && !entry.isDocked
+                    isHeld: entry.hold != nil && !entry.lifecycle.isDocked
                 )
                 lights.append(contentsOf: capsuleLights)
             }
@@ -428,40 +617,56 @@ public final class WellnessOverlayController {
         @ViewBuilder
         private func reminderView(for entry: ActiveEntry, scale: CGFloat) -> some View {
             let visualScale = max(0.65, min(1.25, scale * 1.15))
+            let entryPlaysAudio = state.playsAudio && entry.reminder.sound != .none
             switch entry.reminder.kind {
             case .blink:
                 BlinkChoreographyView(
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: true,
+                    pauseAnimations: state.pauseAnimations,
                     scale: visualScale,
                     message: entry.reminder.message,
-                    isHoveringExternal: entry.isHovered,
-                    playsAudio: state.playsAudio,
+                    isHoveringExternal: entry.lifecycle.isHovered,
+                    sound: entry.reminder.sound,
+                    playsAudio: entryPlaysAudio,
                     soundVolume: state.soundVolume,
+                    interactiveBoundsID: entry.id,
+                    managesAutoDismissExternally: true,
+                    exitRequested: entry.exitRequested,
                     onFinished: { onDismiss(entry.id) }
                 )
             case .posture:
                 PostureChoreographyView(
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: true,
+                    pauseAnimations: state.pauseAnimations,
                     scale: visualScale,
                     message: entry.reminder.message,
-                    isHoveringExternal: entry.isHovered,
-                    playsAudio: state.playsAudio,
+                    isHoveringExternal: entry.lifecycle.isHovered,
+                    sound: entry.reminder.sound,
+                    playsAudio: entryPlaysAudio,
                     soundVolume: state.soundVolume,
+                    interactiveBoundsID: entry.id,
+                    managesAutoDismissExternally: true,
+                    exitRequested: entry.exitRequested,
                     onFinished: { onDismiss(entry.id) }
                 )
             case .standUp:
                 StandUpChoreographyView(
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: true,
+                    pauseAnimations: state.pauseAnimations,
                     scale: visualScale,
                     message: entry.reminder.message,
                     ergonomicCue: entry.reminder.ergonomicCue,
                     showsCheckOff: entry.reminder.staysUntilCheckedOff,
-                    isHoveringExternal: entry.isHovered,
-                    playsAudio: state.playsAudio,
+                    isHoveringExternal: entry.lifecycle.isHovered,
+                    sound: entry.reminder.sound,
+                    playsAudio: entryPlaysAudio,
                     soundVolume: state.soundVolume,
+                    interactiveBoundsID: entry.id,
+                    managesAutoDismissExternally: true,
+                    exitRequested: entry.exitRequested,
                     onCheckOff: { onCheckOff(entry.id) },
                     onFinished: { onDismiss(entry.id) }
                 )
@@ -472,14 +677,23 @@ public final class WellnessOverlayController {
                     symbolName: entry.reminder.symbolName,
                     staysUntilCheckedOff: entry.reminder.staysUntilCheckedOff,
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: true,
+                    pauseAnimations: state.pauseAnimations,
                     scale: max(0.7, min(1.1, scale)),
                     parkedSlot: entry.hold?.parkedSlot ?? entry.reminder.parkedSlot,
                     isSteppedAside: entry.hold?.isSteppedAside ?? entry.reminder.isSteppedAside,
-                    isHoveringExternal: entry.isHovered,
-                    playsAudio: state.playsAudio,
+                    isHoveringExternal: entry.lifecycle.isHovered,
+                    sound: entry.reminder.sound,
+                    playsAudio: entryPlaysAudio,
                     soundVolume: state.soundVolume,
                     hold: entry.hold,
+                    isExternallyDocked: entry.lifecycle.isDocked,
+                    interactiveBoundsID: entry.id,
+                    managesAutoDismissExternally: true,
+                    exitRequested: entry.exitRequested,
+                    onDockedChanged: { isDocked in
+                        onDockedChanged(entry.id, isDocked)
+                    },
                     onCheckOff: { onCheckOff(entry.id) },
                     onDismiss: { onDismiss(entry.id) }
                 )

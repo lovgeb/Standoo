@@ -17,39 +17,15 @@ public enum MomentAnchor: Int, CaseIterable, Sendable {
 
     public init(from position: ReminderPosition) {
         switch position {
-        case .center: self = .center
+        case .topLeft: self = .topLeading
         case .topCenter: self = .top
-        case .bottomCenter: self = .bottom
         case .topRight: self = .topTrailing
+        case .centerLeft: self = .leading
+        case .center: self = .center
+        case .centerRight: self = .trailing
+        case .bottomLeft: self = .bottomLeading
+        case .bottomCenter: self = .bottom
         case .bottomRight: self = .bottomTrailing
-        }
-    }
-
-    public var alignment: Alignment {
-        switch self {
-        case .center: return .center
-        case .leading: return .leading
-        case .trailing: return .trailing
-        case .top: return .top
-        case .bottom: return .bottom
-        case .topLeading: return .topLeading
-        case .topTrailing: return .topTrailing
-        case .bottomLeading: return .bottomLeading
-        case .bottomTrailing: return .bottomTrailing
-        }
-    }
-
-    public var unitPoint: UnitPoint {
-        switch self {
-        case .center: return .center
-        case .leading: return .leading
-        case .trailing: return .trailing
-        case .top: return .top
-        case .bottom: return .bottom
-        case .topLeading: return .topLeading
-        case .topTrailing: return .topTrailing
-        case .bottomLeading: return .bottomLeading
-        case .bottomTrailing: return .bottomTrailing
         }
     }
 
@@ -59,10 +35,6 @@ public enum MomentAnchor: Int, CaseIterable, Sendable {
 
     public var isLeading: Bool {
         self == .leading || self == .topLeading || self == .bottomLeading
-    }
-
-    public var isTrailing: Bool {
-        self == .trailing || self == .topTrailing || self == .bottomTrailing
     }
 
     public var isVerticallyCentered: Bool {
@@ -92,31 +64,11 @@ public enum MomentScaleTable {
 
 /// LookAway orchestration timing thresholds (REA 01 §3.1).
 public enum MomentTimingConstants {
-    public static let recentLookbackSeconds: TimeInterval = 8.0
-    public static let combineWaitSeconds: TimeInterval = 3.0
-    public static let combineMicroSpacing: TimeInterval = 0.1
-    public static let shortScanWindow: TimeInterval = 60.0
-    public static let longScanWindow: TimeInterval = 600.0
-    public static let sessionResetAwaySeconds: TimeInterval = 3600.0
-    public static let autoDismissSeconds: TimeInterval = 3.5
-    public static let holdGateSeconds: TimeInterval = 3.4
-    public static let sameTypeHoldReplaceSeconds: TimeInterval = 6.5
-    public static let behindHeldQueueDelaySeconds: TimeInterval = 5.0
-    public static let minimizedDrainStaggerSeconds: TimeInterval = 0.45
-    public static let idleCleanupSeconds: TimeInterval = 3.0
-    public static let breakAvoidanceOffsetSeconds: TimeInterval = 8.0
-    public static let darkeningRestoreSeconds: TimeInterval = 6.0
-
-    // Audio-visual phase locks (REA 01 §3.2.2 & Motion Spec Ch. 7)
-    public static let blinkSoundDelay: TimeInterval = 0.65
-    public static let postureSoundDelay: TimeInterval = 0.85
-    public static let standUpSoundDelay: TimeInterval = 0.72
+    // Audio-visual phase lock (REA 01 §3.2.2 & Motion Spec Ch. 7)
     public static let customSoundDelay: TimeInterval = 0.545
 
     // Solver-anchored custom reminder durations (40-step bisection, REA 04 §3.3)
     public static let spring06T995: TimeInterval = solveCriticallyDampedTime(response: 0.6, threshold: 0.995)
-    public static let spring06T95: TimeInterval = solveCriticallyDampedTime(response: 0.6, threshold: 0.95)
-    public static let spring05T75: TimeInterval = solveCriticallyDampedTime(response: 0.5, threshold: 0.75)
     public static let customTotalHoldAnchor: TimeInterval = spring06T995 + 2.29
 
     /// 40-step bisection solver for critically damped spring step response `1 - (1 + w*t)e^(-w*t) = p`.
@@ -138,65 +90,6 @@ public enum MomentTimingConstants {
             }
         }
         return hi
-    }
-
-    /// 40-step bisection inverse mapping for cubic bezier `B_x(t) = x`, returning `B_y(t)`.
-    public static func solveCubicBezierY(
-        x: Double,
-        c1x: Double,
-        c1y: Double,
-        c2x: Double,
-        c2y: Double
-    ) -> Double {
-        let clampedX = min(1.0, max(0.0, x))
-        func bezier(_ t: Double, _ p1: Double, _ p2: Double) -> Double {
-            let u = 1.0 - t
-            return 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
-        }
-        var lo = 0.0
-        var hi = 1.0
-        for _ in 0..<40 {
-            let mid = 0.5 * (lo + hi)
-            if bezier(mid, c1x, c2x) < clampedX {
-                lo = mid
-            } else {
-                hi = mid
-            }
-        }
-        return bezier(0.5 * (lo + hi), c1y, c2y)
-    }
-}
-
-/// View-layer break-avoidance & staggered interval helpers matching `StandooCore.ReminderGathering` (REA 01 §3.1).
-public enum MomentBreakAvoidance {
-    /// Returns true if an upcoming reminder should defer because a screen break
-    /// starts within `breakAvoidanceOffsetSeconds` (`-8 s`).
-    public static func shouldAvoidBreak(
-        nextBreakSecondsRemaining: Int,
-        avoidanceSeconds: Int = Int(MomentTimingConstants.breakAvoidanceOffsetSeconds)
-    ) -> Bool {
-        nextBreakSecondsRemaining >= 0 && nextBreakSecondsRemaining <= avoidanceSeconds
-    }
-
-    /// Returns the adjusted wellness interval if it collides with the break cycle (`-8 s`).
-    public static func staggeredInterval(
-        reminderIntervalSeconds: TimeInterval,
-        breakIntervalSeconds: TimeInterval
-    ) -> TimeInterval {
-        if abs(reminderIntervalSeconds - breakIntervalSeconds) < 1.0 {
-            return max(52.0, reminderIntervalSeconds - MomentTimingConstants.breakAvoidanceOffsetSeconds)
-        }
-        return reminderIntervalSeconds
-    }
-
-    /// Deduplicates queued reminders by `sourceId` while preserving arrival order.
-    public static func deduplicate(_ items: [DueWellnessReminder]) -> [DueWellnessReminder] {
-        var seen: Set<String> = []
-        var result: [DueWellnessReminder] = []
-        for item in items where seen.insert(item.sourceId).inserted {
-            result.append(item)
-        }
-        return result
     }
 }
 
@@ -471,10 +364,6 @@ public final class ReminderHold: ObservableObject, Identifiable {
         self.onRelease = onRelease
     }
 
-    public func parkOffsetX(compactSize: CGFloat, parkSpacing: CGFloat) -> CGFloat {
-        CGFloat(parkedSlot) * (compactSize + parkSpacing)
-    }
-
     public func setPointerOver(_ over: Bool) {
         guard isPointerOver != over else { return }
         isPointerOver = over
@@ -484,17 +373,6 @@ public final class ReminderHold: ObservableObject, Identifiable {
         } else {
             pointerLeft = Date()
         }
-    }
-
-    public func scheduleSettle(after delay: TimeInterval, action: @escaping () -> Void) {
-        settleWork?.cancel()
-        guard !isPointerOver, !isReleased else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.isPointerOver, !self.isReleased else { return }
-            action()
-        }
-        settleWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     public func release(ticked: Bool) {
@@ -513,88 +391,12 @@ public final class ReminderHold: ObservableObject, Identifiable {
     }
 }
 
-/// Coordinates light spots for `MomentBackdropView` darkening cutouts (REA 02 §4.3).
-public struct MomentLightSpot: Equatable, Identifiable, Sendable {
-    public let id: String
-    public let center: CGPoint
-    public let radius: CGFloat
-    public let weight: CGFloat
-
-    public init(id: String, center: CGPoint, radius: CGFloat, weight: CGFloat = 1.0) {
-        self.id = id
-        self.center = center
-        self.radius = radius
-        self.weight = weight
-    }
-}
-
-/// Computes symmetric parked slots and light anchors for active wellness overlays.
+/// Computes symmetric parked slots and capsule unfolding geometry for active wellness overlays.
 public enum MomentOrchestratorHelpers {
     /// Symmetric horizontal parking slot formula: `index - (count - 1) * 0.5`.
     public static func parkedSlot(index: Int, count: Int) -> Double {
         guard count > 0 else { return 0 }
         return Double(index) - Double(count - 1) * 0.5
-    }
-
-    /// Generates light cutout anchors matching REA 02 / 03:
-    /// - Custom wide pill: up to 4 distributed spots
-    /// - Posture / StandUp tall capsule: 2 vertical endcap spots
-    /// - Blink pill: 1 centered horizontal spot
-    public static func lightSpots(
-        sourceId: String,
-        kind: WellnessReminderKind,
-        frame: CGRect
-    ) -> [MomentLightSpot] {
-        switch kind {
-        case .blink:
-            return [
-                MomentLightSpot(
-                    id: "\(sourceId)-c",
-                    center: CGPoint(x: frame.midX, y: frame.midY),
-                    radius: max(frame.width, 120) * 1.45,
-                    weight: 1.0
-                )
-            ]
-        case .posture, .standUp:
-            let offset = min(36, frame.height * 0.25)
-            return [
-                MomentLightSpot(
-                    id: "\(sourceId)-top",
-                    center: CGPoint(x: frame.midX, y: frame.midY - offset),
-                    radius: max(frame.width, 120) * 1.35,
-                    weight: 0.92
-                ),
-                MomentLightSpot(
-                    id: "\(sourceId)-bot",
-                    center: CGPoint(x: frame.midX, y: frame.midY + offset),
-                    radius: max(frame.width, 120) * 1.35,
-                    weight: 0.92
-                )
-            ]
-        case .custom:
-            let count = max(1, min(4, Int((frame.width / 96.0).rounded())))
-            guard count > 1 else {
-                return [
-                    MomentLightSpot(
-                        id: "\(sourceId)-0",
-                        center: CGPoint(x: frame.midX, y: frame.midY),
-                        radius: max(frame.width, 140) * 1.4,
-                        weight: 1.0
-                    )
-                ]
-            }
-            let span = frame.width * 0.68
-            let startX = frame.midX - span * 0.5
-            let step = span / CGFloat(count - 1)
-            return (0..<count).map { idx in
-                MomentLightSpot(
-                    id: "\(sourceId)-\(idx)",
-                    center: CGPoint(x: startX + CGFloat(idx) * step, y: frame.midY),
-                    radius: 170,
-                    weight: 0.88
-                )
-            }
-        }
     }
 
     /// Quadratic capsule unfolding (`u = 0.4p + 0.6p^2`) with `softmin_8` height saturation

@@ -9,14 +9,19 @@ import SwiftUI
 struct BlinkChoreographyView: View {
     var forPreview: Bool = false
     var isPlaying: Bool = true
+    var pauseAnimations: Bool = false
     var scale: CGFloat = 1.0
     var message: String?
     var isHoveringExternal: Bool = false
+    var sound: SoundChoice = .waterDrop
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var interactiveBoundsID: String?
+    var managesAutoDismissExternally: Bool = false
+    var exitRequested: Bool = false
     var onFinished: (() -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -25,15 +30,19 @@ struct BlinkChoreographyView: View {
     @State private var blinkEyes: Bool = false
     @State private var showSmile: Bool = false
     @State private var isResting: Bool = false
+    @State private var isExiting: Bool = false
     @State private var rippleTrigger: Int = 0
     @State private var isHoveringLocal: Bool = false
     @State private var sequenceTask: Task<Void, Never>?
 
     private var effectivePlaying: Bool {
-        if forPreview {
-            return isPlaying && previewActive
-        }
-        return isPlaying
+        forPreview ? (isPlaying && previewActive) : true
+    }
+
+    private var effectiveReduceMotion: Bool {
+        forPreview
+            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
+            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
     }
 
     private var isHovered: Bool {
@@ -49,54 +58,55 @@ struct BlinkChoreographyView: View {
                 GlassOrbView(
                     size: CGSize(width: baseW, height: baseH),
                     cornerRadius: 30,
-                    wobbles: !a11y.isReduceMotionEnabled && showCapsule,
+                    wobbles: !effectiveReduceMotion && showCapsule,
                     isExpanded: showCapsule,
                     isInteractive: true,
                     topGlowColor: DesignTokens.accentOrchid,
                     bottomGlowColor: DesignTokens.accentWarmAmber,
                     showAmbientLight: showCapsule,
                     rippleTrigger: rippleTrigger,
+                    onTap: forPreview ? nil : { triggerExit() },
                     content: {
                         ZStack {
-                        // Subtle inner contrast backing matching LookAway 0x1004d0d70
-                        Capsule(style: .continuous)
-                            .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
-                            .padding(2)
-                            .opacity(showCapsule ? 1.0 : 0.0)
+                            // Subtle inner contrast backing matching LookAway 0x1004d0d70
+                            Capsule(style: .continuous)
+                                .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
+                                .padding(2)
+                                .opacity(showCapsule ? 1.0 : 0.0)
 
-                        // Eyes + Smile stage
-                        ZStack {
-                            HStack(spacing: 0) {
-                                BlinkEyeView(isClosed: blinkEyes)
-                                    .offset(x: -16)
-                                BlinkEyeView(isClosed: blinkEyes)
-                                    .scaleEffect(x: -1, y: 1, anchor: .center)
-                                    .offset(x: 16)
-                            }
-                            .opacity(showSmile ? 0.0 : 1.0)
-                            .animation(
-                                a11y.isReduceMotionEnabled ? nil : MotionTokens.blinkEyelidFadeOut,
-                                value: showSmile
-                            )
-
-                            BlinkSmileArcShape()
-                                .stroke(
-                                    Color.white,
-                                    style: StrokeStyle(lineWidth: 5.5, lineCap: .round)
-                                )
-                                .frame(width: 34, height: 18)
-                                .offset(y: showSmile ? -2.0 : 8.0)
-                                .scaleEffect(showSmile ? 1.0 : 0.45)
-                                .opacity(showSmile ? 1.0 : 0.0)
+                            // Eyes + Smile stage
+                            ZStack {
+                                HStack(spacing: 0) {
+                                    BlinkEyeView(isClosed: blinkEyes)
+                                        .offset(x: -16)
+                                    BlinkEyeView(isClosed: blinkEyes)
+                                        .scaleEffect(x: -1, y: 1, anchor: .center)
+                                        .offset(x: 16)
+                                }
+                                .opacity(showSmile ? 0.0 : 1.0)
                                 .animation(
-                                    a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.blinkSmileBounce,
+                                    effectiveReduceMotion ? nil : MotionTokens.blinkEyelidFadeOut,
                                     value: showSmile
                                 )
+
+                                BlinkSmileArcShape()
+                                    .stroke(
+                                        Color.white,
+                                        style: StrokeStyle(lineWidth: 5.5, lineCap: .round)
+                                    )
+                                    .frame(width: 34, height: 18)
+                                    .offset(y: showSmile ? -2.0 : 8.0)
+                                    .scaleEffect(showSmile ? 1.0 : 0.45)
+                                    .opacity(showSmile ? 1.0 : 0.0)
+                                    .animation(
+                                        effectiveReduceMotion ? .easeOut(duration: 0.2) : MotionTokens.blinkSmileBounce,
+                                        value: showSmile
+                                    )
+                            }
+                            .padding(12)
+                            .scaleEffect(showFace ? 1.0 : 0.0001)
+                            .opacity(showFace ? 1.0 : 0.0)
                         }
-                        .padding(12)
-                        .scaleEffect(showFace ? 1.0 : 0.0001)
-                        .opacity(showFace ? 1.0 : 0.0)
-                    }
                     }
                 )
                 .scaleEffect(showCapsule ? 1.0 : 0.0001)
@@ -109,80 +119,59 @@ struct BlinkChoreographyView: View {
             }
             .frame(width: baseW, height: baseH)
             .scaleEffect(scale)
+            .reportWellnessInteractiveBounds(id: interactiveBoundsID)
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting {
-                    isResting = false
-                    triggerExit()
-                }
             }
+            .wellnessHoverRestExit(
+                isHovered: isHovered,
+                canExitOnHoverEnd: !forPreview && !managesAutoDismissExternally,
+                isResting: $isResting,
+                onExit: triggerExit
+            )
 
             if let message, !message.isEmpty, !forPreview {
-                StaggerTextEffect(
+                WellnessOrbCaptionChip(
                     text: message,
-                    font: DesignTokens.Typography.caption,
-                    color: Color.white.opacity(0.92),
-                    isShown: showFace
+                    textOpacity: 0.92,
+                    horizontalPadding: 12,
+                    verticalPadding: 5,
+                    isTextShown: showFace,
+                    isChipVisible: showCapsule,
+                    isOffsetRevealed: showFace
                 )
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .frostedCaptionChip(showsDropShadow: true)
-                .opacity(showCapsule ? 1.0 : 0.0)
-                .offset(y: showFace ? 0 : 6)
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
-        .onAppear {
-            startIfNeeded()
-        }
-        .onDisappear {
-            sequenceTask?.cancel()
-            sequenceTask = nil
-        }
-        .onChange(of: effectivePlaying) { _, active in
-            if active {
-                startIfNeeded()
-            } else {
-                sequenceTask?.cancel()
-                sequenceTask = nil
-                applyStaticPreviewRest()
-            }
-        }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
-                startIfNeeded()
-            }
-        }
-    }
-
-    private func startIfNeeded() {
-        sequenceTask?.cancel()
-        if a11y.isReduceMotionEnabled {
-            showCapsule = true
-            showFace = true
-            blinkEyes = false
-            showSmile = true
-            if !forPreview {
-                if playsAudio {
-                    SoundEngine.shared.playCue(.blink, volume: soundVolume, respectsSyncDelay: false)
-                }
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_600_000_000)
-                    guard !Task.isCancelled else { return }
-                    onFinished?()
-                }
-            }
-            return
-        }
-
-        if !effectivePlaying {
-            applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
-        }
+        .wellnessChoreographyLifecycle(
+            config: WellnessChoreographyLifecycleConfig(
+                forPreview: forPreview,
+                isPlaying: isPlaying,
+                pauseAnimations: pauseAnimations,
+                sound: sound,
+                playsAudio: playsAudio,
+                soundVolume: soundVolume,
+                managesAutoDismissExternally: managesAutoDismissExternally,
+                reduceMotionFallbackSeconds: 2.6,
+                exitRequested: exitRequested
+            ),
+            sequenceTask: $sequenceTask,
+            onReset: {
+                isExiting = false
+            },
+            onApplyReduceMotionState: {
+                showCapsule = true
+                showFace = true
+                blinkEyes = false
+                showSmile = true
+            },
+            onApplyStaticPreviewRest: applyStaticPreviewRest,
+            onRunChoreographyLoop: runChoreographyLoop,
+            onReduceMotionFallbackFinish: {
+                onFinished?()
+            },
+            onExternalExitRequested: triggerExit
+        )
     }
 
     private func applyStaticPreviewRest() {
@@ -248,8 +237,8 @@ struct BlinkChoreographyView: View {
             // t = 0.65s: audio-visual phase lock
             try? await Task.sleep(nanoseconds: 90_000_000)
             guard !Task.isCancelled else { return }
-            if playsAudio && !forPreview {
-                SoundEngine.shared.playCue(.blink, volume: soundVolume, respectsSyncDelay: false)
+            if playsAudio && !forPreview && sound != .none {
+                SoundEngine.shared.play(sound, volume: soundVolume, isWellnessCue: true, syncDelay: 0.0)
             }
 
             // t = 0.675s: first blink open
@@ -298,7 +287,7 @@ struct BlinkChoreographyView: View {
             try? await Task.sleep(nanoseconds: 950_000_000)
             guard !Task.isCancelled else { return }
 
-            if isHovered && !forPreview {
+            if !forPreview && (managesAutoDismissExternally || isHovered) {
                 isResting = true
                 return
             }
@@ -324,6 +313,10 @@ struct BlinkChoreographyView: View {
     }
 
     private func triggerExit() {
+        guard !isExiting else { return }
+        isExiting = true
+        sequenceTask?.cancel()
+        sequenceTask = nil
         Task { @MainActor in
             await performExit()
             if !forPreview {
@@ -333,15 +326,11 @@ struct BlinkChoreographyView: View {
     }
 
     private func performExit() async {
-        withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
-            showFace = false
-        }
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        guard !Task.isCancelled else { return }
-        withAnimation(MotionTokens.blinkPostureCapsuleExit) {
-            showCapsule = false
-        }
-        try? await Task.sleep(nanoseconds: 600_000_000)
+        await WellnessOrbExitHelper.performOrbExit(
+            reduceMotion: effectiveReduceMotion,
+            hideInner: { showFace = false },
+            hideOuter: { showCapsule = false }
+        )
     }
 }
 

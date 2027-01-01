@@ -566,10 +566,6 @@ public final class BreakSchedulerEngine {
         )
         if !dueReminders.isEmpty {
             effects.append(.showWellnessReminders(dueReminders))
-            let muteWellnessSound = settings.wellness.muteDuringScreenRecording && snapshot.isScreenRecording
-            if !muteWellnessSound, let firstSound = dueReminders.first(where: { $0.sound != .none })?.sound {
-                effects.append(.playSound(firstSound))
-            }
         }
 
         // 11. Overtime nudge.
