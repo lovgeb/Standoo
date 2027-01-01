@@ -716,16 +716,17 @@ final class ObservableAndCachingTests: XCTestCase {
             appDisplayNames: appNames,
             websiteUsageSeconds: siteUsage
         )
-        let recentDays = (0..<6).map { offset in
-            DailyStats(
-                dateKey: "2026-12-\(24 + offset)",
-                totalActiveSeconds: 5000,
-                completedSessionLengths: [1000, 1100, 1200, 1300],
-                appUsageSeconds: appUsage,
-                appDisplayNames: appNames,
-                websiteUsageSeconds: siteUsage
-            )
-        } + [populatedStats]
+        let recentDays =
+            (0..<6).map { offset in
+                DailyStats(
+                    dateKey: "2026-12-\(24 + offset)",
+                    totalActiveSeconds: 5000,
+                    completedSessionLengths: [1000, 1100, 1200, 1300],
+                    appUsageSeconds: appUsage,
+                    appDisplayNames: appNames,
+                    websiteUsageSeconds: siteUsage
+                )
+            } + [populatedStats]
 
         let engine = BreakSchedulerEngine(settings: settings, initialStats: populatedStats, calendar: calendar, now: start)
         let scoreCache = SevenDayScoreCache()
