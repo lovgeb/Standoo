@@ -3,12 +3,18 @@ import Foundation
 public final class SmartPauseEvaluator {
     private var lastActiveReasonDate: Date?
     private var wasPausedLastTick: Bool = false
+    private var lastEngagementReasonDate: Date?
+    private var wasEngagedLastTick: Bool = false
+    public private(set) var isActiveEngagementOrCooldown: Bool = false
 
     public init() {}
 
     public func reset() {
         lastActiveReasonDate = nil
         wasPausedLastTick = false
+        lastEngagementReasonDate = nil
+        wasEngagedLastTick = false
+        isActiveEngagementOrCooldown = false
     }
 
     public static let defaultBrowserBundleIDs: Set<String> = [
@@ -76,11 +82,23 @@ public final class SmartPauseEvaluator {
                 snapshot.activeMicUIDs.contains { !ignoredMics.contains($0) }
             )
 
-            let meetingDetectedByHardware = nonIgnoredMicActive || (settings.pauseOnCameraOnly && snapshot.isCameraActive)
-            let activeAppIsExcluded = snapshot.activeMeetingBundleID.map { excludedMeetingApps.contains($0) } ?? false
-            let meetingDetectedByApp = snapshot.activeMeetingAppName != nil && !activeAppIsExcluded && nonIgnoredMicActive
+            let micTriggersMeeting: Bool
+            if !nonIgnoredMicActive {
+                micTriggersMeeting = false
+            } else if !snapshot.activeMicProcessBundleIDs.isEmpty {
+                let hasNonExcludedMicProcess = snapshot.activeMicProcessBundleIDs.contains {
+                    !excludedMeetingApps.contains($0)
+                }
+                let hasUnattributedAllowed = snapshot.hasUnattributedMicProcess && !isFrontmostExcluded
+                micTriggersMeeting = hasNonExcludedMicProcess || hasUnattributedAllowed
+            } else {
+                // macOS 14.0-14.1 fallback (no per-process attribution) or unattributed-only capture.
+                micTriggersMeeting = !isFrontmostExcluded
+            }
 
-            if !isFrontmostExcluded && (meetingDetectedByHardware || meetingDetectedByApp) {
+            let cameraTriggersMeeting = settings.pauseOnCameraOnly && snapshot.isCameraActive && !isFrontmostExcluded
+
+            if micTriggersMeeting || cameraTriggersMeeting {
                 reasons.insert(.meeting)
             }
         }
@@ -127,6 +145,22 @@ public final class SmartPauseEvaluator {
         return reasons
     }
 
+    /// Returns true if any active Smart Pause reason indicates active physical screen engagement
+    /// (meetings, video playback, screen recording, fullscreen games, or foreground deep-focus rules).
+    public func hasActiveScreenEngagement(
+        reasons: Set<SmartPauseReason>,
+        snapshot: ActivitySnapshot,
+        settings: AppSettings
+    ) -> Bool {
+        if !reasons.isDisjoint(with: SmartPauseReason.activeEngagementReasons) {
+            return true
+        }
+        if reasons.contains(.deepFocusApp) && matchesForegroundDeepFocusRule(snapshot: snapshot, rules: settings.deepFocusRules) {
+            return true
+        }
+        return false
+    }
+
     /// Evaluates active reasons plus a non-double-counting cooldown timer after all pause reasons clear.
     public func evaluateWithCooldown(
         now: Date,
@@ -134,6 +168,8 @@ public final class SmartPauseEvaluator {
         settings: AppSettings
     ) -> (reasons: Set<SmartPauseReason>, cooldownRemaining: Int?) {
         let reasons = activeReasons(for: snapshot, settings: settings)
+        updateEngagementCooldown(now: now, reasons: reasons, snapshot: snapshot, settings: settings)
+
         if !reasons.isEmpty {
             lastActiveReasonDate = now
             wasPausedLastTick = true
@@ -153,6 +189,56 @@ public final class SmartPauseEvaluator {
         wasPausedLastTick = false
         lastActiveReasonDate = nil
         return ([], nil)
+    }
+
+    private func updateEngagementCooldown(
+        now: Date,
+        reasons: Set<SmartPauseReason>,
+        snapshot: ActivitySnapshot,
+        settings: AppSettings
+    ) {
+        if hasActiveScreenEngagement(reasons: reasons, snapshot: snapshot, settings: settings) {
+            lastEngagementReasonDate = now
+            wasEngagedLastTick = true
+            isActiveEngagementOrCooldown = true
+            return
+        }
+
+        if wasEngagedLastTick,
+           let lastEngaged = lastEngagementReasonDate,
+           settings.smartPauseCooldownSeconds > 0 {
+            let elapsed = now.timeIntervalSince(lastEngaged)
+            let remaining = settings.smartPauseCooldownSeconds - Int(elapsed.rounded(.down))
+            if remaining > 0 {
+                isActiveEngagementOrCooldown = true
+                return
+            }
+        }
+
+        wasEngagedLastTick = false
+        lastEngagementReasonDate = nil
+        isActiveEngagementOrCooldown = false
+    }
+
+    private func matchesForegroundDeepFocusRule(
+        snapshot: ActivitySnapshot,
+        rules: [DeepFocusAppRule]
+    ) -> Bool {
+        for rule in rules {
+            switch rule.triggerMode {
+            case .whenOpen:
+                continue
+            case .foreground:
+                if snapshot.frontmostAppBundleID == rule.bundleIdentifier {
+                    return true
+                }
+            case .foregroundAndFullscreen:
+                if snapshot.frontmostAppBundleID == rule.bundleIdentifier && snapshot.isFrontmostFullscreen {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private func matchesDeepFocusRule(

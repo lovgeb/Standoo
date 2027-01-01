@@ -6,6 +6,7 @@ public enum AutomationTrigger: String, Codable, CaseIterable, Identifiable {
     case longBreakStart
     case longBreakEnd
     case standBreakStart
+    case standBreakEnd
 
     public var id: String { rawValue }
 
@@ -16,6 +17,7 @@ public enum AutomationTrigger: String, Codable, CaseIterable, Identifiable {
         case .longBreakStart: return "Long Break Starts"
         case .longBreakEnd: return "Long Break Ends"
         case .standBreakStart: return "Stand-Up Break Starts"
+        case .standBreakEnd: return "Stand-Up Break Ends"
         }
     }
 }

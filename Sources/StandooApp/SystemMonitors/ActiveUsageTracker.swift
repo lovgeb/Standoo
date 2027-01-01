@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import StandooCore
 
@@ -6,6 +7,9 @@ import StandooCore
 /// 2-second watchdog timeout, generation guards, and adaptive polling backoff.
 public final class ActiveUsageTracker {
     public static let shared = ActiveUsageTracker()
+
+    private static let maxOutputBytes = 8192
+    private static let killGracePeriodSeconds: TimeInterval = 1.5
 
     private let launchQueue = DispatchQueue(label: "com.lovgeb.Standoo.domainTracker", qos: .utility)
     private let watchdogQueue = DispatchQueue(label: "com.lovgeb.Standoo.domainTracker.watchdog", qos: .utility)
@@ -82,9 +86,49 @@ public final class ActiveUsageTracker {
         activeProcess = nil
         stateLock.unlock()
 
-        if let proc, proc.isRunning {
-            proc.terminate()
+        if let proc {
+            terminateWithEscalation(proc)
         }
+    }
+
+    @discardableResult
+    private func terminateWithEscalation(_ proc: Process) -> DispatchWorkItem? {
+        guard proc.isRunning else { return nil }
+        let pid = proc.processIdentifier
+        proc.terminate()
+        guard pid > 0 else { return nil }
+        let killWork = DispatchWorkItem { [weak proc] in
+            guard let proc, proc.isRunning else { return }
+            _ = Darwin.kill(pid, SIGKILL)
+        }
+        watchdogQueue.asyncAfter(deadline: .now() + Self.killGracePeriodSeconds, execute: killWork)
+        return killWork
+    }
+
+    private static func drainAvailableNonBlocking(from handle: FileHandle, maxBytes: Int) -> Data {
+        guard maxBytes > 0 else { return Data() }
+        let fd = handle.fileDescriptor
+        guard fd >= 0 else { return Data() }
+
+        var collected = Data()
+        var buffer = [UInt8](repeating: 0, count: min(maxBytes, 4096))
+
+        while collected.count < maxBytes {
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let pollResult = Darwin.poll(&pfd, 1, 0)
+            guard pollResult > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
+                break
+            }
+            let remaining = maxBytes - collected.count
+            let toRead = min(remaining, buffer.count)
+            let bytesRead = Darwin.read(fd, &buffer, toRead)
+            if bytesRead > 0 {
+                collected.append(buffer, count: bytesRead)
+            } else {
+                break
+            }
+        }
+        return collected
     }
 
     private func launchQuery(
@@ -113,9 +157,14 @@ public final class ActiveUsageTracker {
             var stdoutData = Data()
             var stderrData = Data()
             var didComplete = false
+            var killWorkItem: DispatchWorkItem?
+            let maxBytes = Self.maxOutputBytes
 
             let readHandle = outPipe.fileHandleForReading
+            let writeHandle = outPipe.fileHandleForWriting
             let errHandle = errPipe.fileHandleForReading
+            let errWriteHandle = errPipe.fileHandleForWriting
+
             readHandle.readabilityHandler = { handle in
                 let chunk = handle.availableData
                 if chunk.isEmpty {
@@ -123,7 +172,10 @@ public final class ActiveUsageTracker {
                     return
                 }
                 bufferLock.lock()
-                stdoutData.append(chunk)
+                let remaining = maxBytes - stdoutData.count
+                if remaining > 0 {
+                    stdoutData.append(chunk.prefix(remaining))
+                }
                 bufferLock.unlock()
             }
             errHandle.readabilityHandler = { handle in
@@ -133,7 +185,10 @@ public final class ActiveUsageTracker {
                     return
                 }
                 bufferLock.lock()
-                stderrData.append(chunk)
+                let remaining = maxBytes - stderrData.count
+                if remaining > 0 {
+                    stderrData.append(chunk.prefix(remaining))
+                }
                 bufferLock.unlock()
             }
 
@@ -148,8 +203,13 @@ public final class ActiveUsageTracker {
 
                 readHandle.readabilityHandler = nil
                 errHandle.readabilityHandler = nil
-                if let proc, proc.isRunning {
-                    proc.terminate()
+                try? readHandle.close()
+                try? errHandle.close()
+                if let proc {
+                    let killWork = self?.terminateWithEscalation(proc)
+                    bufferLock.lock()
+                    killWorkItem = killWork
+                    bufferLock.unlock()
                 }
                 self?.clearActiveProcessIfMatching(proc)
                 self?.finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .transientFailure)
@@ -157,22 +217,44 @@ public final class ActiveUsageTracker {
 
             proc.terminationHandler = { [weak self] finishedProc in
                 watchdog.cancel()
-                readHandle.readabilityHandler = nil
-                errHandle.readabilityHandler = nil
-                let remainingOut = readHandle.availableData
-                let remainingErr = errHandle.availableData
 
                 bufferLock.lock()
-                guard !didComplete else {
+                let pendingKill = killWorkItem
+                killWorkItem = nil
+                if didComplete {
                     bufferLock.unlock()
+                    pendingKill?.cancel()
+                    readHandle.readabilityHandler = nil
+                    errHandle.readabilityHandler = nil
+                    try? readHandle.close()
+                    try? errHandle.close()
                     return
                 }
                 didComplete = true
+                let remainingOutBudget = max(0, maxBytes - stdoutData.count)
+                let remainingErrBudget = max(0, maxBytes - stderrData.count)
+                bufferLock.unlock()
+
+                pendingKill?.cancel()
+                readHandle.readabilityHandler = nil
+                errHandle.readabilityHandler = nil
+                let remainingOut = Self.drainAvailableNonBlocking(from: readHandle, maxBytes: remainingOutBudget)
+                let remainingErr = Self.drainAvailableNonBlocking(from: errHandle, maxBytes: remainingErrBudget)
+                try? readHandle.close()
+                try? errHandle.close()
+
+                bufferLock.lock()
                 if !remainingOut.isEmpty {
-                    stdoutData.append(remainingOut)
+                    let rem = maxBytes - stdoutData.count
+                    if rem > 0 {
+                        stdoutData.append(remainingOut.prefix(rem))
+                    }
                 }
                 if !remainingErr.isEmpty {
-                    stderrData.append(remainingErr)
+                    let rem = maxBytes - stderrData.count
+                    if rem > 0 {
+                        stderrData.append(remainingErr.prefix(rem))
+                    }
                 }
                 let finalOut = stdoutData
                 let finalErr = stderrData
@@ -206,11 +288,17 @@ public final class ActiveUsageTracker {
             guard stillCurrent else {
                 readHandle.readabilityHandler = nil
                 errHandle.readabilityHandler = nil
+                try? readHandle.close()
+                try? errHandle.close()
+                try? writeHandle.close()
+                try? errWriteHandle.close()
                 return
             }
 
             do {
                 try proc.run()
+                try? writeHandle.close()
+                try? errWriteHandle.close()
                 self.watchdogQueue.asyncAfter(
                     deadline: .now() + BrowserDomainTrackerState.queryTimeoutSeconds,
                     execute: watchdog
@@ -219,6 +307,10 @@ public final class ActiveUsageTracker {
                 watchdog.cancel()
                 readHandle.readabilityHandler = nil
                 errHandle.readabilityHandler = nil
+                try? readHandle.close()
+                try? errHandle.close()
+                try? writeHandle.close()
+                try? errWriteHandle.close()
                 self.clearActiveProcessIfMatching(proc)
                 self.finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .transientFailure)
             }

@@ -256,4 +256,118 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
         controller.endObservingDeviceList()
         XCTAssertFalse(backend.deviceListEnabled)
     }
+
+    func testPerProcessMicAttributionAndExcludedBackgroundMeetingApps() {
+        var settings = AppSettings.default
+        settings.pauseDuringMeetings = true
+        settings.excludedMeetingBundleIDs = ["com.hnc.Discord"]
+        let evaluator = SmartPauseEvaluator()
+
+        // Excluded background app capturing mic while another app is frontmost -> must NOT pause
+        let bgExcluded = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["BuiltInMic"],
+            activeMicProcessBundleIDs: ["com.hnc.Discord"],
+            hasUnattributedMicProcess: false,
+            frontmostAppBundleID: "com.apple.dt.Xcode"
+        )
+        XCTAssertTrue(evaluator.activeReasons(for: bgExcluded, settings: settings).isEmpty)
+
+        // Concurrent excluded + non-excluded mic capture -> MUST pause
+        let concurrent = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["BuiltInMic"],
+            activeMicProcessBundleIDs: ["com.hnc.Discord", "us.zoom.xos"],
+            hasUnattributedMicProcess: false,
+            frontmostAppBundleID: "com.apple.dt.Xcode"
+        )
+        XCTAssertEqual(evaluator.activeReasons(for: concurrent, settings: settings), [.meeting])
+
+        // Non-excluded mic capture while excluded app is frontmost -> MUST pause
+        let frontExcludedOtherCapturing = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["BuiltInMic"],
+            activeMicProcessBundleIDs: ["us.zoom.xos"],
+            hasUnattributedMicProcess: false,
+            frontmostAppBundleID: "com.hnc.Discord"
+        )
+        XCTAssertEqual(evaluator.activeReasons(for: frontExcludedOtherCapturing, settings: settings), [.meeting])
+
+        // Unattributed mic process falls back to frontmost exclusion
+        let unattributed = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["BuiltInMic"],
+            activeMicProcessBundleIDs: [],
+            hasUnattributedMicProcess: true,
+            frontmostAppBundleID: "com.apple.dt.Xcode"
+        )
+        XCTAssertEqual(evaluator.activeReasons(for: unattributed, settings: settings), [.meeting])
+
+        // macOS 14.0-14.1 fallback (no process attribution) pauses unless frontmost is excluded
+        let legacyFallback = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["BuiltInMic"],
+            frontmostAppBundleID: "com.apple.dt.Xcode"
+        )
+        XCTAssertEqual(evaluator.activeReasons(for: legacyFallback, settings: settings), [.meeting])
+    }
+
+    func testProcessBundleResolverDwellTrackerAndRecorderOverlayClassifier() {
+        let resolver = ProcessBundleResolver()
+        let pidMap: [Int32: String] = [100: "com.google.Chrome", 200: "com.apple.Safari"]
+        let running: Set<String> = ["com.google.Chrome", "com.apple.Safari"]
+
+        // Helper PID walks parent chain (102 -> 101 -> 100) and caches result
+        let parents: [Int32: Int32] = [102: 101, 101: 100]
+        let resolved = resolver.resolveBundleID(
+            for: 102,
+            processBundleID: nil,
+            pidToBundleID: pidMap,
+            runningBundleIDs: running,
+            parentPIDProvider: { parents[$0] }
+        )
+        XCTAssertEqual(resolved, "com.google.Chrome")
+        XCTAssertEqual(resolver.cachedEntryCount, 1)
+
+        // Dead PID eviction removes exited helper PIDs
+        resolver.evictDeadPIDs(isAlive: { $0 != 102 }, runningBundleIDs: running)
+        XCTAssertEqual(resolver.cachedEntryCount, 0)
+
+        // WebKit path resolves to running Safari
+        let webkitResolved = resolver.resolveBundleID(
+            for: 300,
+            processBundleID: nil,
+            pidToBundleID: pidMap,
+            runningBundleIDs: running,
+            processPathProvider: { _ in "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc" }
+        )
+        XCTAssertEqual(webkitResolved, "com.apple.Safari")
+
+        // Dwell tracker suppresses transient <1.5s capture and confirms sustained capture
+        var dwell = ScreenCaptureDwellTracker(dwellSeconds: 1.5)
+        let t0 = Date(timeIntervalSince1970: 10_000)
+        XCTAssertTrue(dwell.update(detectedBundleIDs: ["us.zoom.xos"], now: t0).isEmpty)
+        XCTAssertTrue(dwell.update(detectedBundleIDs: ["us.zoom.xos"], now: t0.addingTimeInterval(1.0)).isEmpty)
+        XCTAssertEqual(dwell.update(detectedBundleIDs: ["us.zoom.xos"], now: t0.addingTimeInterval(1.6)), ["us.zoom.xos"])
+        XCTAssertTrue(dwell.update(detectedBundleIDs: [], now: t0.addingTimeInterval(2.0)).isEmpty)
+
+        // Overlay classifier distinguishes QuickTime/conferencing idle windows from active capture HUDs
+        let screens = [RecorderOverlayClassifier.ScreenSize(width: 1920, height: 1080)]
+        XCTAssertFalse(RecorderOverlayClassifier.isActiveCaptureOverlay(
+            category: .quickTimePlayer, layer: 0, width: 1280, height: 720, screenSizes: screens
+        ))
+        XCTAssertTrue(RecorderOverlayClassifier.isActiveCaptureOverlay(
+            category: .quickTimePlayer, layer: 3, width: 280, height: 48, screenSizes: screens
+        ))
+        XCTAssertFalse(RecorderOverlayClassifier.isActiveCaptureOverlay(
+            category: .conferencingApp, layer: 0, width: 1200, height: 800, screenSizes: screens
+        ))
+        XCTAssertTrue(RecorderOverlayClassifier.isActiveCaptureOverlay(
+            category: .conferencingApp, layer: 3, width: 320, height: 44, screenSizes: screens
+        ))
+        XCTAssertNil(RecorderOverlayClassifier.primaryActiveRecorder(
+            activeBundleIDs: ["com.obsproject.obs-studio"],
+            excludedBundleIDs: ["com.obsproject.obs-studio"]
+        ))
+    }
 }

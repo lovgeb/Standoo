@@ -1,4 +1,5 @@
 import Foundation
+import StandooCore
 
 // Objective-C class names match <cocoa class="..."/> in Resources/Standoo.sdef 1:1.
 
@@ -15,9 +16,9 @@ class MainActorScriptCommand: NSScriptCommand {
     @MainActor
     func execute(on coordinator: AppCoordinator) {}
 
-    func secondsArgument(default defaultValue: Int, minimum: Int) -> Int {
+    func secondsArgument(default defaultValue: Int, range: ClosedRange<Int>) -> Int {
         let value = (evaluatedArguments?["seconds"] as? NSNumber)?.intValue ?? defaultValue
-        return max(minimum, value)
+        return URLCommandParser.clamp(value, to: range)
     }
 }
 
@@ -45,8 +46,8 @@ final class StandooStartStandBreakCommand: MainActorScriptCommand {
 @objc(StandooStartCustomBreakCommand)
 final class StandooStartCustomBreakCommand: MainActorScriptCommand {
     override func execute(on coordinator: AppCoordinator) {
-        let secs = secondsArgument(default: 120, minimum: 10)
-        let msg = evaluatedArguments?["message"] as? String
+        let secs = secondsArgument(default: 120, range: URLCommandParser.customBreakSecondsRange)
+        let msg = (evaluatedArguments?["message"] as? String).flatMap { URLCommandParser.sanitizeMessage($0) }
         coordinator.startCustomBreak(seconds: secs, message: msg)
     }
 }
@@ -61,14 +62,14 @@ final class StandooPauseCommand: MainActorScriptCommand {
 @objc(StandooPauseTemporarilyCommand)
 final class StandooPauseTemporarilyCommand: MainActorScriptCommand {
     override func execute(on coordinator: AppCoordinator) {
-        coordinator.pauseManual(for: secondsArgument(default: 600, minimum: 30))
+        coordinator.pauseManual(for: secondsArgument(default: 600, range: URLCommandParser.pauseSecondsRange))
     }
 }
 
 @objc(StandooPostponeBreakCommand)
 final class StandooPostponeBreakCommand: MainActorScriptCommand {
     override func execute(on coordinator: AppCoordinator) {
-        coordinator.postponeBreak(by: secondsArgument(default: 300, minimum: 60))
+        coordinator.postponeBreak(by: secondsArgument(default: 300, range: URLCommandParser.postponeSecondsRange))
     }
 }
 

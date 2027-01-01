@@ -671,10 +671,12 @@ struct BreakOverlayView: View {
     private func floatingControlPill(isCompact: Bool) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                if session.isPreview || session.isCustom || session.canEndEarly {
+                if session.isPreview || session.isCustom {
                     pillActionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", isPrimary: true, action: onEndEarly)
                 } else if settings.skipDifficulty == .hardcore {
                     lockBadge(title: "Break Locked", icon: "lock.fill")
+                } else if session.canEndEarly {
+                    pillActionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", isPrimary: true, action: onEndEarly)
                 } else if session.canSkip {
                     if settings.skipDifficulty == .balanced && !model.escapeConfirmArmed {
                         holdToSkipControl

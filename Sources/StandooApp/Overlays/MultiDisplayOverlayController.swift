@@ -440,7 +440,7 @@ public final class MultiDisplayOverlayController {
         guard let session = currentSession else { return }
         IdleAndInputMonitor.shared.markInternalShortcutFired()
 
-        if session.isPreview || session.isCustom || session.canEndEarly {
+        if session.isPreview || session.isCustom || (currentSettings.skipDifficulty != .hardcore && session.canEndEarly) {
             disarmEscapeConfirmation()
             onEndEarly?()
             return

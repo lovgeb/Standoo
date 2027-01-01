@@ -22,35 +22,17 @@ public final class CalendarMonitor {
     }
 
     public var permissionState: CalendarPermissionState {
-        let status = authorizationStatus
-        if #available(macOS 14.0, *) {
-            switch status {
-            case .fullAccess:
-                return .granted
-            case .notDetermined:
-                return .notDetermined
-            case .restricted:
-                return .restricted
-            case .denied, .writeOnly:
-                return .denied
-            case .authorized:
-                return .granted
-            @unknown default:
-                return .denied
-            }
-        } else {
-            switch status {
-            case .authorized:
-                return .granted
-            case .notDetermined:
-                return .notDetermined
-            case .restricted:
-                return .restricted
-            case .denied:
-                return .denied
-            default:
-                return .denied
-            }
+        switch authorizationStatus {
+        case .fullAccess:
+            return .granted
+        case .notDetermined:
+            return .notDetermined
+        case .restricted:
+            return .restricted
+        case .denied, .writeOnly:
+            return .denied
+        @unknown default:
+            return .denied
         }
     }
 

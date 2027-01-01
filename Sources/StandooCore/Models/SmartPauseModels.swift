@@ -67,6 +67,15 @@ public enum SmartPauseReason: String, Codable, Hashable, CaseIterable {
         case .focusFilter: return "moon.fill"
         }
     }
+
+    /// Smart Pause reasons that inherently indicate active screen presence.
+    /// `.deepFocusApp` depends on trigger mode (foreground vs `.whenOpen`) and is evaluated with rules.
+    public static let activeEngagementReasons: Set<SmartPauseReason> = [
+        .meeting,
+        .videoPlayback,
+        .screenRecording,
+        .fullscreenGame
+    ]
 }
 
 public struct ActivitySnapshot: Equatable {
@@ -77,6 +86,8 @@ public struct ActivitySnapshot: Equatable {
     public var isSystemAsleep: Bool
     public var isMicActive: Bool
     public var activeMicUIDs: [String]
+    public var activeMicProcessBundleIDs: Set<String>
+    public var hasUnattributedMicProcess: Bool
     public var isCameraActive: Bool
     public var activeMeetingAppName: String?
     public var activeMeetingBundleID: String?
@@ -106,6 +117,8 @@ public struct ActivitySnapshot: Equatable {
         isSystemAsleep: Bool = false,
         isMicActive: Bool = false,
         activeMicUIDs: [String] = [],
+        activeMicProcessBundleIDs: Set<String> = [],
+        hasUnattributedMicProcess: Bool = false,
         isCameraActive: Bool = false,
         activeMeetingAppName: String? = nil,
         activeMeetingBundleID: String? = nil,
@@ -130,6 +143,8 @@ public struct ActivitySnapshot: Equatable {
         self.isSystemAsleep = isSystemAsleep
         self.isMicActive = isMicActive
         self.activeMicUIDs = activeMicUIDs
+        self.activeMicProcessBundleIDs = activeMicProcessBundleIDs
+        self.hasUnattributedMicProcess = hasUnattributedMicProcess
         self.isCameraActive = isCameraActive
         self.activeMeetingAppName = activeMeetingAppName
         self.activeMeetingBundleID = activeMeetingBundleID

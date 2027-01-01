@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import CoreGraphics
+import Darwin
 import Foundation
 import IOKit.pwr_mgt
 import StandooCore
@@ -38,7 +39,7 @@ public final class WindowAndMediaMonitor {
         "com.apple.ScreenSharingAgent": "Screen Sharing"
     ]
 
-    nonisolated private static let residentRecorderBundleIDs: [String: String] = [
+    nonisolated private static let dedicatedResidentRecorderBundleIDs: [String: String] = [
         "com.obsproject.obs-studio": "OBS Studio",
         "com.telestream.screenflow10": "ScreenFlow",
         "com.loom.desktop": "Loom",
@@ -46,11 +47,32 @@ public final class WindowAndMediaMonitor {
         "com.wulkano.kap": "Kap"
     ]
 
-    nonisolated public static let recorderBundleIDs: [String: String] = ephemeralRecorderBundleIDs.merging(residentRecorderBundleIDs) { current, _ in current }
+    nonisolated private static let quickTimeRecorderBundleIDs: [String: String] = [
+        "com.apple.QuickTimePlayerX": "QuickTime Player"
+    ]
+
+    nonisolated private static let conferencingRecorderBundleIDs: [String: String] = [
+        "us.zoom.xos": "Zoom",
+        "com.hnc.Discord": "Discord",
+        "com.microsoft.teams": "Microsoft Teams",
+        "com.microsoft.teams2": "Microsoft Teams",
+        "com.tinyspeck.slackmacgap": "Slack",
+        "com.cisco.webexmeetingsapp": "Webex",
+        "com.apple.FaceTime": "FaceTime"
+    ]
+
+    nonisolated private static let residentRecorderBundleIDs: [String: String] = dedicatedResidentRecorderBundleIDs
+        .merging(quickTimeRecorderBundleIDs) { current, _ in current }
+        .merging(conferencingRecorderBundleIDs) { current, _ in current }
+
+    nonisolated public static let recorderBundleIDs: [String: String] = ephemeralRecorderBundleIDs
+        .merging(residentRecorderBundleIDs) { current, _ in current }
 
     nonisolated public static let knownRecorderApps: [(bundleID: String, name: String)] = recorderBundleIDs
         .map { (bundleID: $0.key, name: $0.value) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+
+    nonisolated private static let processResolver = ProcessBundleResolver()
 
     private static let browserBundleIDs: Set<String> = SmartPauseEvaluator.defaultBrowserBundleIDs
     private static let gameBundlePrefixes: [String] = SmartPauseEvaluator.defaultGameBundlePrefixes
@@ -61,6 +83,7 @@ public final class WindowAndMediaMonitor {
     private var cachedFullscreenPID: pid_t?
     private var cachedIsFullscreen: Bool = false
     private var cachedActiveResidentRecorders: Set<String> = []
+    private var screenCaptureDwellTracker = ScreenCaptureDwellTracker(dwellSeconds: 1.5)
     private var cachedAudioOutputBundleIDs: Set<String> = []
     private var cachedDisplaySleepBundleIDs: Set<String> = []
 
@@ -148,16 +171,31 @@ public final class WindowAndMediaMonitor {
 
         let isFullscreen = needsFullscreenProbe ? cachedIsFullscreen : false
 
-        // Screen recording: ephemeral capture processes + resident recorders with active overlay/HUD windows.
-        var activeRecorders: Set<String> = []
-        for bid in Self.ephemeralRecorderBundleIDs.keys where runningIDs.contains(bid) {
-            activeRecorders.insert(bid)
-        }
-        activeRecorders.formUnion(cachedActiveResidentRecorders.intersection(runningIDs))
+        // Screen recording: ephemeral capture processes + resident/conferencing recorders with active overlays,
+        // gated by a short continuous dwell threshold to suppress transient screenshot flashes.
+        let activeRecorders: Set<String>
+        let primaryRecorderBid: String?
+        let primaryRecorderName: String?
+        if isMonitoringActive && settings.pauseDuringScreenRecording {
+            var rawRecorders: Set<String> = []
+            for bid in Self.ephemeralRecorderBundleIDs.keys where runningIDs.contains(bid) {
+                rawRecorders.insert(bid)
+            }
+            rawRecorders.formUnion(cachedActiveResidentRecorders.intersection(runningIDs))
+            activeRecorders = screenCaptureDwellTracker.update(detectedBundleIDs: rawRecorders, now: now)
 
-        let excludedRecorders = Set(settings.excludedRecordingBundleIDs)
-        let primaryRecorderBid = activeRecorders.first(where: { !excludedRecorders.contains($0) }) ?? activeRecorders.first
-        let primaryRecorderName = primaryRecorderBid.flatMap { Self.recorderBundleIDs[$0] }
+            let excludedRecorders = Set(settings.excludedRecordingBundleIDs)
+            primaryRecorderBid = RecorderOverlayClassifier.primaryActiveRecorder(
+                activeBundleIDs: activeRecorders,
+                excludedBundleIDs: excludedRecorders
+            )
+            primaryRecorderName = primaryRecorderBid.flatMap { Self.recorderBundleIDs[$0] }
+        } else {
+            screenCaptureDwellTracker.reset()
+            activeRecorders = []
+            primaryRecorderBid = nil
+            primaryRecorderName = nil
+        }
 
         // Video playback detection: verify actual playback signals (audio output + display-sleep assertion).
         let activeVideoBundles = computeActiveVideoBundleIDs(
@@ -309,6 +347,9 @@ public final class WindowAndMediaMonitor {
             return (false, [])
         }
 
+        let screenSizes = screenFrames.map {
+            RecorderOverlayClassifier.ScreenSize(width: Double($0.width), height: Double($0.height))
+        }
         var isFullscreen = false
         var activeRecorders: Set<String> = []
 
@@ -330,9 +371,14 @@ public final class WindowAndMediaMonitor {
             }
 
             if let recorderBid = residentRecorderPIDToBundle[ownerPID], !activeRecorders.contains(recorderBid) {
-                // Exclude status-bar icon windows (layer 25, compact height at top of screen).
-                let isMenuBarStatusItem = (layer == 25 && bounds.height <= 36)
-                let isActiveCaptureOverlay = layer > 0 && !isMenuBarStatusItem && bounds.width >= 40 && bounds.height >= 40
+                let category = Self.recorderCategory(for: recorderBid)
+                let isActiveCaptureOverlay = RecorderOverlayClassifier.isActiveCaptureOverlay(
+                    category: category,
+                    layer: layer,
+                    width: Double(bounds.width),
+                    height: Double(bounds.height),
+                    screenSizes: screenSizes
+                )
                 if isActiveCaptureOverlay {
                     activeRecorders.insert(recorderBid)
                 }
@@ -340,6 +386,16 @@ public final class WindowAndMediaMonitor {
         }
 
         return (isFullscreen, activeRecorders)
+    }
+
+    private nonisolated static func recorderCategory(for bundleID: String) -> RecorderOverlayClassifier.Category {
+        if quickTimeRecorderBundleIDs[bundleID] != nil {
+            return .quickTimePlayer
+        }
+        if conferencingRecorderBundleIDs[bundleID] != nil {
+            return .conferencingApp
+        }
+        return .dedicatedResidentRecorder
     }
 
     // MARK: - Offloaded Media Signal Probe (CoreAudio Output + IOKit Display-Sleep Assertions)
@@ -353,6 +409,10 @@ public final class WindowAndMediaMonitor {
         lastMediaProbeDate = now
 
         probeQueue.async { [weak self] in
+            Self.processResolver.evictDeadPIDs(
+                isAlive: { pid in Darwin.kill(pid, 0) == 0 || errno != ESRCH },
+                runningBundleIDs: runningBundleIDs
+            )
             let audioBundles = Self.queryActiveAudioOutputBundleIDs(
                 pidToBundleID: pidToBundleID,
                 runningBundleIDs: runningBundleIDs
@@ -370,37 +430,38 @@ public final class WindowAndMediaMonitor {
         }
     }
 
+    private nonisolated static func parentPID(for pid: pid_t) -> pid_t? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        let result = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
+        guard result == size else { return nil }
+        let ppid = pid_t(info.pbi_ppid)
+        return ppid > 1 ? ppid : nil
+    }
+
+    private nonisolated static func processPath(for pid: pid_t) -> String? {
+        guard pid > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let len = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard len > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
     private nonisolated static func resolveBundleID(
         for pid: pid_t,
         processBundleID: String?,
         pidToBundleID: [pid_t: String],
         runningBundleIDs: Set<String>
     ) -> String? {
-        if let direct = pidToBundleID[pid] {
-            return direct
-        }
-        if let pBid = processBundleID, !pBid.isEmpty {
-            if runningBundleIDs.contains(pBid) {
-                return pBid
-            }
-            // Map browser helper processes (e.g. com.google.Chrome.helper, com.apple.WebKit.GPU)
-            // back to their parent running browser bundle identifier.
-            if pBid.hasPrefix("com.apple.WebKit") {
-                if runningBundleIDs.contains("com.apple.Safari") {
-                    return "com.apple.Safari"
-                }
-                if runningBundleIDs.contains("com.apple.SafariTechnologyPreview") {
-                    return "com.apple.SafariTechnologyPreview"
-                }
-                if runningBundleIDs.contains("com.kagi.kagimacOS") {
-                    return "com.kagi.kagimacOS"
-                }
-            }
-            for running in runningBundleIDs where pBid.hasPrefix(running + ".") {
-                return running
-            }
-        }
-        return nil
+        processResolver.resolveBundleID(
+            for: pid,
+            processBundleID: processBundleID,
+            pidToBundleID: pidToBundleID,
+            runningBundleIDs: runningBundleIDs,
+            parentPIDProvider: Self.parentPID(for:),
+            processPathProvider: Self.processPath(for:)
+        )
     }
 
     private nonisolated static func queryActiveAudioOutputBundleIDs(

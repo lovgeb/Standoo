@@ -31,6 +31,15 @@ public final class WorkspaceAppCache {
 
     public private(set) var snapshot: WorkspaceAppSnapshot
 
+    private nonisolated let snapshotLock = NSLock()
+    private nonisolated(unsafe) var _threadSafeSnapshot = WorkspaceAppSnapshot()
+
+    public nonisolated var threadSafeSnapshot: WorkspaceAppSnapshot {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return _threadSafeSnapshot
+    }
+
     private var frontmostPID: pid_t?
     private var frontmostBundleID: String?
     private var frontmostAppName: String?
@@ -154,13 +163,17 @@ public final class WorkspaceAppCache {
     }
 
     private func rebuildSnapshot() {
-        snapshot = WorkspaceAppSnapshot(
+        let next = WorkspaceAppSnapshot(
             frontmostPID: frontmostPID,
             frontmostBundleID: frontmostBundleID,
             frontmostAppName: frontmostAppName,
             runningBundleIDs: Set(pidToBundleID.values),
             pidToBundleID: pidToBundleID
         )
+        snapshot = next
+        snapshotLock.lock()
+        _threadSafeSnapshot = next
+        snapshotLock.unlock()
     }
 
     private func notifyFrontmostChanged() {

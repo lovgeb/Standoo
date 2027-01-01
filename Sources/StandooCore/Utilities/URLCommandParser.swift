@@ -20,11 +20,18 @@ public enum URLCommandParser {
     public static let postponeSecondsRange: ClosedRange<Int> = 60...3600
     public static let maxMessageLength: Int = 140
 
-    private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
+    public static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
         min(range.upperBound, max(range.lowerBound, value))
     }
 
-    private static func sanitizeMessage(_ raw: String) -> String? {
+    public static func clampMinutesToSeconds(_ minutes: Int, range: ClosedRange<Int>) -> Int {
+        let minMinutes = range.lowerBound / 60
+        let maxMinutes = max(minMinutes, range.upperBound / 60)
+        let clampedMinutes = clamp(minutes, to: minMinutes...maxMinutes)
+        return clamp(clampedMinutes * 60, to: range)
+    }
+
+    public static func sanitizeMessage(_ raw: String) -> String? {
         let filteredScalars = raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
         let cleaned = String(String.UnicodeScalarView(filteredScalars))
             .trimmingCharacters(in: .whitespacesAndNewlines)
