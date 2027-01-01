@@ -80,6 +80,59 @@ public final class StatsStore {
         return results
     }
 
+    /// Returns the earliest recorded `YYYY-MM-DD` date key available on disk or in memory, if any.
+    public func earliestRecordedDateKey() -> String? {
+        var earliest: String?
+
+        if let urls = try? FileManager.default.contentsOfDirectory(
+            at: statsDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            for url in urls where url.pathExtension == "json" {
+                let stem = url.deletingPathExtension().lastPathComponent
+                if Self.isValidDateKey(stem) {
+                    if let current = earliest {
+                        if stem < current { earliest = stem }
+                    } else {
+                        earliest = stem
+                    }
+                }
+            }
+        }
+
+        for (key, stats) in cache where Self.isValidDateKey(key) {
+            let hasActivity = stats.totalActiveSeconds > 0
+                || stats.currentSessionSeconds > 0
+                || !stats.completedSessionLengths.isEmpty
+                || stats.completedBreaks > 0
+                || stats.skippedBreaks > 0
+                || stats.advanceSkipsUsed > 0
+                || stats.postponesUsed > 0
+            if hasActivity {
+                if let current = earliest {
+                    if key < current { earliest = key }
+                } else {
+                    earliest = key
+                }
+            }
+        }
+
+        return earliest
+    }
+
+    private static func isValidDateKey(_ value: String) -> Bool {
+        guard value.count == 10 else { return false }
+        let chars = Array(value)
+        guard chars[4] == "-", chars[7] == "-" else { return false }
+        for (idx, ch) in chars.enumerated() where idx != 4 && idx != 7 {
+            if !ch.isASCII || !ch.isNumber {
+                return false
+            }
+        }
+        return true
+    }
+
     private func writeSync(_ stats: DailyStats) {
         let targetURL = fileURL(for: stats.dateKey)
         do {

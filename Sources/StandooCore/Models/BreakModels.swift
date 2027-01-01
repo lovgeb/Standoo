@@ -130,7 +130,11 @@ public enum EngineState: Equatable {
             if let cooldown, cooldown > 0 {
                 return "Resuming in \(cooldown)s"
             }
-            if let first = reasons.sorted(by: { $0.rawValue < $1.rawValue }).first {
+            let sortedReasons = reasons.sorted { $0.displayName < $1.displayName }
+            if let first = sortedReasons.first {
+                if sortedReasons.count > 1 {
+                    return "\(first.displayName) +\(sortedReasons.count - 1)"
+                }
                 return first.displayName
             }
             return "Smart Paused"

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PlannedBreaksSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var editingItem: PlannedBreak?
     @State private var isPresentingEditor = false
@@ -175,7 +175,7 @@ private struct PlannedBreakEditorSheet: View {
     @State private var original: PlannedBreak
     @State private var showDiscardAlert = false
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     let onSave: (PlannedBreak) -> Void
     let onCancel: () -> Void
 

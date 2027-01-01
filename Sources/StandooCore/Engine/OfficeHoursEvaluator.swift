@@ -48,4 +48,35 @@ public enum OfficeHoursEvaluator {
 
         return false
     }
+
+    /// Computes the next scheduled office-hours start timestamp strictly after `date`,
+    /// handling both daytime and overnight weekday schedules across the 7-day cycle.
+    public static func nextOfficeHoursStart(
+        after date: Date,
+        config: OfficeHoursConfig,
+        calendar: Calendar = .current
+    ) -> Date? {
+        guard config.isEnabled else { return nil }
+
+        for dayOffset in 0...7 {
+            guard let candidateDay = calendar.date(byAdding: .day, value: dayOffset, to: date) else {
+                continue
+            }
+            let weekday = calendar.component(.weekday, from: candidateDay)
+            guard let schedule = config.schedule(for: weekday), schedule.isEnabled else {
+                continue
+            }
+
+            var components = calendar.dateComponents([.year, .month, .day], from: candidateDay)
+            components.hour = schedule.startHour
+            components.minute = schedule.startMinute
+            components.second = 0
+
+            if let startDate = calendar.date(from: components), startDate > date {
+                return startDate
+            }
+        }
+
+        return nil
+    }
 }

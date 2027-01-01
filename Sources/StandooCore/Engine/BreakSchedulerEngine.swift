@@ -57,7 +57,7 @@ public final class BreakSchedulerEngine {
         max(60, settings.workIntervalMinutes * 60)
     }
 
-    private var effectiveIntervalTargetSeconds: Int {
+    public var effectiveIntervalTargetSeconds: Int {
         let (sum, overflow) = currentIntervalTargetSeconds.addingReportingOverflow(postponeExtensionSeconds)
         return overflow ? Int.max : sum
     }

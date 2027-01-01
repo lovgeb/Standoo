@@ -4,8 +4,8 @@ import SwiftUI
 
 struct QuickLookPopoverView: View {
     let coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
-    @ObservedObject private var motionPolicy = MotionPolicy.shared
+    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var envReduceMotion
 
@@ -13,6 +13,11 @@ struct QuickLookPopoverView: View {
     @State private var customMinutes: Int = 5
     @State private var customBreakMessage: String = ""
     @State private var statusPulse: Bool = false
+    @State private var confirmingRestart = false
+
+    private var presentation: TimerPresentationModel {
+        coordinator.timerPresentation()
+    }
 
     private var reduceMotion: Bool {
         motionPolicy.shouldReduceMotion(
@@ -21,8 +26,21 @@ struct QuickLookPopoverView: View {
         )
     }
 
+    private var activeBreakKind: BreakKind {
+        if case .onBreak(let session) = coordinator.engineState {
+            return session.kind
+        }
+        return coordinator.nextBreakKind
+    }
+
     private var heroAccent: Color {
-        switch coordinator.nextBreakKind {
+        if presentation.isMutedRing {
+            if presentation.visualTone == .smartPaused {
+                return DesignTokens.accentAmber.opacity(0.75)
+            }
+            return Color.secondary.opacity(0.62)
+        }
+        switch activeBreakKind {
         case .standUp: return DesignTokens.accentIndigo
         case .long: return DesignTokens.accentTeal
         case .planned: return DesignTokens.accentAmber
@@ -31,7 +49,13 @@ struct QuickLookPopoverView: View {
     }
 
     private var heroSecondary: Color {
-        switch coordinator.nextBreakKind {
+        if presentation.isMutedRing {
+            if presentation.visualTone == .smartPaused {
+                return DesignTokens.accentWarmAmber.opacity(0.55)
+            }
+            return Color.secondary.opacity(0.42)
+        }
+        switch activeBreakKind {
         case .standUp: return DesignTokens.accentOrchid
         case .long: return DesignTokens.accentMint
         case .planned: return DesignTokens.accentWarmAmber
@@ -43,7 +67,11 @@ struct QuickLookPopoverView: View {
         ZStack(alignment: .top) {
             RadialGradient(
                 colors: [
-                    heroAccent.opacity(colorScheme == .dark ? 0.18 : 0.12),
+                    heroAccent.opacity(
+                        presentation.isMutedRing
+                            ? (colorScheme == .dark ? 0.08 : 0.05)
+                            : (colorScheme == .dark ? 0.18 : 0.12)
+                    ),
                     .clear
                 ],
                 center: UnitPoint(x: 0.5, y: 0.16),
@@ -67,11 +95,15 @@ struct QuickLookPopoverView: View {
         .frame(minWidth: 332, idealWidth: 348, maxWidth: 420)
         .background(popoverBackground)
         .onAppear {
+            confirmingRestart = false
             if !reduceMotion {
                 withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
                     statusPulse = true
                 }
             }
+        }
+        .onDisappear {
+            confirmingRestart = false
         }
     }
 
@@ -89,22 +121,23 @@ struct QuickLookPopoverView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        HStack(spacing: 8) {
+        let model = presentation
+        return HStack(spacing: 8) {
             HStack(spacing: 7) {
                 ZStack {
-                    if !reduceMotion && isActiveStatus {
+                    if !reduceMotion && model.isActivePulse {
                         Circle()
-                            .fill(statusColor.opacity(statusPulse ? 0.12 : 0.42))
+                            .fill(statusColor(for: model.visualTone).opacity(statusPulse ? 0.12 : 0.42))
                             .frame(width: 14, height: 14)
                     }
                     Circle()
-                        .fill(statusColor)
+                        .fill(statusColor(for: model.visualTone))
                         .frame(width: 7.5, height: 7.5)
                         .decorativeAccessibilityHidden()
                 }
                 Text("Standoo")
                     .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-                Text(headerStatusText)
+                Text(model.headerStatusText)
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(Color.primary.opacity(0.76))
                     .monospacedDigit()
@@ -119,32 +152,52 @@ struct QuickLookPopoverView: View {
             Spacer()
 
             AccessibleIconButton(
-                accessibilityLabel: isPausedOrStopped ? "Resume Standoo" : "Pause Standoo",
-                help: isPausedOrStopped ? "Resume" : "Pause",
+                accessibilityLabel: confirmingRestart ? "Cancel restart cycle" : "Restart focus cycle",
+                help: model.canRestartCycle
+                    ? (confirmingRestart ? "Cancel cycle restart" : "Restart current focus cycle")
+                    : "Restart unavailable while stopped or on a break",
                 minHitTarget: 28
             ) {
-                coordinator.togglePauseOrResume()
+                withAnimation(reduceMotion ? nil : MotionTokens.editorOption) {
+                    confirmingRestart.toggle()
+                }
             } label: {
-                Image(systemName: isPausedOrStopped ? "play.fill" : "pause.fill")
+                Image(systemName: "arrow.clockwise")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isPausedOrStopped ? DesignTokens.accentMint : Color.primary.opacity(0.86))
+                    .foregroundStyle(confirmingRestart ? DesignTokens.accentAmber : Color.primary.opacity(0.78))
                     .frame(width: 28, height: 28)
-                    .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .background(
+                        Circle().fill(
+                            confirmingRestart
+                                ? DesignTokens.accentAmber.opacity(0.18)
+                                : DesignTokens.subtleSurface(for: colorScheme)
+                        )
+                    )
                     .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
+            .disabled(!model.canRestartCycle)
+            .opacity(model.canRestartCycle ? 1.0 : 0.42)
         }
     }
 
     // MARK: - Flagship Hero Countdown Ring
 
     private var heroCountdownRingCard: some View {
-        VStack(spacing: 10) {
+        let model = presentation
+        return VStack(spacing: 10) {
             ZStack {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [heroAccent.opacity(colorScheme == .dark ? 0.24 : 0.18), .clear],
+                            colors: [
+                                heroAccent.opacity(
+                                    model.isMutedRing
+                                        ? (colorScheme == .dark ? 0.10 : 0.06)
+                                        : (colorScheme == .dark ? 0.24 : 0.18)
+                                ),
+                                .clear
+                            ],
                             center: .center,
                             startRadius: 20,
                             endRadius: 82
@@ -159,7 +212,7 @@ struct QuickLookPopoverView: View {
                     .decorativeAccessibilityHidden()
 
                 Circle()
-                    .trim(from: 0, to: CGFloat(sessionProgress))
+                    .trim(from: 0, to: CGFloat(model.ringProgress))
                     .stroke(
                         LinearGradient(
                             colors: [heroAccent, heroSecondary],
@@ -170,34 +223,40 @@ struct QuickLookPopoverView: View {
                     )
                     .frame(width: 136, height: 136)
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: heroAccent.opacity(0.45), radius: 7)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: sessionProgress)
+                    .shadow(color: model.isMutedRing ? .clear : heroAccent.opacity(0.45), radius: 7)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: model.ringProgress)
                     .decorativeAccessibilityHidden()
 
                 VStack(spacing: 3) {
                     HStack(spacing: 4) {
-                        Image(systemName: coordinator.nextBreakKind.symbolName)
+                        Image(systemName: model.heroSymbolName)
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(heroAccent)
                             .decorativeAccessibilityHidden()
-                        Text(coordinator.nextBreakKind.displayTitle)
+                        Text(model.heroTitle)
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color.primary.opacity(0.76))
+                            .foregroundStyle(Color.primary.opacity(model.isMutedRing ? 0.64 : 0.76))
                             .lineLimit(1)
                     }
 
                     // Crisp identity transition eliminates ghosted/double-exposed digits mid-tick
-                    Text(TimeFormatting.formatCountdown(coordinator.secondsUntilNextBreak))
-                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                    Text(model.primaryReadout)
+                        .font(.system(size: model.primaryReadout.count > 6 ? 22 : 32, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                        .foregroundStyle(model.isMutedRing ? Color.primary.opacity(0.72) : Color.primary)
                         .contentTransition(.identity)
-                        .animation(nil, value: coordinator.secondsUntilNextBreak)
+                        .animation(nil, value: model.primaryReadout)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
 
-                    Text("Focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))")
+                    Text(model.subtitle)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.primary.opacity(0.72))
+                        .foregroundStyle(Color.primary.opacity(model.isMutedRing ? 0.60 : 0.72))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
+                .padding(.horizontal, 14)
             }
 
             ergonomicCycleDotsRow
@@ -207,11 +266,7 @@ struct QuickLookPopoverView: View {
         .padding(.horizontal, 12)
         .opticalGlass(.clear, cornerRadius: 16, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: false)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "Next break: \(coordinator.nextBreakKind.displayTitle) in "
-                + "\(TimeFormatting.formatDurationSummary(coordinator.secondsUntilNextBreak)), "
-                + "focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))"
-        )
+        .accessibilityLabel(model.heroAccessibilityLabel)
     }
 
     @ViewBuilder
@@ -262,41 +317,65 @@ struct QuickLookPopoverView: View {
         return 0
     }
 
-    // MARK: - Instant One-Click Wellness Micro-Trigger Bar
+    // MARK: - Instant One-Click Wellness Cue Preview Bar
 
+    @ViewBuilder
     private var wellnessMicroTriggerBar: some View {
-        HStack(spacing: 6) {
-            microTriggerButton(title: "Blink", icon: "eye", tint: DesignTokens.accentMint) {
-                coordinator.previewBuiltInWellness(.blink)
-            }
-            microTriggerButton(title: "Posture", icon: "arrow.up.and.down.circle", tint: DesignTokens.accentOrchid) {
-                coordinator.previewBuiltInWellness(.posture)
-            }
-            microTriggerButton(title: "Stand-Up", icon: "figure.stand", tint: DesignTokens.accentIndigo) {
-                coordinator.previewBuiltInWellness(.standUp)
+        let wellness = coordinator.settings.wellness
+        let hasAnyBuiltIn = wellness.blink.isEnabled || wellness.posture.isEnabled || wellness.standUp.isEnabled
+        if hasAnyBuiltIn {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("WELLNESS CUE PREVIEWS")
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .tracking(0.5)
+                    .foregroundStyle(Color.primary.opacity(0.52))
+                HStack(spacing: 6) {
+                    if wellness.blink.isEnabled {
+                        microTriggerButton(title: "Blink Cue", icon: "eye", tint: DesignTokens.textTeal) {
+                            coordinator.previewBuiltInWellness(.blink)
+                        }
+                    }
+                    if wellness.posture.isEnabled {
+                        microTriggerButton(title: "Posture", icon: "arrow.up.and.down.circle", tint: DesignTokens.accentOrchid) {
+                            coordinator.previewBuiltInWellness(.posture)
+                        }
+                    }
+                    if wellness.standUp.isEnabled {
+                        microTriggerButton(title: "Stand Cue", icon: "figure.walk", tint: Color.primary.opacity(0.72)) {
+                            coordinator.previewBuiltInWellness(.standUp)
+                        }
+                    }
+                }
             }
         }
     }
 
     private func microTriggerButton(title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(tint)
                     .decorativeAccessibilityHidden()
                 Text(title)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.90))
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color.primary.opacity(0.84))
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+            .padding(.vertical, 6)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.75))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme).opacity(0.85), lineWidth: 0.8)
+            )
         }
-        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
-        .help("Trigger \(title) wellness cue now")
-        .accessibilityLabel("Trigger \(title) wellness cue")
+        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
+        .help("Preview \(title) on screen without starting a full break")
+        .accessibilityLabel("Preview \(title)")
     }
 
     // MARK: - Screen Score Badge + 7-Day Mini Sparkline
@@ -388,10 +467,16 @@ struct QuickLookPopoverView: View {
         return values.isEmpty ? [Double(coordinator.currentScore.totalScore)] : values
     }
 
-    // MARK: - Context Banners (Undo / Deferred / Upcoming Planned)
+    // MARK: - Context Banners (Timer Status / Restart Confirm / Undo / Deferred / Upcoming Planned)
 
     @ViewBuilder
     private var contextBannerSection: some View {
+        if let banner = presentation.contextBanner {
+            timerStatusBanner(banner)
+        }
+        if confirmingRestart {
+            restartConfirmationBanner
+        }
         if let decision = coordinator.lastNaturalBreakDecision {
             naturalBreakUndoBanner(decision)
         }
@@ -400,6 +485,77 @@ struct QuickLookPopoverView: View {
         } else if let upcoming = coordinator.nextUpcomingPlannedBreak {
             upcomingPlannedRow(upcoming)
         }
+    }
+
+    private func timerStatusBanner(_ banner: TimerPresentationModel.ContextBanner) -> some View {
+        let tint: Color = banner.tone == .smartPaused ? DesignTokens.textAmber : Color.secondary
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: banner.symbolName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+                .padding(.top, 1)
+                .decorativeAccessibilityHidden()
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(banner.title)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                Text(banner.detail)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.primary.opacity(0.76))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(
+                    banner.tone == .smartPaused
+                        ? DesignTokens.textAmber.opacity(0.14)
+                        : DesignTokens.subtleSurface(for: colorScheme)
+                )
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(banner.title): \(banner.detail)")
+    }
+
+    private var restartConfirmationBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.clockwise.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(DesignTokens.textAmber)
+                .decorativeAccessibilityHidden()
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Restart focus cycle?")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                Text("Resets cycle progress and wellness timers.")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Color.primary.opacity(0.74))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            Button("Cancel") {
+                withAnimation(reduceMotion ? nil : MotionTokens.editorOption) {
+                    confirmingRestart = false
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .minimumHitTarget()
+            Button("Restart") {
+                confirmingRestart = false
+                coordinator.restartCycle()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(DesignTokens.ctaAmber)
+            .controlSize(.small)
+            .minimumHitTarget()
+            .accessibilityLabel("Confirm restart focus cycle")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14)))
+        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 
     private func naturalBreakUndoBanner(_ decision: NaturalBreakDecision) -> some View {
@@ -486,7 +642,13 @@ struct QuickLookPopoverView: View {
     // MARK: - Tactile Action Grid
 
     private var actionsSection: some View {
-        VStack(spacing: 8) {
+        let model = presentation
+        let canPostponeNow = model.canPostpone && coordinator.canPostponeToday
+        let canSkipNow = model.canAdvanceSkip && coordinator.canAdvanceSkipToday
+        let postponeBadge = MenuBarStateFormatter.quotaBadge(remaining: coordinator.postponesRemainingToday)
+        let skipBadge = MenuBarStateFormatter.quotaBadge(remaining: coordinator.advanceSkipsRemainingToday)
+
+        return VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Button {
                     coordinator.startNextBreakNow()
@@ -514,6 +676,8 @@ struct QuickLookPopoverView: View {
                     )
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
+                .disabled(!model.canStartBreakNow)
+                .opacity(model.canStartBreakNow ? 1.0 : 0.45)
                 .accessibilityLabel("Start break now")
 
                 Button {
@@ -525,46 +689,68 @@ struct QuickLookPopoverView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(DesignTokens.accentIndigo)
                             .decorativeAccessibilityHidden()
-                        Text("Stand")
+                        Text("Stand Break")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
-                .accessibilityLabel("Start stand-up break")
+                .disabled(!model.canStartBreakNow)
+                .opacity(model.canStartBreakNow ? 1.0 : 0.45)
+                .help("Start a full-screen stand-up break now")
+                .accessibilityLabel("Start full stand-up break")
             }
 
             HStack(spacing: 6) {
                 compactActionButton(
                     title: "+5m",
-                    accessibilityLabel: "Postpone break by 5 minutes",
-                    disabled: !coordinator.canPostponeToday
+                    subtitle: postponeBadge,
+                    accessibilityLabel: "Postpone break by 5 minutes, \(postponeBadge)",
+                    helpText: MenuBarStateFormatter.postponeHelpText(
+                        minutes: 5,
+                        remaining: coordinator.postponesRemainingToday,
+                        isStateEligible: model.canPostpone
+                    ),
+                    disabled: !canPostponeNow
                 ) {
                     coordinator.postponeBreak(by: 300)
                 }
 
                 if coordinator.settings.allowAdvanceSkip {
+                    let penalty = ScreenScoreCalculator.advanceSkipPenalty
                     compactActionButton(
-                        title: "Skip",
-                        accessibilityLabel: "Skip next break",
-                        disabled: !coordinator.canAdvanceSkipToday
+                        title: "Skip -\(penalty)",
+                        subtitle: skipBadge,
+                        accessibilityLabel: "Skip next break, minus \(penalty) Screen Score, \(skipBadge)",
+                        helpText: MenuBarStateFormatter.advanceSkipHelpText(
+                            remaining: coordinator.advanceSkipsRemainingToday,
+                            penalty: penalty,
+                            isStateEligible: model.canAdvanceSkip
+                        ),
+                        disabled: !canSkipNow
                     ) {
                         coordinator.skipOrAdvanceSkip()
                     }
                 } else {
                     compactActionButton(
                         title: "+15m",
-                        accessibilityLabel: "Postpone break by 15 minutes",
-                        disabled: !coordinator.canPostponeToday
+                        subtitle: postponeBadge,
+                        accessibilityLabel: "Postpone break by 15 minutes, \(postponeBadge)",
+                        helpText: MenuBarStateFormatter.postponeHelpText(
+                            minutes: 15,
+                            remaining: coordinator.postponesRemainingToday,
+                            isStateEligible: model.canPostpone
+                        ),
+                        disabled: !canPostponeNow
                     ) {
                         coordinator.postponeBreak(by: 900)
                     }
                 }
 
-                if isPausedOrStopped {
+                if model.showsResume {
                     Button {
                         coordinator.resumeManual()
                     } label: {
@@ -577,7 +763,7 @@ struct QuickLookPopoverView: View {
                         }
                         .foregroundStyle(Color.black.opacity(0.86))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.accentMint))
                     }
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
@@ -599,7 +785,7 @@ struct QuickLookPopoverView: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 8)
                     .overlay(alignment: .trailing) {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8.5, weight: .bold))
@@ -613,6 +799,9 @@ struct QuickLookPopoverView: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
                     )
+                    .disabled(!model.canPause)
+                    .opacity(model.canPause ? 1.0 : 0.45)
+                    .help(model.canPause ? "Pause break reminders" : "Pause is unavailable in the current state")
                     .accessibilityLabel("Pause duration menu")
                 }
 
@@ -628,7 +817,7 @@ struct QuickLookPopoverView: View {
                     Image(systemName: "timer")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(showingCustomBreakPicker ? DesignTokens.accentMint : Color.primary.opacity(0.85))
-                        .frame(width: 30, height: 26)
+                        .frame(width: 30, height: 32)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(showingCustomBreakPicker ? DesignTokens.accentTeal.opacity(0.20) : DesignTokens.subtleSurface(for: colorScheme))
@@ -682,20 +871,32 @@ struct QuickLookPopoverView: View {
 
     private func compactActionButton(
         title: String,
+        subtitle: String,
         accessibilityLabel: String,
+        helpText: String,
         disabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8))
+            VStack(spacing: 1) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(subtitle)
+                    .font(.system(size: 9, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color.primary.opacity(0.62))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4.5)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8))
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
         .accessibilityLabel(accessibilityLabel)
+        .help(helpText)
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1.0)
     }
@@ -707,10 +908,6 @@ struct QuickLookPopoverView: View {
             footerLink(title: "Stats", icon: "chart.bar.fill") {
                 coordinator.openSettings(tab: .stats)
                 coordinator.closeQuickLook()
-            }
-            Spacer()
-            footerLink(title: "Restart", icon: "arrow.clockwise") {
-                coordinator.restartCycle()
             }
             Spacer()
             footerLink(title: "Settings", icon: "gearshape.fill") {
@@ -744,42 +941,12 @@ struct QuickLookPopoverView: View {
 
     // MARK: - Helpers
 
-    private var headerStatusText: String {
-        if case .manualPaused(let until) = coordinator.engineState,
-           until != nil,
-           let remaining = coordinator.manualPauseRemainingSeconds,
-           remaining > 0 {
-            return "Paused · \(TimeFormatting.formatCountdown(remaining))"
-        }
-        return coordinator.engineState.statusLabel
-    }
-
-    private var sessionProgress: Double {
-        let target = Double(max(1, coordinator.settings.workIntervalMinutes * 60))
-        let rem = Double(coordinator.secondsUntilNextBreak)
-        return min(1.0, max(0.0, 1.0 - rem / target))
-    }
-
-    private var isPausedOrStopped: Bool {
-        switch coordinator.engineState {
-        case .manualPaused, .stopped: return true
-        default: return false
-        }
-    }
-
-    private var isActiveStatus: Bool {
-        switch coordinator.engineState {
-        case .running, .preBreakWarning, .onBreak: return true
-        default: return false
-        }
-    }
-
-    private var statusColor: Color {
-        switch coordinator.engineState {
-        case .running, .preBreakWarning: return DesignTokens.textMint
+    private func statusColor(for tone: TimerPresentationModel.VisualTone) -> Color {
+        switch tone {
+        case .running, .warning: return DesignTokens.textMint
         case .onBreak: return DesignTokens.textTeal
-        case .smartPaused, .holdingForInput: return DesignTokens.textAmber
-        case .manualPaused, .stopped, .idleAway, .outsideOfficeHours: return .secondary
+        case .smartPaused: return DesignTokens.textAmber
+        case .paused, .muted: return .secondary
         }
     }
 }

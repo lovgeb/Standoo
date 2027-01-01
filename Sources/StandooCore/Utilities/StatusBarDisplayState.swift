@@ -27,8 +27,10 @@ public struct StatusBarDisplayState: Equatable {
             resolvedSymbol = "moon.zzz"
         case .onBreak(let session):
             resolvedSymbol = session.kind.symbolName
-        case .idleAway, .outsideOfficeHours:
+        case .idleAway:
             resolvedSymbol = "eye.circle"
+        case .outsideOfficeHours:
+            resolvedSymbol = "clock.badge.xmark"
         case .preBreakWarning:
             resolvedSymbol = "eye.trianglebadge.exclamationmark"
         case .running, .holdingForInput:

@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import EventKit
 import Foundation
+import Observation
 import StandooCore
 
 public enum AutomationPermissionState: Equatable {
@@ -21,17 +22,18 @@ public enum AutomationAggregateState: Equatable {
 }
 
 @MainActor
-public final class SystemPermissionsManager: ObservableObject {
-    @Published public private(set) var screenRecordingGranted: Bool = false
-    @Published public private(set) var calendarState: CalendarPermissionState = .notDetermined
-    @Published public private(set) var automationStatuses: [String: AutomationPermissionState] = [:]
-    @Published public private(set) var deniedAutomationBundleIDs: Set<String> = []
-    @Published public private(set) var launchAtLoginStatus: LaunchAtLoginStatus = .notRegistered
-    @Published public var launchAtLoginMessage: String?
+@Observable
+public final class SystemPermissionsManager {
+    public private(set) var screenRecordingGranted: Bool = false
+    public private(set) var calendarState: CalendarPermissionState = .notDetermined
+    public private(set) var automationStatuses: [String: AutomationPermissionState] = [:]
+    public private(set) var deniedAutomationBundleIDs: Set<String> = []
+    public private(set) var launchAtLoginStatus: LaunchAtLoginStatus = .notRegistered
+    public var launchAtLoginMessage: String?
 
-    private let probeQueue = DispatchQueue(label: "com.lovgeb.Standoo.permissionsProbe", qos: .utility)
-    private var browserPreferencesProvider: (() -> [BrowserTrackingPreference])?
-    private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let probeQueue = DispatchQueue(label: "com.lovgeb.Standoo.permissionsProbe", qos: .utility)
+    @ObservationIgnored private var browserPreferencesProvider: (() -> [BrowserTrackingPreference])?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     public init() {
         refreshSyncStatuses()

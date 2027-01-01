@@ -16,7 +16,7 @@ private enum CustomReminderSheetMode: Identifiable {
 
 struct WellnessSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isMessageFieldFocused: Bool
 
@@ -769,7 +769,7 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
 
     @State private var isHovering = false
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -869,7 +869,7 @@ private struct CustomReminderEditorSheet: View {
     let onCancel: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     private let symbols = [
         "drop.fill", "figure.flexibility", "lungs.fill", "cup.and.saucer.fill",

@@ -22,7 +22,7 @@ struct PostureChoreographyView: View {
     var exitRequested: Bool = false
     var onFinished: (() -> Void)?
 
-    @ObservedObject private var motionPolicy = MotionPolicy.shared
+    private let motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 

@@ -49,7 +49,7 @@ struct OverlayAutoDismissBar: View {
     let horizontalInset: CGFloat
     var pauseAnimations: Bool = false
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     private var shouldReduceMotion: Bool {
         a11y.isReduceMotionEnabled || pauseAnimations

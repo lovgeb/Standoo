@@ -6,14 +6,14 @@ import UniformTypeIdentifiers
 
 struct SmartPauseSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject var permissions: SystemPermissionsManager
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    let permissions: SystemPermissionsManager
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var audioDevices: [AudioInputDeviceInfo] = []
 
     init(coordinator: AppCoordinator) {
         self._coordinator = Bindable(wrappedValue: coordinator)
-        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+        self.permissions = coordinator.permissions
     }
 
     private var disconnectedIgnoredMicUIDs: [String] {

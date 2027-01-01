@@ -408,7 +408,7 @@ enum OnboardingAtmospherePalette: Sendable {
 struct OnboardingAtmosphericMetalView: View {
     var palette: OnboardingAtmospherePalette = .blended
     var isAnimating: Bool = true
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         let effectiveAnimating = isAnimating && !a11y.isReduceMotionEnabled
@@ -620,7 +620,7 @@ struct ChromaticRippleView: View {
     var delay: Double = MotionTokens.rippleTriggerDelay
     var duration: Double = MotionTokens.rippleDuration
     var intensity: Double = 1.0
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         Group {
@@ -819,7 +819,7 @@ private struct ChromaticRippleCanvasFallback: View {
 struct AtmosphericGradientMetalView: View {
     let preset: AnimatedBackgroundPreset
     var isAnimating: Bool = true
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         let active = isAnimating && !a11y.isReduceMotionEnabled

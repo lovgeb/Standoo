@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Observation
 import StandooCore
 import SwiftUI
 
@@ -13,7 +14,7 @@ import SwiftUI
 /// - VoiceOver live announcements (`AccessibilityAnnouncer`) and `MotionPolicy` reduced-motion awareness.
 @MainActor
 public final class WellnessOverlayController {
-    private struct ActiveEntry: Identifiable {
+    fileprivate struct ActiveEntry: Identifiable {
         let id: String
         let presentationID = UUID()
         let reminder: DueWellnessReminder
@@ -23,14 +24,15 @@ public final class WellnessOverlayController {
         var timerScheduledAt: Date?
     }
 
-    private final class OverlayState: ObservableObject {
-        @Published var entries: [ActiveEntry] = []
-        @Published var placements: [String: MomentPlacementEngine.PlacedItem] = [:]
-        @Published var rippleTrigger: Int = 0
-        @Published var isRippleEnabled: Bool = false
-        @Published var soundVolume: Double = 0.65
-        @Published var playsAudio: Bool = true
-        @Published var pauseAnimations: Bool = false
+    @Observable
+    fileprivate final class OverlayState {
+        var entries: [ActiveEntry] = []
+        var placements: [String: MomentPlacementEngine.PlacedItem] = [:]
+        var rippleTrigger: Int = 0
+        var isRippleEnabled: Bool = false
+        var soundVolume: Double = 0.65
+        var playsAudio: Bool = true
+        var pauseAnimations: Bool = false
 
         var presentationSnapshots: [WellnessOverlayPresentationPolicy.EntrySnapshot] {
             entries.map {
@@ -537,7 +539,7 @@ public final class WellnessOverlayController {
     // MARK: - SwiftUI Full-Screen Overlay Stage
 
     private struct WellnessStageHostView: View {
-        @ObservedObject var state: OverlayState
+        let state: OverlayState
         let onCheckOff: (String) -> Void
         let onDismiss: (String) -> Void
         let onDockedChanged: (String, Bool) -> Void

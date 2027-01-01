@@ -5,37 +5,52 @@ import SwiftUI
 
 struct StatsDashboardView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject var permissions: SystemPermissionsManager
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    let permissions: SystemPermissionsManager
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var ringProgress: CGFloat = 0
     @State private var selectedDayKey: String?
+    @State private var weekOffset: Int = 0
+    @State private var displayedWeekStats: [DailyStats] = []
     @State private var scoreCache = SevenDayScoreCache()
     @State private var usageCache = UsageRankingCache()
 
     init(coordinator: AppCoordinator) {
         self._coordinator = Bindable(wrappedValue: coordinator)
-        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+        self.permissions = coordinator.permissions
     }
 
     var body: some View {
-        let stats = coordinator.todayStats
-        let score = coordinator.currentScore
-        let recent = coordinator.cachedRecentStats.isEmpty ? coordinator.recentSevenDaysStats() : coordinator.cachedRecentStats
+        let todayStats = coordinator.todayStats
+        let todayScore = coordinator.currentScore
+        let recent: [DailyStats] = weekOffset == 0
+            ? coordinator.recentSevenDaysStats()
+            : (displayedWeekStats.isEmpty ? coordinator.statsWeekWindow(weekOffset: weekOffset) : displayedWeekStats)
         let recentScores = scoreCache.scores(
             recentStats: recent,
-            todayDateKey: stats.dateKey,
-            todayScore: score.totalScore,
+            todayDateKey: todayStats.dateKey,
+            todayScore: todayScore.totalScore,
             targetIntervalMinutes: coordinator.settings.workIntervalMinutes
         )
-        let selectedDay = recent.first(where: { $0.dateKey == selectedDayKey }) ?? recent.last ?? stats
-        let apps = usageCache.topApps(from: stats)
-        let websites = usageCache.topWebsites(from: stats)
-        let isOverTarget = score.longestSessionSeconds > coordinator.settings.workIntervalMinutes * 60
+        let selectedDay = recent.first(where: { $0.dateKey == selectedDayKey }) ?? recent.last ?? todayStats
+        let isViewingToday = (selectedDay.dateKey == todayStats.dateKey)
+        let selectedScore = isViewingToday
+            ? todayScore
+            : ScreenScoreCalculator.calculate(
+                stats: selectedDay,
+                targetIntervalMinutes: coordinator.settings.workIntervalMinutes
+            )
+        let apps = usageCache.topApps(from: selectedDay)
+        let websites = usageCache.topWebsites(from: selectedDay)
+        let targetSeconds = coordinator.settings.workIntervalMinutes * 60
+        let isLongestOverTarget = selectedScore.longestSessionSeconds > targetSeconds
+        let isMedianOverTarget = selectedScore.medianSessionSeconds > targetSeconds
+        let canPageBackward = recent.first.map { coordinator.hasStatsBefore(dateKey: $0.dateKey) } ?? false
 
         SettingsPageContainer(tab: .stats) {
             Button {
                 coordinator.refreshRecentStats()
+                reloadDisplayedWeek(preservingSelection: true)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.clockwise")
@@ -59,41 +74,61 @@ struct StatsDashboardView: View {
             .minimumHitTarget()
         } content: {
             // Editorial Screen Score Hero Card
-            heroScoreCard(score: score, stats: stats)
+            heroScoreCard(score: selectedScore, stats: selectedDay, isToday: isViewingToday)
 
             // KPI Metric Cards Grid
             LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-                spacing: 12
+                columns: [
+                    GridItem(.flexible()),
+                    GridItem(.flexible()),
+                    GridItem(.flexible()),
+                    GridItem(.flexible()),
+                    GridItem(.flexible())
+                ],
+                spacing: 10
             ) {
                 metricCard(
                     title: "Screen Time",
-                    value: TimeFormatting.formatDurationSummary(stats.totalActiveSeconds),
+                    value: TimeFormatting.formatDurationSummary(selectedDay.totalActiveSeconds),
                     icon: "display",
                     color: DesignTokens.accentIndigo
                 )
                 metricCard(
                     title: "Breaks Taken",
-                    value: "\(stats.completedBreaks)",
+                    value: "\(selectedDay.completedBreaks)",
                     icon: "checkmark.circle.fill",
                     color: DesignTokens.accentMint
                 )
                 metricCard(
                     title: "Stand Breaks",
-                    value: "\(stats.standBreaksCompleted)",
+                    value: "\(selectedDay.standBreaksCompleted)",
                     icon: "figure.stand",
                     color: DesignTokens.accentWarmAmber
                 )
                 metricCard(
                     title: "Longest Session",
-                    value: TimeFormatting.formatDurationSummary(score.longestSessionSeconds),
+                    value: TimeFormatting.formatDurationSummary(selectedScore.longestSessionSeconds),
                     icon: "flame.fill",
-                    color: isOverTarget ? DesignTokens.accentCoral : DesignTokens.accentTeal
+                    color: isLongestOverTarget ? DesignTokens.accentCoral : DesignTokens.accentTeal
+                )
+                metricCard(
+                    title: "Median Session",
+                    value: TimeFormatting.formatDurationSummary(selectedScore.medianSessionSeconds),
+                    icon: "chart.bar.xaxis",
+                    color: isMedianOverTarget ? DesignTokens.accentCoral : DesignTokens.accentTeal
                 )
             }
 
             // 7-Day Smooth Trend Card
-            trendCard(recent: recent, recentScores: recentScores, selectedDay: selectedDay, todayScore: score)
+            trendCard(
+                recent: recent,
+                recentScores: recentScores,
+                selectedDay: selectedDay,
+                selectedScore: selectedScore,
+                todayScore: todayScore,
+                isViewingToday: isViewingToday,
+                canPageBackward: canPageBackward
+            )
 
             // Active Apps & Website Domains Side by Side
             HStack(alignment: .top, spacing: 14) {
@@ -102,14 +137,18 @@ struct StatsDashboardView: View {
                     icon: "app.badge.fill",
                     accent: DesignTokens.accentTeal,
                     items: apps,
-                    emptyText: "App focus breakdown appears automatically as you work."
+                    emptyText: isViewingToday
+                        ? "App focus breakdown appears automatically as you work."
+                        : "No app focus time recorded on \(Self.spokenDate(from: selectedDay.dateKey))."
                 )
                 usageListCard(
                     title: "Website Domains",
                     icon: "globe",
                     accent: DesignTokens.accentIndigo,
                     items: websites,
-                    emptyText: "Opt in to browsers below to log hostnames only (never paths)."
+                    emptyText: isViewingToday
+                        ? "Opt in to browsers below to log hostnames only (never paths)."
+                        : "No website domains recorded on \(Self.spokenDate(from: selectedDay.dateKey))."
                 )
             }
 
@@ -200,18 +239,26 @@ struct StatsDashboardView: View {
             }
         }
         .onAppear {
-            selectedDayKey = stats.dateKey
-            animateRing(to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
+            if selectedDayKey == nil {
+                selectedDayKey = todayStats.dateKey
+            }
+            animateRing(to: selectedScore.hasActivity ? CGFloat(selectedScore.totalScore) / 100.0 : 0)
             permissions.refreshAutomationStatuses(for: coordinator.settings.browserTracking)
         }
-        .onChange(of: score.totalScore) { _, newValue in
-            animateRing(to: score.hasActivity ? CGFloat(newValue) / 100.0 : 0)
+        .onChange(of: selectedDayKey) { _, _ in
+            animateRing(to: selectedScore.hasActivity ? CGFloat(selectedScore.totalScore) / 100.0 : 0)
+        }
+        .onChange(of: selectedScore.totalScore) { _, newValue in
+            animateRing(to: selectedScore.hasActivity ? CGFloat(newValue) / 100.0 : 0)
+        }
+        .onChange(of: selectedScore.hasActivity) { _, hasActivity in
+            animateRing(to: hasActivity ? CGFloat(selectedScore.totalScore) / 100.0 : 0)
         }
     }
 
     // MARK: - Hero Ring Card
 
-    private func heroScoreCard(score: ScreenScoreBreakdown, stats: DailyStats) -> some View {
+    private func heroScoreCard(score: ScreenScoreBreakdown, stats: DailyStats, isToday: Bool) -> some View {
         let accent = score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : DesignTokens.accentTeal
         return HStack(spacing: 24) {
             ZStack {
@@ -260,7 +307,7 @@ struct StatsDashboardView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text("Today's Screen Score")
+                    Text(isToday ? "Today's Screen Score" : Self.spokenDate(from: stats.dateKey))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                     Spacer()
                     Text(stats.dateKey)
@@ -379,29 +426,84 @@ struct StatsDashboardView: View {
         recent: [DailyStats],
         recentScores: [DailyScoreEntry],
         selectedDay: DailyStats,
-        todayScore: ScreenScoreBreakdown
+        selectedScore: ScreenScoreBreakdown,
+        todayScore: ScreenScoreBreakdown,
+        isViewingToday: Bool,
+        canPageBackward: Bool
     ) -> some View {
-        let selectedScore = ScreenScoreCalculator.calculate(
-            stats: selectedDay,
-            targetIntervalMinutes: coordinator.settings.workIntervalMinutes
-        )
         let activeEntries = recentScores.filter { entry in
             entry.totalScore > 0 || (entry.dateKey == coordinator.todayStats.dateKey && todayScore.hasActivity)
         }
+        let rangeSubtitle: String = {
+            guard let first = recent.first?.dateKey, let last = recent.last?.dateKey else {
+                return "Consistent short breaks compound into calmer, sharper afternoons."
+            }
+            if weekOffset == 0 {
+                return "Consistent short breaks compound into calmer, sharper afternoons."
+            }
+            return "\(Self.spokenDate(from: first)) – \(Self.spokenDate(from: last))"
+        }()
 
         return SettingsSectionCard {
             VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center) {
+                HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("7-Day Screen Score Trend")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .accessibilityAddTraits(.isHeader)
-                        Text("Consistent short breaks compound into calmer, sharper afternoons.")
+                        Text(rangeSubtitle)
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        AccessibleIconButton(
+                            accessibilityLabel: "Previous week",
+                            help: canPageBackward ? "Show previous 7 days" : "No earlier recorded stats",
+                            minHitTarget: 26
+                        ) {
+                            weekOffset -= 1
+                            reloadDisplayedWeek(preservingSelection: false)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 24, height: 24)
+                                .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
+                                .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canPageBackward)
+                        .opacity(canPageBackward ? 1.0 : 0.4)
+
+                        AccessibleIconButton(
+                            accessibilityLabel: "Next week",
+                            help: weekOffset < 0 ? "Show next 7 days" : "Already viewing current week",
+                            minHitTarget: 26
+                        ) {
+                            weekOffset = min(0, weekOffset + 1)
+                            reloadDisplayedWeek(preservingSelection: false)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 24, height: 24)
+                                .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
+                                .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(weekOffset >= 0)
+                        .opacity(weekOffset < 0 ? 1.0 : 0.4)
+
+                        if weekOffset < 0 || !isViewingToday {
+                            Button("Today") {
+                                weekOffset = 0
+                                displayedWeekStats = []
+                                selectedDayKey = coordinator.todayStats.dateKey
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .minimumHitTarget()
+                        }
+
                         SettingsPillBadge(
                             text: String(selectedDay.dateKey.suffix(5)),
                             color: .secondary
@@ -589,6 +691,15 @@ struct StatsDashboardView: View {
             }
             .padding(.bottom, 10)
         }
+    }
+
+    private func reloadDisplayedWeek(preservingSelection: Bool) {
+        let loaded = coordinator.statsWeekWindow(weekOffset: weekOffset)
+        displayedWeekStats = weekOffset == 0 ? [] : loaded
+        if preservingSelection, let current = selectedDayKey, loaded.contains(where: { $0.dateKey == current }) {
+            return
+        }
+        selectedDayKey = loaded.last?.dateKey ?? coordinator.todayStats.dateKey
     }
 
     private func animateRing(to target: CGFloat) {

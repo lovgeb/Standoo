@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingsRootView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var hoveredSidebarTab: SettingsTab?
@@ -402,7 +402,7 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -547,7 +547,7 @@ struct SettingsStepperRow: View {
     var formatValue: (Int) -> String = { "\($0)" }
 
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         SettingsRow(title: title, subtitle: subtitle) {

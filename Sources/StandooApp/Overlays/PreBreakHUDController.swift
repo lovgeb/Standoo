@@ -378,7 +378,7 @@ private struct PreBreakBannerView: View {
     let onDismiss: () -> Void
     let onHoverChanged: (Bool) -> Void
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @State private var glowPulse: Bool = false
 
     private var accent: Color {
@@ -529,7 +529,7 @@ private struct PreBreakBannerView: View {
 private struct CursorCountdownBadgeView: View {
     let secondsRemaining: Int
     var pauseAnimations: Bool = false
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     private var ringProgress: CGFloat {
         let clamped = max(0, min(15, secondsRemaining))
@@ -579,7 +579,7 @@ private struct OvertimeNudgeView: View {
     let onDismiss: () -> Void
     let onHoverChanged: (Bool) -> Void
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @State private var pulse: Bool = false
 
     var body: some View {

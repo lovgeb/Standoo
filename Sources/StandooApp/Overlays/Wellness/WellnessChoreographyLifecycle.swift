@@ -38,7 +38,7 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
     let onReduceMotionFallbackFinish: @MainActor () async -> Void
     let onExternalExitRequested: @MainActor () -> Void
 
-    @ObservedObject private var motionPolicy = MotionPolicy.shared
+    private let motionPolicy = MotionPolicy.shared
     @Environment(\.previewAnimationActive) private var previewActive
 
     private var effectivePlaying: Bool {
