@@ -15,9 +15,11 @@ enum OpticalGlassVariant: Sendable {
 enum OpticalCapabilities {
     /// True when running macOS 26+ where native SwiftUI `.glassEffect` is publicly available.
     static var supportsNativeLiquidGlass: Bool {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             return true
         }
+        #endif
         return false
     }
 
@@ -96,13 +98,21 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
                 content
                     .background(frostedChipBackground)
                     .overlay(specularRimOverlay)
-            } else if #available(macOS 26.0, *) {
-                applyNativeGlass(to: content)
-                    .overlay(specularRimOverlay)
             } else {
+                #if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    applyNativeGlass(to: content)
+                        .overlay(specularRimOverlay)
+                } else {
+                    content
+                        .background(legacyFourLayerBackground)
+                        .overlay(specularRimOverlay)
+                }
+                #else
                 content
                     .background(legacyFourLayerBackground)
                     .overlay(specularRimOverlay)
+                #endif
             }
         }
         .shadow(
@@ -127,6 +137,7 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
         .clipShape(shape)
     }
 
+    #if compiler(>=6.2)
     @available(macOS 26.0, *)
     @ViewBuilder
     private func applyNativeGlass(to content: Content) -> some View {
@@ -139,6 +150,7 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
             content.glassEffect(.regular.tint(color).interactive(interactive), in: shape)
         }
     }
+    #endif
 
     private var legacyFourLayerBackground: some View {
         ZStack {
