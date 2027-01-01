@@ -722,7 +722,6 @@ public struct AppSettings: Codable, Equatable {
 
     // General & Onboarding
     public var hasCompletedOnboarding: Bool
-    public var launchAtLogin: Bool
     public var menuBarDisplayMode: MenuBarDisplayMode
 
     // Break Engine
@@ -815,7 +814,6 @@ public struct AppSettings: Codable, Equatable {
     public init(
         schemaVersion: Int = AppSettings.currentSchemaVersion,
         hasCompletedOnboarding: Bool,
-        launchAtLogin: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
         preset: BreakPreset,
         workIntervalMinutes: Int,
@@ -887,7 +885,6 @@ public struct AppSettings: Codable, Equatable {
     ) {
         self.schemaVersion = schemaVersion
         self.hasCompletedOnboarding = hasCompletedOnboarding
-        self.launchAtLogin = launchAtLogin
         self.menuBarDisplayMode = menuBarDisplayMode
         self.preset = preset
         self.workIntervalMinutes = workIntervalMinutes
@@ -960,7 +957,7 @@ public struct AppSettings: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
-        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode
+        case hasCompletedOnboarding, menuBarDisplayMode
         case preset, workIntervalMinutes, shortBreakSeconds, longBreakEnabled, longBreakEveryNBreaks, longBreakSeconds
         case standBreakEnabled, standBreakEveryNBreaks, standBreakSeconds
         case showPreBreakWarning, preBreakWarningSeconds, preBreakVisibleSeconds, showCursorCountdown
@@ -982,7 +979,6 @@ public struct AppSettings: Codable, Equatable {
 
     public static let `default` = AppSettings(
         hasCompletedOnboarding: false,
-        launchAtLogin: false,
         menuBarDisplayMode: .iconAndTime,
         preset: .standooErgonomic,
         workIntervalMinutes: 20,
@@ -1073,7 +1069,6 @@ extension AppSettings {
 
         // General & Onboarding
         self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? d.hasCompletedOnboarding
-        self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         self.menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? d.menuBarDisplayMode
 
         // Break Engine

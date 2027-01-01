@@ -505,26 +505,6 @@ struct GlassOrbView<Content: View>: View {
     }
 }
 
-// MARK: - GlassRippleView (1.4s Display P3 RGB dispersion wrapper)
-
-struct GlassRippleView: View {
-    var trigger: Int
-    var cornerRadius: CGFloat = 30
-    var delay: Double = MotionTokens.rippleTriggerDelay
-    var duration: Double = MotionTokens.rippleDuration
-    var intensity: Double = 1.0
-
-    var body: some View {
-        ChromaticRippleView(
-            trigger: trigger,
-            cornerRadius: cornerRadius,
-            delay: delay,
-            duration: duration,
-            intensity: intensity
-        )
-    }
-}
-
 // MARK: - MomentBackdropView (L6 smooth-max radial darkening cutout supporting multi-orb morphing)
 
 struct MomentLight: Identifiable, Sendable, Equatable {
@@ -825,51 +805,7 @@ extension View {
     }
 }
 
-// MARK: - Motion-Aware Modifiers (EntranceEffect & SelectableTile)
-
-struct EntranceEffectModifier: ViewModifier {
-    var shown: Bool
-    var offsetY: CGFloat = 12
-    var initialScale: CGFloat = 0.94
-    var initialBlur: CGFloat = 6
-    var delay: Double = 0
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
-
-    func body(content: Content) -> some View {
-        let rm = a11y.isReduceMotionEnabled
-        content
-            .opacity(shown ? 1.0 : 0.0)
-            .scaleEffect((rm || shown) ? 1.0 : initialScale)
-            .offset(y: (rm || shown) ? 0.0 : offsetY)
-            .blur(radius: (rm || shown) ? 0.0 : initialBlur)
-            .animation(
-                rm
-                    ? .easeInOut(duration: 0.2)
-                    : MotionTokens.customLightBounce.delay(delay),
-                value: shown
-            )
-    }
-}
-
-extension View {
-    func entranceEffect(
-        shown: Bool,
-        offsetY: CGFloat = 12,
-        initialScale: CGFloat = 0.94,
-        initialBlur: CGFloat = 6,
-        delay: Double = 0
-    ) -> some View {
-        modifier(
-            EntranceEffectModifier(
-                shown: shown,
-                offsetY: offsetY,
-                initialScale: initialScale,
-                initialBlur: initialBlur,
-                delay: delay
-            )
-        )
-    }
-}
+// MARK: - Motion-Aware Modifiers (SelectableTile)
 
 /// LookAway `SelectableTileModifier` continuous rounded selection frame.
 struct SelectableTileModifier: ViewModifier {

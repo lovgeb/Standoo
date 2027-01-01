@@ -1,5 +1,3 @@
-import Foundation
-
 /// Pure-Foundation cache key and sizing helpers for pre-rendered Split-the-Screen textures.
 public struct SplitTextureCacheKey: Hashable, Sendable {
     public let preset: SplitTexturePreset

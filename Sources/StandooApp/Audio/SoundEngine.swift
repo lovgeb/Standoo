@@ -118,7 +118,6 @@ public final class SoundEngine: @unchecked Sendable {
     private var configObserver: NSObjectProtocol?
 
     private var _muteNonCriticalDuringScreenRecording: Bool = true
-    private var _manualScreenCaptureActive: Bool = false
     private var _isScreenCaptureActiveProvider: (() -> Bool)?
 
     public var muteNonCriticalDuringScreenRecording: Bool {
@@ -149,10 +148,8 @@ public final class SoundEngine: @unchecked Sendable {
 
     public var isScreenCaptureActive: Bool {
         stateLock.lock()
-        let manual = _manualScreenCaptureActive
         let provider = _isScreenCaptureActiveProvider
         stateLock.unlock()
-        if manual { return true }
         return provider?() ?? false
     }
 
@@ -176,12 +173,6 @@ public final class SoundEngine: @unchecked Sendable {
         if let observer = configObserver {
             NotificationCenter.default.removeObserver(observer)
         }
-    }
-
-    public func setScreenCaptureActive(_ active: Bool) {
-        stateLock.lock()
-        _manualScreenCaptureActive = active
-        stateLock.unlock()
     }
 
     public func shouldMute(_ cue: AcousticCue) -> Bool {
@@ -300,32 +291,6 @@ public final class SoundEngine: @unchecked Sendable {
     ) {
         let cue = AcousticCue.onboardingTrack(trackIndex)
         playCue(cue, volume: volume, respectsSyncDelay: false, onBeat: onBeat, onComplete: onComplete)
-    }
-
-    /// Cancels all pending delayed cues/beat callbacks and stops active voices cleanly.
-    public func stopAll() {
-        stateLock.lock()
-        playbackToken &+= 1
-        let itemsToCancel = scheduledWorkItems
-        scheduledWorkItems.removeAll()
-        stopWorkItem?.cancel()
-        stopWorkItem = nil
-        stateLock.unlock()
-
-        for item in itemsToCancel {
-            item.cancel()
-        }
-
-        audioQueue.async { [weak self] in
-            guard let self = self else { return }
-            for voice in self.voices where voice.isPlaying {
-                voice.stop()
-            }
-            self.activeVoicePlayCount = 0
-            if self.engine.isRunning {
-                self.engine.stop()
-            }
-        }
     }
 
     // MARK: - Scheduling & Hardened Lazy Lifecycle

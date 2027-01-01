@@ -1,5 +1,3 @@
-import Foundation
-
 public struct DailyScoreEntry: Equatable, Identifiable {
     public let dateKey: String
     public let totalScore: Int

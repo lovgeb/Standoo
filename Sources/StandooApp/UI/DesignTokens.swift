@@ -15,23 +15,8 @@ enum DesignTokens {
     static let textCoral = adaptiveColor(SemanticColorCatalog.textCoral)
     static let controlTrack = adaptiveColor(SemanticColorCatalog.controlTrack)
 
-    /// Adaptive Overnight badge background fill (14% light, 16% dark).
-    static let overnightPillFill = Color(nsColor: NSColor(name: nil) { appearance in
-        let match = appearance.bestMatch(from: [
-            .aqua,
-            .darkAqua,
-            .accessibilityHighContrastAqua,
-            .accessibilityHighContrastDarkAqua
-        ])
-        let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-        let srgb = isDark ? SemanticColorCatalog.overnightPillDarkFill : SemanticColorCatalog.overnightPillLightFill
-        return nsColor(from: srgb)
-    })
-
     // Overlay scrims and high-contrast overlay colors
     static let overlayScrimBase = color(from: SemanticColorCatalog.overlayScrimBase)
-    static let overlayMint = color(from: SemanticColorCatalog.textMint.dark)
-    static let overlayAmber = color(from: SemanticColorCatalog.textAmber.dark)
     static let overlayPillScrim = color(from: SemanticColorCatalog.overlayPillScrim)
 
     // Backwards-compatible aliases routed to adaptive foreground tokens
@@ -44,17 +29,10 @@ enum DesignTokens {
     // LookAway optical glow accents
     static let accentOrchid = Color(red: 0.894, green: 0.427, blue: 0.902)    // #E46DE6
     static let accentWarmAmber = Color(red: 0.933, green: 0.494, blue: 0.208) // #EE7E35
-    static let accentMagenta = Color(red: 1.0, green: 0.369, blue: 0.596)     // #FF5E98
     static let accentNoteGold = Color(red: 1.0, green: 0.863, blue: 0.596)    // #FFDC98
 
     static let softGradient = LinearGradient(
         colors: [textTeal, textMint],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-
-    static let opticalAuraGradient = LinearGradient(
-        colors: [accentOrchid, accentWarmAmber],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -107,86 +85,17 @@ enum DesignTokens {
 
     enum Typography {
         // Dynamic-scaling semantic tokens (origin/main WCAG 2.2 AA)
-        static let heroTitle: Font = .largeTitle.weight(.semibold)
-        static let sectionTitle: Font = .title2.weight(.bold)
-        static let cardTitle: Font = .headline
-        static let bodyEmphasis: Font = .body.weight(.semibold)
-        static let bodyRegular: Font = .body
-        static let subheadlineEmphasis: Font = .subheadline.weight(.semibold)
         static let subheadline: Font = .subheadline
-        static let calloutEmphasis: Font = .callout.weight(.semibold)
         static let captionEmphasis: Font = .caption.weight(.semibold)
         static let caption: Font = .caption
         static let caption2Emphasis: Font = .caption2.weight(.semibold)
-        static let caption2: Font = .caption2
         static let monospacedCode: Font = .caption.monospaced()
-        static let shortcutBadge: Font = .caption.weight(.semibold).monospaced()
-        static let scoreValue: Font = .title.weight(.bold)
-        static let metricValue: Font = .title3.weight(.bold)
-        static let compactCountdown: Font = .title3.weight(.semibold)
 
         // Spatial display & LookAway editorial tokens
-        static let heroCountdown: Font = .system(size: 72, weight: .light, design: .rounded)
-        static let heroTimer: Font = .system(size: 28, weight: .semibold, design: .rounded)
-        static let screenTitle: Font = .system(size: 32, weight: .semibold, design: .rounded)
         static let editorialItalic: Font = .system(size: 32, weight: .regular, design: .serif).italic()
-        static let body: Font = .body
-        static let bodyMedium: Font = .body.weight(.medium)
-        static let microLabel: Font = .system(size: 10.5, weight: .semibold, design: .rounded)
-        static let badge: Font = .system(size: 10, weight: .bold, design: .rounded)
-
-        static func scaledFont(
-            size: CGFloat,
-            weight: Font.Weight = .regular,
-            design: Font.Design = .default
-        ) -> Font {
-            .system(size: size, weight: weight, design: design)
-        }
-    }
-
-    // MARK: - Spatial Elevation & Surface Constants (REA doc 02)
-
-    enum Elevation {
-        static let cardShadowRadius: CGFloat = 16
-        static let cardShadowY: CGFloat = 8
-        static let cardShadowOpacity: Double = 0.20
-
-        static let capsuleShadowRadius: CGFloat = 8
-        static let capsuleShadowY: CGFloat = 2
-        static let capsuleDarkShadowOpacity: Double = 0.40
-        static let capsuleLightShadowOpacity: Double = 0.15
-
-        static let innerHighlightRadius: CGFloat = 2
-        static let innerHighlightY: CGFloat = 1
-        static let innerHighlightDarkOpacity: Double = 0.25
-        static let innerHighlightLightOpacity: Double = 0.10
-    }
-
-    enum Spacing {
-        static let xs: CGFloat = 4
-        static let sm: CGFloat = 8
-        static let md: CGFloat = 12
-        static let lg: CGFloat = 16
-        static let xl: CGFloat = 24
-        static let xxl: CGFloat = 32
-    }
-
-    enum Radius {
-        static let small: CGFloat = 8
-        static let control: CGFloat = 10
-        static let tile: CGFloat = 12
-        static let card: CGFloat = 16
-        static let modal: CGFloat = 22
     }
 
     // MARK: - Adaptive Semantic Surfaces
-
-    static func windowPaneBackground(for colorScheme: ColorScheme) -> Color {
-        if colorScheme == .dark {
-            return Color.black.opacity(0.20)
-        }
-        return Color.white.opacity(0.30)
-    }
 
     static func subtleSurface(for colorScheme: ColorScheme) -> Color {
         if colorScheme == .dark {
@@ -321,50 +230,6 @@ struct GlassCardModifier: ViewModifier {
 extension View {
     func glassCard(cornerRadius: CGFloat = 14, padding: CGFloat = 14) -> some View {
         modifier(GlassCardModifier(cornerRadius: cornerRadius, paddingAmount: padding))
-    }
-
-    func liquidGlassCard(
-        cornerRadius: CGFloat = 16,
-        padding: CGFloat = 14,
-        variant: OpticalGlassVariant = .regular,
-        interactive: Bool = false,
-        showsAmbientGlow: Bool = true
-    ) -> some View {
-        self
-            .padding(padding)
-            .opticalGlass(
-                variant,
-                cornerRadius: cornerRadius,
-                interactive: interactive,
-                showsSpecularRim: true,
-                showsDropShadow: true,
-                showsAmbientGlow: showsAmbientGlow
-            )
-    }
-
-    func floatingCardShadow(colorScheme: ColorScheme) -> some View {
-        let opacity = colorScheme == .dark
-            ? DesignTokens.Elevation.cardShadowOpacity * 1.4
-            : DesignTokens.Elevation.cardShadowOpacity * 0.8
-        return self.shadow(
-            color: .black.opacity(opacity),
-            radius: DesignTokens.Elevation.cardShadowRadius,
-            x: 0,
-            y: DesignTokens.Elevation.cardShadowY
-        )
-    }
-
-    func capsuleShadow(colorScheme: ColorScheme) -> some View {
-        self.shadow(
-            color: .black.opacity(
-                colorScheme == .dark
-                    ? DesignTokens.Elevation.capsuleDarkShadowOpacity
-                    : DesignTokens.Elevation.capsuleLightShadowOpacity
-            ),
-            radius: DesignTokens.Elevation.capsuleShadowRadius,
-            x: 0,
-            y: DesignTokens.Elevation.capsuleShadowY
-        )
     }
 }
 

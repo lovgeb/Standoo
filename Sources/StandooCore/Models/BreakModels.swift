@@ -267,29 +267,16 @@ public struct StandUpErgonomicPrompt: Codable, Equatable, Sendable, Identifiable
 }
 
 public struct ReminderCoPlacementSlot: Equatable, Sendable {
-    public let reminderID: UUID
-    public let sourceId: String
-    public let slotIndex: Int
     /// Symmetric horizontal parking slot (`index - (count - 1) * 0.5`, e.g. `-0.5, +0.5` or `-1, 0, +1`).
     public let parkedSlot: Double
-    /// Normalized offset multiplier derived from `parkedSlot`.
-    public let horizontalOffsetFactor: Double
     /// True when another parked pill is currently active/expanded and this pill should step aside.
     public let isSteppedAside: Bool
 
     public init(
-        reminderID: UUID,
-        sourceId: String,
-        slotIndex: Int,
         parkedSlot: Double,
-        horizontalOffsetFactor: Double,
         isSteppedAside: Bool
     ) {
-        self.reminderID = reminderID
-        self.sourceId = sourceId
-        self.slotIndex = slotIndex
         self.parkedSlot = parkedSlot
-        self.horizontalOffsetFactor = horizontalOffsetFactor
         self.isSteppedAside = isSteppedAside
     }
 }
@@ -314,16 +301,7 @@ public enum ReminderGathering {
     public static let longLookaheadSeconds = 600
     public static let preBreakAvoidanceSeconds = 8
     public static let recentLookbackSeconds: TimeInterval = 8.0
-    public static let mergeDelaySeconds: TimeInterval = 3.0
-    public static let microSpacingSeconds: TimeInterval = 0.1
-    public static let autoDismissSeconds: TimeInterval = 3.5
-    public static let holdReleaseGateSeconds: TimeInterval = 3.4
-    public static let sameHoldMinReplaceSeconds: TimeInterval = 6.5
-    public static let heldQueueDelaySeconds: TimeInterval = 5.0
-    public static let minimizedDrainIntervalSeconds: TimeInterval = 0.45
     public static let sessionResetThresholdSeconds: TimeInterval = 3600.0
-    public static let pairMinimumSpacingPoints: Double = 24.0
-    public static let edgeGuardPoints: Double = 8.0
 
     /// Idempotent merge keeping the latest entry per `sourceId` while preserving first-seen order.
     public static func deduplicate(_ reminders: [DueWellnessReminder]) -> [DueWellnessReminder] {
@@ -354,11 +332,7 @@ public enum ReminderGathering {
             let slot = Double(index) - center
             let steppedAside = activeSourceID.map { $0 != reminder.sourceId } ?? false
             return ReminderCoPlacementSlot(
-                reminderID: reminder.id,
-                sourceId: reminder.sourceId,
-                slotIndex: index,
                 parkedSlot: slot,
-                horizontalOffsetFactor: slot,
                 isSteppedAside: steppedAside
             )
         }

@@ -23,17 +23,6 @@ extension View {
     }
 }
 
-// MARK: - Decorative Symbol
-
-struct DecorativeSymbol: View {
-    let systemName: String
-
-    var body: some View {
-        Image(systemName: systemName)
-            .decorativeAccessibilityHidden()
-    }
-}
-
 // MARK: - Accessible Icon Button (WCAG 2.2 SC 1.1.1, SC 2.5.8, SC 4.1.2)
 
 struct AccessibleIconButton<LabelContent: View>: View {
@@ -73,30 +62,6 @@ struct AccessibleIconButton<LabelContent: View>: View {
                 .minimumHitTarget(minSize: minHitTarget)
         }
         .accessibilityLabel(accessibilityLabel)
-    }
-}
-
-// MARK: - Dismiss Icon Button (WCAG 2.2 SC 1.1.1, SC 2.5.8)
-
-struct DismissIconButton: View {
-    let label: String
-    let action: () -> Void
-
-    init(label: String = "Dismiss", action: @escaping () -> Void) {
-        self.label = label
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-                .minimumHitTarget(minSize: 24)
-        }
-        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-        .accessibilityLabel(label)
-        .help(label)
     }
 }
 
@@ -169,39 +134,6 @@ struct ScopedRowActionButton: View {
     var body: some View {
         Button(title, role: role, action: action)
             .accessibilityLabel(accessibilityLabel)
-    }
-}
-
-// MARK: - Accessible Step Indicator (WCAG 2.2 SC 1.1.1, SC 1.4.1)
-
-struct AccessibleStepIndicator: View {
-    let currentStep: Int // 1-based
-    let totalSteps: Int
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                ForEach(1...max(1, totalSteps), id: \.self) { step in
-                    if step == currentStep {
-                        Capsule()
-                            .fill(DesignTokens.ctaTeal)
-                            .frame(width: 20, height: 8)
-                    } else {
-                        Circle()
-                            .strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
-                            .background(Circle().fill(DesignTokens.controlTrack.opacity(0.25)))
-                            .frame(width: 8, height: 8)
-                    }
-                }
-            }
-            .decorativeAccessibilityHidden()
-
-            Text("Step \(currentStep) of \(totalSteps)")
-                .font(DesignTokens.Typography.captionEmphasis)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(currentStep) of \(totalSteps)")
     }
 }
 
@@ -374,23 +306,18 @@ struct AccessibleIconPicker: View {
 
 struct AccessibleStatusIcon: View {
     enum Status {
-        case granted
-        case notGranted
         case succeeded
         case failed
 
         var symbolName: String {
             switch self {
-            case .granted, .succeeded: return "checkmark.circle.fill"
-            case .notGranted: return "circle.dashed"
+            case .succeeded: return "checkmark.circle.fill"
             case .failed: return "exclamationmark.triangle.fill"
             }
         }
 
         var label: String {
             switch self {
-            case .granted: return "Granted"
-            case .notGranted: return "Not granted"
             case .succeeded: return "Succeeded"
             case .failed: return "Failed"
             }
@@ -398,8 +325,7 @@ struct AccessibleStatusIcon: View {
 
         var color: Color {
             switch self {
-            case .granted, .succeeded: return DesignTokens.textMint
-            case .notGranted: return .secondary
+            case .succeeded: return DesignTokens.textMint
             case .failed: return DesignTokens.textCoral
             }
         }

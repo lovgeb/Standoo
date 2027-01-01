@@ -57,15 +57,3 @@ enum OverlayPanelFactory {
         return panel
     }
 }
-
-@MainActor
-extension NSPanel {
-    func fadeIn(duration: TimeInterval = 0.25) {
-        alphaValue = 0
-        orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = duration
-            self.animator().alphaValue = 1
-        }
-    }
-}
