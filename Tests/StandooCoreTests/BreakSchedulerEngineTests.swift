@@ -534,12 +534,12 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
         // Complete stand-up break emits .breakEnd and .standBreakEnd
         var settings = AppSettings.default
-        settings.standBreakSeconds = 15
+        settings.standBreakSeconds = 30
         let completeEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
         _ = completeEngine.startStandBreakNow(now: baseDate)
         var t = baseDate!
         var endTriggers: [AutomationTrigger] = []
-        for _ in 0..<15 {
+        for _ in 0..<30 {
             t = t.addingTimeInterval(1)
             endTriggers.append(contentsOf: automationTriggers(in: completeEngine.tick(now: t, snapshot: ActivitySnapshot())))
         }
