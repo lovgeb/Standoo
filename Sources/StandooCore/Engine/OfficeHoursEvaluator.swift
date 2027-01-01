@@ -81,3 +81,42 @@ public enum OfficeHoursEvaluator {
         return nil
     }
 }
+
+public struct OfficeHoursMinuteCache {
+    private var cachedMinuteBucket: Int64?
+    private var cachedConfig: OfficeHoursConfig?
+    private var cachedTimeZone: TimeZone?
+    private var cachedCalendarIdentifier: Calendar.Identifier?
+    private var cachedResult: Bool = true
+
+    public private(set) var evaluationCount: Int = 0
+
+    public init() {}
+
+    public mutating func isWithinOfficeHours(
+        at date: Date,
+        config: OfficeHoursConfig,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard config.isEnabled else { return true }
+
+        let minuteBucket = Int64(floor(date.timeIntervalSinceReferenceDate / 60.0))
+        let isCacheHit =
+            cachedMinuteBucket == minuteBucket
+            && cachedConfig == config
+            && cachedTimeZone == calendar.timeZone
+            && cachedCalendarIdentifier == calendar.identifier
+        if isCacheHit {
+            return cachedResult
+        }
+
+        evaluationCount += 1
+        let result = OfficeHoursEvaluator.isWithinOfficeHours(at: date, config: config, calendar: calendar)
+        cachedMinuteBucket = minuteBucket
+        cachedConfig = config
+        cachedTimeZone = calendar.timeZone
+        cachedCalendarIdentifier = calendar.identifier
+        cachedResult = result
+        return result
+    }
+}

@@ -7,6 +7,14 @@ public final class SmartPauseEvaluator {
     private var wasEngagedLastTick: Bool = false
     public private(set) var isActiveEngagementOrCooldown: Bool = false
 
+    private var cachedExcludedMeetingArray: [String]?
+    private var cachedExcludedMeetingSet: Set<String> = []
+    private var cachedIgnoredMicArray: [String]?
+    private var cachedIgnoredMicSet: Set<String> = []
+    private var cachedExcludedRecordingArray: [String]?
+    private var cachedExcludedRecordingSet: Set<String> = []
+    public private(set) var exclusionSetRebuildCount: Int = 0
+
     public init() {}
 
     public func reset() {
@@ -72,12 +80,23 @@ public final class SmartPauseEvaluator {
             reasons.insert(.focusFilter)
         }
 
-        if settings.pauseDuringMeetings {
-            let excludedMeetingApps = Set(settings.excludedMeetingBundleIDs)
+        let hasCandidateMic = snapshot.isMicActive
+        let hasCandidateCamera = settings.pauseOnCameraOnly && snapshot.isCameraActive
+        if settings.pauseDuringMeetings && (hasCandidateMic || hasCandidateCamera) {
+            let excludedMeetingApps = excludedMeetingSet(for: settings.excludedMeetingBundleIDs)
             let isFrontmostExcluded = snapshot.frontmostAppBundleID.map { excludedMeetingApps.contains($0) } ?? false
 
-            let ignoredMics = Set(settings.ignoredMicUIDs)
-            let nonIgnoredMicActive = snapshot.isMicActive && (snapshot.activeMicUIDs.isEmpty || snapshot.activeMicUIDs.contains { !ignoredMics.contains($0) })
+            let nonIgnoredMicActive: Bool
+            if hasCandidateMic {
+                if snapshot.activeMicUIDs.isEmpty {
+                    nonIgnoredMicActive = true
+                } else {
+                    let ignoredMics = ignoredMicSet(for: settings.ignoredMicUIDs)
+                    nonIgnoredMicActive = snapshot.activeMicUIDs.contains { !ignoredMics.contains($0) }
+                }
+            } else {
+                nonIgnoredMicActive = false
+            }
 
             let micTriggersMeeting: Bool
             if !nonIgnoredMicActive {
@@ -93,15 +112,16 @@ public final class SmartPauseEvaluator {
                 micTriggersMeeting = !isFrontmostExcluded
             }
 
-            let cameraTriggersMeeting = settings.pauseOnCameraOnly && snapshot.isCameraActive && !isFrontmostExcluded
+            let cameraTriggersMeeting = hasCandidateCamera && !isFrontmostExcluded
 
             if micTriggersMeeting || cameraTriggersMeeting {
                 reasons.insert(.meeting)
             }
         }
 
-        if settings.pauseDuringScreenRecording {
-            let excludedRecorders = Set(settings.excludedRecordingBundleIDs)
+        let hasCandidateRecorder = !snapshot.activeScreenRecorderBundleIDs.isEmpty || snapshot.screenRecordingAppName != nil
+        if settings.pauseDuringScreenRecording && hasCandidateRecorder {
+            let excludedRecorders = excludedRecordingSet(for: settings.excludedRecordingBundleIDs)
             if !snapshot.activeScreenRecorderBundleIDs.isEmpty {
                 if snapshot.activeScreenRecorderBundleIDs.contains(where: { !excludedRecorders.contains($0) }) {
                     reasons.insert(.screenRecording)
@@ -255,5 +275,32 @@ public final class SmartPauseEvaluator {
             }
         }
         return false
+    }
+
+    private func excludedMeetingSet(for bundleIDs: [String]) -> Set<String> {
+        if cachedExcludedMeetingArray != bundleIDs {
+            cachedExcludedMeetingArray = bundleIDs
+            cachedExcludedMeetingSet = Set(bundleIDs)
+            exclusionSetRebuildCount += 1
+        }
+        return cachedExcludedMeetingSet
+    }
+
+    private func ignoredMicSet(for micUIDs: [String]) -> Set<String> {
+        if cachedIgnoredMicArray != micUIDs {
+            cachedIgnoredMicArray = micUIDs
+            cachedIgnoredMicSet = Set(micUIDs)
+            exclusionSetRebuildCount += 1
+        }
+        return cachedIgnoredMicSet
+    }
+
+    private func excludedRecordingSet(for bundleIDs: [String]) -> Set<String> {
+        if cachedExcludedRecordingArray != bundleIDs {
+            cachedExcludedRecordingArray = bundleIDs
+            cachedExcludedRecordingSet = Set(bundleIDs)
+            exclusionSetRebuildCount += 1
+        }
+        return cachedExcludedRecordingSet
     }
 }

@@ -13,7 +13,12 @@ public final class BreakSchedulerEngine {
     }
 
     public private(set) var state: EngineState = .running
-    public private(set) var dailyStats: DailyStats
+    public private(set) var dailyStats: DailyStats {
+        didSet {
+            statsRevision &+= 1
+        }
+    }
+    public private(set) var statsRevision: Int = 0
     public private(set) var elapsedWorkSeconds: Int = 0
     public private(set) var completedBreaksInCycle: Int = 0
     public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
@@ -23,6 +28,14 @@ public final class BreakSchedulerEngine {
     public let wellnessEngine = WellnessReminderEngine()
 
     private var calendar: Calendar
+    private var cachedDayContext: CalendarDayContext
+    private var officeHoursCache = OfficeHoursMinuteCache()
+    private var screenScoreCache = ScreenScoreCache()
+
+    public var screenScoreCalculationCount: Int { screenScoreCache.calculationCount }
+    public private(set) var dayContextRebuildCount: Int = 0
+    public var officeHoursEvaluationCount: Int { officeHoursCache.evaluationCount }
+
     private var lastTickDate: Date?
     private var manualPauseUntil: Date?
     private var isManuallyPaused: Bool = false
@@ -48,8 +61,9 @@ public final class BreakSchedulerEngine {
     ) {
         self.settings = settings
         self.calendar = calendar
-        let dateKey = DailyStats.dateKey(for: now, calendar: calendar)
-        self.dailyStats = initialStats ?? DailyStats(dateKey: dateKey)
+        let dayContext = CalendarDayContext(date: now, calendar: calendar)
+        self.cachedDayContext = dayContext
+        self.dailyStats = initialStats ?? DailyStats(dateKey: dayContext.dateKey)
         self.lastTickDate = now
     }
 
@@ -75,8 +89,9 @@ public final class BreakSchedulerEngine {
     }
 
     public var screenScore: ScreenScoreBreakdown {
-        ScreenScoreCalculator.calculate(
-            stats: dailyStats,
+        screenScoreCache.score(
+            for: dailyStats,
+            statsRevision: statsRevision,
             targetIntervalMinutes: settings.workIntervalMinutes
         )
     }
@@ -113,13 +128,18 @@ public final class BreakSchedulerEngine {
     }
 
     public func syncDayIfNeeded(now: Date) {
-        let todayKey = DailyStats.dateKey(for: now, calendar: calendar)
-        if dailyStats.dateKey != todayKey {
-            dailyStats = DailyStats(dateKey: todayKey)
-            completedBreaksInCycle = 0
-            postponeExtensionSeconds = 0
-        }
-        plannedBreakScheduler.resetDayIfNeeded(for: now, calendar: calendar)
+        let context = resolvedDayContext(for: now)
+        syncDayIfNeeded(now: now, dayContext: context)
+    }
+
+    public func nextUpcomingPlannedBreak(after now: Date) -> (item: PlannedBreak, date: Date)? {
+        let context = resolvedDayContext(for: now)
+        return plannedBreakScheduler.nextUpcomingPlannedBreak(
+            after: now,
+            plannedBreaks: settings.plannedBreaks,
+            calendar: calendar,
+            dayContext: context
+        )
     }
 
     public func start(now: Date = Date()) -> [EngineEffect] {
@@ -429,7 +449,8 @@ public final class BreakSchedulerEngine {
     }
 
     public func tick(now: Date, snapshot: ActivitySnapshot) -> [EngineEffect] {
-        syncDayIfNeeded(now: now)
+        let dayContext = resolvedDayContext(for: now)
+        syncDayIfNeeded(now: now, dayContext: dayContext)
 
         let previousTickDate = lastTickDate
         let rawDelta: Int
@@ -497,7 +518,7 @@ public final class BreakSchedulerEngine {
         }
 
         // 3. Check Office Hours (with overnight support).
-        if !OfficeHoursEvaluator.isWithinOfficeHours(at: now, config: settings.officeHours, calendar: calendar) {
+        if !officeHoursCache.isWithinOfficeHours(at: now, config: settings.officeHours, calendar: calendar) {
             state = .outsideOfficeHours
             effects.append(.hidePreBreakHUD)
             effects.append(.updateCursorCountdown(secondsRemaining: nil))
@@ -568,7 +589,8 @@ public final class BreakSchedulerEngine {
         let suppressForPlanned = plannedBreakScheduler.shouldSuppressIntervalBreak(
             now: now,
             plannedBreaks: settings.plannedBreaks,
-            calendar: calendar
+            calendar: calendar,
+            dayContext: dayContext
         )
 
         let remaining = effectiveIntervalTargetSeconds - elapsedWorkSeconds
@@ -999,11 +1021,28 @@ extension BreakSchedulerEngine {
     private func resetWorkCycleProgress(resetSessionSeconds: Bool) {
         elapsedWorkSeconds = 0
         postponeExtensionSeconds = 0
-        if resetSessionSeconds {
+        if resetSessionSeconds && dailyStats.currentSessionSeconds != 0 {
             dailyStats.currentSessionSeconds = 0
         }
         preBreakBannerShownForCycle = false
         overtimeNudgeShownForCycle = false
+    }
+
+    private func resolvedDayContext(for now: Date) -> CalendarDayContext {
+        if !cachedDayContext.contains(now, calendar: calendar) {
+            cachedDayContext = CalendarDayContext(date: now, calendar: calendar)
+            dayContextRebuildCount += 1
+        }
+        return cachedDayContext
+    }
+
+    private func syncDayIfNeeded(now: Date, dayContext: CalendarDayContext) {
+        if dailyStats.dateKey != dayContext.dateKey {
+            dailyStats = DailyStats(dateKey: dayContext.dateKey)
+            completedBreaksInCycle = 0
+            postponeExtensionSeconds = 0
+        }
+        plannedBreakScheduler.resetDayIfNeeded(for: now, calendar: calendar, dayContext: dayContext)
     }
 
     private func decisionWithToggledAction(_ decision: NaturalBreakDecision) -> NaturalBreakDecision {

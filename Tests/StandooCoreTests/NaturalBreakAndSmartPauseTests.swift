@@ -420,4 +420,61 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
         XCTAssertEqual(settings.naturalBreakIdleThresholdSeconds, 120)
         XCTAssertEqual(settings.naturalBreakRestartThresholdSeconds, 120)
     }
+
+    func testSmartPauseGuardsAndCachesExclusionSetsAcrossSteadyStateTicks() {
+        var settings = AppSettings.default
+        settings.pauseDuringMeetings = true
+        settings.pauseOnCameraOnly = true
+        settings.pauseDuringScreenRecording = true
+        settings.excludedMeetingBundleIDs = ["com.tinyspeck.slackmacgap", "com.hnc.Discord"]
+        settings.ignoredMicUIDs = ["virtual-loopback"]
+        settings.excludedRecordingBundleIDs = ["pl.maketheweb.cleanshotx"]
+
+        let evaluator = SmartPauseEvaluator()
+
+        // Steady-state ticks with no mic, camera, or screen recorder active must build ZERO exclusion sets.
+        let idleSnap = ActivitySnapshot(frontmostAppBundleID: "com.apple.dt.Xcode")
+        for _ in 0..<100 {
+            XCTAssertTrue(evaluator.activeReasons(for: idleSnap, settings: settings).isEmpty)
+        }
+        XCTAssertEqual(evaluator.exclusionSetRebuildCount, 0)
+
+        // Activating mic builds excludedMeetingSet and ignoredMicSet once, then reuses cached sets.
+        let micSnap = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["BuiltInMic"],
+            frontmostAppBundleID: "com.apple.dt.Xcode"
+        )
+        for _ in 0..<20 {
+            XCTAssertEqual(evaluator.activeReasons(for: micSnap, settings: settings), [.meeting])
+        }
+        XCTAssertEqual(evaluator.exclusionSetRebuildCount, 2)
+
+        // Activating recorder builds excludedRecordingSet once, then reuses it.
+        let recorderSnap = ActivitySnapshot(
+            screenRecordingAppName: "OBS",
+            screenRecordingBundleID: "com.obsproject.obs-studio",
+            activeScreenRecorderBundleIDs: ["com.obsproject.obs-studio"]
+        )
+        for _ in 0..<20 {
+            XCTAssertEqual(evaluator.activeReasons(for: recorderSnap, settings: settings), [.screenRecording])
+        }
+        XCTAssertEqual(evaluator.exclusionSetRebuildCount, 3)
+
+        // Mutating excludedMeetingBundleIDs invalidates cache and immediately reflects the new rule.
+        settings.excludedMeetingBundleIDs.append("com.apple.dt.Xcode")
+        XCTAssertTrue(evaluator.activeReasons(for: micSnap, settings: settings).isEmpty)
+        XCTAssertEqual(evaluator.exclusionSetRebuildCount, 4)
+
+        // Mutating ignoredMicUIDs invalidates cache immediately.
+        settings.excludedMeetingBundleIDs.removeLast()
+        settings.ignoredMicUIDs.append("BuiltInMic")
+        XCTAssertTrue(evaluator.activeReasons(for: micSnap, settings: settings).isEmpty)
+        XCTAssertEqual(evaluator.exclusionSetRebuildCount, 6)
+
+        // Mutating excludedRecordingBundleIDs invalidates cache immediately.
+        settings.excludedRecordingBundleIDs.append("com.obsproject.obs-studio")
+        XCTAssertTrue(evaluator.activeReasons(for: recorderSnap, settings: settings).isEmpty)
+        XCTAssertEqual(evaluator.exclusionSetRebuildCount, 7)
+    }
 }

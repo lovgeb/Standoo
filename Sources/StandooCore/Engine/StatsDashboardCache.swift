@@ -15,28 +15,44 @@ public struct DailyScoreEntry: Equatable, Identifiable {
 
 public final class SevenDayScoreCache {
     private var cachedRecentStats: [DailyStats]?
+    private var cachedRecentStatsRevision: Int?
     private var cachedTodayDateKey: String?
     private var cachedTargetIntervalMinutes: Int?
     private var cachedTodaySlotIndex: Int?
     private var cachedEntriesTemplate: [DailyScoreEntry] = []
+    private var cachedBreakdownsByDateKey: [String: ScreenScoreBreakdown] = [:]
 
     public private(set) var historicalCalculationCount: Int = 0
+    public private(set) var deepComparisonCount: Int = 0
 
     public init() {}
 
     public func scores(
         recentStats: [DailyStats],
+        recentStatsRevision: Int? = nil,
         todayDateKey: String,
         todayScore: Int,
         targetIntervalMinutes: Int
     ) -> [DailyScoreEntry] {
-        let needsRebuild =
-            cachedRecentStats != recentStats
-            || cachedTodayDateKey != todayDateKey
-            || cachedTargetIntervalMinutes != targetIntervalMinutes
+        let needsRebuild: Bool
+        if let revision = recentStatsRevision {
+            needsRebuild =
+                cachedRecentStatsRevision != revision
+                || cachedTodayDateKey != todayDateKey
+                || cachedTargetIntervalMinutes != targetIntervalMinutes
+        } else {
+            deepComparisonCount += 1
+            needsRebuild =
+                cachedRecentStatsRevision != nil
+                || cachedRecentStats != recentStats
+                || cachedTodayDateKey != todayDateKey
+                || cachedTargetIntervalMinutes != targetIntervalMinutes
+        }
+
         if needsRebuild {
             rebuildHistoricalCache(
                 recentStats: recentStats,
+                recentStatsRevision: recentStatsRevision,
                 todayDateKey: todayDateKey,
                 targetIntervalMinutes: targetIntervalMinutes
             )
@@ -51,14 +67,21 @@ public final class SevenDayScoreCache {
         return result
     }
 
+    public func breakdown(for dateKey: String) -> ScreenScoreBreakdown? {
+        cachedBreakdownsByDateKey[dateKey]
+    }
+
     private func rebuildHistoricalCache(
         recentStats: [DailyStats],
+        recentStatsRevision: Int?,
         todayDateKey: String,
         targetIntervalMinutes: Int
     ) {
         cachedRecentStats = recentStats
+        cachedRecentStatsRevision = recentStatsRevision
         cachedTodayDateKey = todayDateKey
         cachedTargetIntervalMinutes = targetIntervalMinutes
+        cachedBreakdownsByDateKey.removeAll(keepingCapacity: true)
 
         guard !recentStats.isEmpty else {
             cachedTodaySlotIndex = nil
@@ -76,11 +99,12 @@ public final class SevenDayScoreCache {
                 entries.append(DailyScoreEntry(dateKey: todayDateKey, totalScore: 0))
             } else {
                 historicalCalculationCount += 1
-                let score = ScreenScoreCalculator.calculate(
+                let breakdown = ScreenScoreCalculator.calculate(
                     stats: day,
                     targetIntervalMinutes: targetIntervalMinutes
-                ).totalScore
-                entries.append(DailyScoreEntry(dateKey: day.dateKey, totalScore: score))
+                )
+                cachedBreakdownsByDateKey[day.dateKey] = breakdown
+                entries.append(DailyScoreEntry(dateKey: day.dateKey, totalScore: breakdown.totalScore))
             }
         }
         cachedEntriesTemplate = entries
@@ -100,21 +124,61 @@ public struct UsageRankingItem: Equatable, Identifiable {
 }
 
 public final class UsageRankingCache {
+    public let refreshInterval: TimeInterval
+
+    private var cachedAppDateKey: String?
+    private var cachedAppKeys: Set<String> = []
     private var cachedAppUsage: [String: Int]?
     private var cachedAppDisplayNames: [String: String]?
+    private var lastAppRefreshDate: Date?
     private var cachedTopApps: [UsageRankingItem] = []
 
+    private var cachedWebsiteDateKey: String?
+    private var cachedWebsiteKeys: Set<String> = []
     private var cachedWebsiteUsage: [String: Int]?
+    private var lastWebsiteRefreshDate: Date?
     private var cachedTopWebsites: [UsageRankingItem] = []
 
     public private(set) var appSortCount: Int = 0
     public private(set) var websiteSortCount: Int = 0
 
-    public init() {}
+    public init(refreshInterval: TimeInterval = 0) {
+        self.refreshInterval = max(0, refreshInterval)
+    }
 
-    public func topApps(from stats: DailyStats) -> [UsageRankingItem] {
-        if cachedAppUsage != stats.appUsageSeconds || cachedAppDisplayNames != stats.appDisplayNames {
+    public func invalidate() {
+        cachedAppDateKey = nil
+        cachedAppKeys.removeAll(keepingCapacity: true)
+        cachedAppUsage = nil
+        cachedAppDisplayNames = nil
+        lastAppRefreshDate = nil
+        cachedWebsiteDateKey = nil
+        cachedWebsiteKeys.removeAll(keepingCapacity: true)
+        cachedWebsiteUsage = nil
+        lastWebsiteRefreshDate = nil
+    }
+
+    public func topApps(
+        from stats: DailyStats,
+        now: Date = Date(),
+        forceRefresh: Bool = false
+    ) -> [UsageRankingItem] {
+        let keysChanged =
+            stats.appUsageSeconds.count != cachedAppKeys.count
+            || !stats.appUsageSeconds.keys.allSatisfy { cachedAppKeys.contains($0) }
+        let isColdOrDayChanged = cachedAppUsage == nil || cachedAppDateKey != stats.dateKey
+        let shouldImmediateRefresh = forceRefresh || isColdOrDayChanged || keysChanged
+
+        if !shouldImmediateRefresh && refreshInterval > 0 {
+            if let lastRefresh = lastAppRefreshDate, now.timeIntervalSince(lastRefresh) < refreshInterval {
+                return cachedTopApps
+            }
+        }
+
+        if shouldImmediateRefresh || cachedAppUsage != stats.appUsageSeconds || cachedAppDisplayNames != stats.appDisplayNames {
             appSortCount += 1
+            cachedAppDateKey = stats.dateKey
+            cachedAppKeys = Set(stats.appUsageSeconds.keys)
             cachedAppUsage = stats.appUsageSeconds
             cachedAppDisplayNames = stats.appDisplayNames
             cachedTopApps = stats.appUsageSeconds
@@ -128,12 +192,31 @@ public final class UsageRankingCache {
                     return lhs.name < rhs.name
                 }
         }
+        lastAppRefreshDate = now
         return cachedTopApps
     }
 
-    public func topWebsites(from stats: DailyStats) -> [UsageRankingItem] {
-        if cachedWebsiteUsage != stats.websiteUsageSeconds {
+    public func topWebsites(
+        from stats: DailyStats,
+        now: Date = Date(),
+        forceRefresh: Bool = false
+    ) -> [UsageRankingItem] {
+        let keysChanged =
+            stats.websiteUsageSeconds.count != cachedWebsiteKeys.count
+            || !stats.websiteUsageSeconds.keys.allSatisfy { cachedWebsiteKeys.contains($0) }
+        let isColdOrDayChanged = cachedWebsiteUsage == nil || cachedWebsiteDateKey != stats.dateKey
+        let shouldImmediateRefresh = forceRefresh || isColdOrDayChanged || keysChanged
+
+        if !shouldImmediateRefresh && refreshInterval > 0 {
+            if let lastRefresh = lastWebsiteRefreshDate, now.timeIntervalSince(lastRefresh) < refreshInterval {
+                return cachedTopWebsites
+            }
+        }
+
+        if shouldImmediateRefresh || cachedWebsiteUsage != stats.websiteUsageSeconds {
             websiteSortCount += 1
+            cachedWebsiteDateKey = stats.dateKey
+            cachedWebsiteKeys = Set(stats.websiteUsageSeconds.keys)
             cachedWebsiteUsage = stats.websiteUsageSeconds
             cachedTopWebsites = stats.websiteUsageSeconds
                 .map { key, secs in
@@ -146,6 +229,7 @@ public final class UsageRankingCache {
                     return lhs.name < rhs.name
                 }
         }
+        lastWebsiteRefreshDate = now
         return cachedTopWebsites
     }
 }

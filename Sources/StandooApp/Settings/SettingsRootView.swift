@@ -150,7 +150,7 @@ struct SettingsRootView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Screen Score")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    Text("\(coordinator.todayStats.completedBreaks) breaks today")
+                    Text("\(coordinator.todayCompletedBreaks) breaks today")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -174,7 +174,7 @@ struct SettingsRootView: View {
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Screen Score \(score), \(coordinator.todayStats.completedBreaks) breaks today")
+        .accessibilityLabel("Screen Score \(score), \(coordinator.todayCompletedBreaks) breaks today")
         .accessibilityAddTraits(.isButton)
     }
 

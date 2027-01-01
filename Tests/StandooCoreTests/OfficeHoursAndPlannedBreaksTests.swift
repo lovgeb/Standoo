@@ -251,4 +251,170 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         XCTAssertFalse(daytime.isAllDay)
         XCTAssertFalse(daytime.isOvernight)
     }
+
+    // MARK: - Daily Calendar Context, Office Hours & Planned Break Caching Tests
+
+    func testCalendarDayContextHandlesMidnightRolloverDSTAndTimeZoneChanges() {
+        var laCalendar = Calendar(identifier: .gregorian)
+        let laTimeZone = TimeZone(identifier: "America/Los_Angeles")!
+        laCalendar.timeZone = laTimeZone
+
+        // Spring-forward DST day in Los Angeles: 2026-03-08 (23-hour day).
+        var springComps = DateComponents(year: 2026, month: 3, day: 8, hour: 1, minute: 30)
+        springComps.timeZone = laTimeZone
+        let springDate = laCalendar.date(from: springComps)!
+        let springCtx = CalendarDayContext(date: springDate, calendar: laCalendar)
+        XCTAssertEqual(springCtx.dateKey, "2026-03-08")
+        XCTAssertEqual(springCtx.nextDayStart.timeIntervalSince(springCtx.startOfDay), 23 * 3600, accuracy: 1.0)
+        XCTAssertTrue(springCtx.contains(springCtx.nextDayStart.addingTimeInterval(-1), calendar: laCalendar))
+        XCTAssertFalse(springCtx.contains(springCtx.nextDayStart, calendar: laCalendar))
+        XCTAssertFalse(springCtx.contains(springCtx.startOfDay.addingTimeInterval(-1), calendar: laCalendar))
+
+        // Fall-back DST day in Los Angeles: 2026-11-01 (25-hour day).
+        var fallComps = DateComponents(year: 2026, month: 11, day: 1, hour: 1, minute: 30)
+        fallComps.timeZone = laTimeZone
+        let fallDate = laCalendar.date(from: fallComps)!
+        let fallCtx = CalendarDayContext(date: fallDate, calendar: laCalendar)
+        XCTAssertEqual(fallCtx.dateKey, "2026-11-01")
+        XCTAssertEqual(fallCtx.nextDayStart.timeIntervalSince(fallCtx.startOfDay), 25 * 3600, accuracy: 1.0)
+
+        // Changing calendar time zone invalidates the context.
+        var nyCalendar = laCalendar
+        nyCalendar.timeZone = TimeZone(identifier: "America/New_York")!
+        XCTAssertFalse(springCtx.contains(springDate, calendar: nyCalendar))
+    }
+
+    func testOfficeHoursMinuteCacheEvaluatesOncePerMinuteAndInvalidatesOnConfigOrTimeZoneChange() {
+        var cache = OfficeHoursMinuteCache()
+        let config = OfficeHoursConfig(
+            isEnabled: true,
+            schedules: [
+                DaySchedule(weekday: 4, isEnabled: true, startHour: 9, startMinute: 0, endHour: 17, endMinute: 0)
+            ]
+        )
+        let t0 = date(year: 2026, month: 12, day: 30, hour: 10, minute: 0)  // Wed
+
+        // 60 ticks within 10:00:00..10:00:59 evaluate only once.
+        for sec in 0..<60 {
+            let result = cache.isWithinOfficeHours(
+                at: t0.addingTimeInterval(TimeInterval(sec)),
+                config: config,
+                calendar: calendar
+            )
+            XCTAssertTrue(result)
+        }
+        XCTAssertEqual(cache.evaluationCount, 1)
+
+        // Crossing into 10:01 evaluates a second time.
+        XCTAssertTrue(cache.isWithinOfficeHours(at: t0.addingTimeInterval(60), config: config, calendar: calendar))
+        XCTAssertEqual(cache.evaluationCount, 2)
+
+        // Modifying config invalidates immediately within the same minute.
+        let updatedConfig = OfficeHoursConfig(
+            isEnabled: true,
+            schedules: [
+                DaySchedule(weekday: 4, isEnabled: true, startHour: 11, startMinute: 0, endHour: 17, endMinute: 0)
+            ]
+        )
+        XCTAssertFalse(cache.isWithinOfficeHours(at: t0.addingTimeInterval(61), config: updatedConfig, calendar: calendar))
+        XCTAssertEqual(cache.evaluationCount, 3)
+
+        // Changing time zone invalidates immediately within the same minute.
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        if utcCalendar.timeZone == calendar.timeZone {
+            utcCalendar.timeZone = TimeZone(secondsFromGMT: 3600)!
+        }
+        _ = cache.isWithinOfficeHours(at: t0.addingTimeInterval(62), config: updatedConfig, calendar: utcCalendar)
+        XCTAssertEqual(cache.evaluationCount, 4)
+    }
+
+    func testPlannedBreakSchedulerCachesTargetsAcrossTicksAndInvalidatesOnEditRolloverAndTimeZone() {
+        let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4, 5], isEnabled: true)
+        let walk = PlannedBreak(name: "Walk", icon: "figure.walk", hour: 15, minute: 0, durationSeconds: 300, weekdays: [4, 5], isEnabled: true)
+        let scheduler = PlannedBreakScheduler(suppressionWindowSeconds: 180)
+        let t0 = date(year: 2026, month: 12, day: 30, hour: 10, minute: 0)  // Wed = 4
+
+        // 120 1 Hz ticks calling all three scheduler APIs rebuilds targets only ONCE.
+        for sec in 0..<120 {
+            let now = t0.addingTimeInterval(TimeInterval(sec))
+            _ = scheduler.evaluateTick(
+                now: now,
+                elapsedSeconds: 1,
+                isUserAwayOrLocked: false,
+                smartPauseReasons: [],
+                plannedBreaks: [lunch, walk],
+                calendar: calendar
+            )
+            _ = scheduler.shouldSuppressIntervalBreak(now: now, plannedBreaks: [lunch, walk], calendar: calendar)
+            let upcoming = scheduler.nextUpcomingPlannedBreak(after: now, plannedBreaks: [lunch, walk], calendar: calendar)
+            XCTAssertEqual(upcoming?.item.id, lunch.id)
+        }
+        XCTAssertEqual(scheduler.targetDateRebuildCount, 1)
+
+        // Editing plannedBreaks invalidates cache immediately.
+        var editedLunch = lunch
+        editedLunch.minute = 45
+        let updatedUpcoming = scheduler.nextUpcomingPlannedBreak(
+            after: t0.addingTimeInterval(121),
+            plannedBreaks: [editedLunch, walk],
+            calendar: calendar
+        )
+        XCTAssertEqual(scheduler.targetDateRebuildCount, 2)
+        XCTAssertEqual(updatedUpcoming?.date, date(year: 2026, month: 12, day: 30, hour: 12, minute: 45))
+
+        // Midnight rollover to Thu 2026-12-31 rebuilds targets once.
+        let nextDay = date(year: 2026, month: 12, day: 31, hour: 9, minute: 0)
+        let nextDayUpcoming = scheduler.nextUpcomingPlannedBreak(
+            after: nextDay,
+            plannedBreaks: [editedLunch, walk],
+            calendar: calendar
+        )
+        XCTAssertEqual(scheduler.targetDateRebuildCount, 3)
+        XCTAssertEqual(nextDayUpcoming?.date, date(year: 2026, month: 12, day: 31, hour: 12, minute: 45))
+
+        // Time zone change rebuilds targets.
+        var shiftedCalendar = Calendar(identifier: .gregorian)
+        shiftedCalendar.timeZone = TimeZone(secondsFromGMT: calendar.timeZone.secondsFromGMT() == 0 ? 7200 : 0)!
+        _ = scheduler.nextUpcomingPlannedBreak(
+            after: nextDay,
+            plannedBreaks: [editedLunch, walk],
+            calendar: shiftedCalendar
+        )
+        XCTAssertEqual(scheduler.targetDateRebuildCount, 4)
+    }
+
+    func testEngineTickCachesDailyCalendarContextAndOfficeHoursOver600Ticks() {
+        var settings = AppSettings.default
+        settings.officeHours = OfficeHoursConfig(
+            isEnabled: true,
+            schedules: [
+                DaySchedule(weekday: 4, isEnabled: true, startHour: 9, startMinute: 0, endHour: 18, endMinute: 0)
+            ]
+        )
+        settings.plannedBreaks = [
+            PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4], isEnabled: true),
+            PlannedBreak(name: "Walk", icon: "figure.walk", hour: 15, minute: 0, durationSeconds: 300, weekdays: [4], isEnabled: true)
+        ]
+
+        let start = date(year: 2026, month: 12, day: 30, hour: 10, minute: 0)
+        let engine = BreakSchedulerEngine(settings: settings, calendar: calendar, now: start)
+
+        var now = start
+        for _ in 0..<600 {
+            now = now.addingTimeInterval(1)
+            _ = engine.tick(now: now, snapshot: ActivitySnapshot())
+            _ = engine.nextUpcomingPlannedBreak(after: now)
+        }
+
+        // 600 ticks (10 minutes) on the same day:
+        // - 0 day context rebuilds (initialized for the day)
+        // - 1 planned-break target build
+        // - at most 11 office-hours evaluations (1 per minute boundary)
+        // - 0 smart-pause exclusion set builds (no mic/camera/recorder active)
+        XCTAssertEqual(engine.dayContextRebuildCount, 0)
+        XCTAssertEqual(engine.plannedBreakScheduler.targetDateRebuildCount, 1)
+        XCTAssertLessThanOrEqual(engine.officeHoursEvaluationCount, 11)
+        XCTAssertEqual(engine.smartPauseEvaluator.exclusionSetRebuildCount, 0)
+    }
 }
