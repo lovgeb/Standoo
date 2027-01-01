@@ -557,7 +557,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
         let stopEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
         _ = stopEngine.startLongBreakNow(now: baseDate)
-        XCTAssertEqual(automationTriggers(in: stopEngine.stop(now: baseDate)), [.breakEnd, .longBreakEnd])
+        XCTAssertEqual(automationTriggers(in: stopEngine.stop()), [.breakEnd, .longBreakEnd])
 
         // Unconfirmed external URL break suppresses break-end automations on complete, skip, postpone, and stop
         let unconfirmedSkip = BreakSchedulerEngine(settings: settings, now: baseDate)
@@ -570,7 +570,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
         let unconfirmedStop = BreakSchedulerEngine(settings: settings, now: baseDate)
         _ = unconfirmedStop.startStandBreakNow(now: baseDate, isExternalURL: true, allowExternalSideEffects: false)
-        XCTAssertTrue(automationTriggers(in: unconfirmedStop.stop(now: baseDate)).isEmpty)
+        XCTAssertTrue(automationTriggers(in: unconfirmedStop.stop()).isEmpty)
 
         let confirmedSkip = BreakSchedulerEngine(settings: settings, now: baseDate)
         _ = confirmedSkip.startStandBreakNow(now: baseDate, isExternalURL: true, allowExternalSideEffects: true)
