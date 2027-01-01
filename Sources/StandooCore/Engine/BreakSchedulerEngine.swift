@@ -38,7 +38,7 @@ public final class BreakSchedulerEngine {
     private var postponeExtensionSeconds: Int = 0
 
     private static let maxSingleGapAwaySeconds = 12 * 3600
-    private static let maxPostponeExtensionSeconds = 24 * 3600
+    public static let maxPostponeExtensionSeconds = 24 * 3600
 
     public init(
         settings: AppSettings = .default,

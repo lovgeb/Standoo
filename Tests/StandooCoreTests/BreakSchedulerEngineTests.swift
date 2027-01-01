@@ -595,7 +595,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
         XCTAssertTrue(engine.isOnBreak)
         _ = engine.postponeCurrentOrUpcomingBreak(by: 300, now: baseDate)
         XCTAssertFalse(engine.isOnBreak)
-        XCTAssertEqual(engine.dailyStats.postponedBreaks, 2)
+        XCTAssertEqual(engine.dailyStats.postponesUsed, 2)
 
         // Hardcore mode blocks postponeCurrentOrUpcomingBreak and endBreakEarly past 75% progress
         var hardcoreSettings = settings
