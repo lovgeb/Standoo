@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import StandooCore
 import SwiftUI
 
@@ -12,28 +13,13 @@ struct BreakOverlayView: View {
     private let a11y = AccessibilityMotionMonitor.shared
     private let motionPolicy = MotionPolicy.shared
 
-    private enum OverlayControlFocus: Hashable {
-        case primaryAction
-        case holdToSkip
-        case postpone
-        case lockScreen
-    }
-
-    @FocusState private var focusedControl: OverlayControlFocus?
     @State private var breathePhase: Bool = false
-    @State private var controlsOpacity: Double = 1.0
-    @State private var controlsHideTask: Task<Void, Never>?
-    @State private var skipHoldProgress: CGFloat = 0.0
-    @State private var isHoldingSkip: Bool = false
-    @State private var skipHoldTask: Task<Void, Never>?
-    @State private var didTriggerSkipHold: Bool = false
-    @State private var lockBadgePulsing: Bool = false
+    @State private var controlsVisibility = OverlayControlsVisibilityModel()
 
-    private var session: ActiveBreakSession { model.session }
     private var settings: AppSettings { model.settings }
 
     private var accentColor: Color {
-        switch session.kind {
+        switch model.kind {
         case .standUp: return DesignTokens.accentIndigo
         case .long: return DesignTokens.overlayMint
         case .planned: return DesignTokens.overlayAmber
@@ -42,7 +28,7 @@ struct BreakOverlayView: View {
     }
 
     private var secondaryAccentColor: Color {
-        switch session.kind {
+        switch model.kind {
         case .standUp: return DesignTokens.accentOrchid
         case .long: return DesignTokens.accentTeal
         case .planned: return DesignTokens.accentWarmAmber
@@ -51,7 +37,7 @@ struct BreakOverlayView: View {
     }
 
     private var guidedCueText: String {
-        switch session.kind {
+        switch model.kind {
         case .short:
             return "20-20-20 · Look 20 feet away · Soften your gaze & blink gently"
         case .standUp:
@@ -91,7 +77,9 @@ struct BreakOverlayView: View {
             .onContinuousHover { phase in
                 switch phase {
                 case .active:
-                    revealControlsTemporarily()
+                    if model.isPrimaryScreen {
+                        controlsVisibility.revealTemporarily(delay: 3.0, isPreview: model.isPreview)
+                    }
                 case .ended:
                     break
                 }
@@ -105,47 +93,23 @@ struct BreakOverlayView: View {
                     breathePhase = true
                 }
             }
-            revealControlsTemporarily(initialDelay: 3.4)
+            if model.isPrimaryScreen {
+                controlsVisibility.revealTemporarily(delay: 3.4, isPreview: model.isPreview)
+            }
         }
         .onChange(of: shouldAnimateMotion) { _, canAnimate in
             if !canAnimate {
                 breathePhase = false
             }
         }
-        .onChange(of: focusedControl) { _, newFocus in
-            if newFocus != nil {
-                controlsHideTask?.cancel()
-                controlsOpacity = 1.0
-            } else {
-                revealControlsTemporarily(initialDelay: 2.5)
-            }
-        }
         .onDisappear {
-            controlsHideTask?.cancel()
-            skipHoldTask?.cancel()
+            controlsVisibility.cancelAutoHide()
         }
-        .onChange(of: session.id) { _, _ in
-            skipHoldTask?.cancel()
-            isHoldingSkip = false
-            didTriggerSkipHold = false
-            skipHoldProgress = 0.0
-            revealControlsTemporarily(initialDelay: 3.4)
-        }
-        .onChange(of: model.lockFeedbackPulseCount) { _, _ in
-            if shouldAnimateMotion {
-                withAnimation(.easeOut(duration: 0.14)) {
-                    lockBadgePulsing = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                    withAnimation(.easeIn(duration: 0.18)) {
-                        lockBadgePulsing = false
-                    }
-                }
+        .onChange(of: model.sessionID) { _, _ in
+            if model.isPrimaryScreen {
+                controlsVisibility.resetForNewSession(initialDelay: 3.4, isPreview: model.isPreview)
             } else {
-                lockBadgePulsing = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                    lockBadgePulsing = false
-                }
+                controlsVisibility.cancelAutoHide()
             }
         }
     }
@@ -457,7 +421,13 @@ struct BreakOverlayView: View {
     private func overlayContent(isCompact: Bool, availableHeight: CGFloat? = nil) -> some View {
         if !model.isPrimaryScreen {
             if settings.showSecondaryScreenTimer {
-                secondaryScreenContent(isCompact: isCompact)
+                SecondaryScreenBreakContent(
+                    model: model,
+                    accentColor: accentColor,
+                    secondaryAccentColor: secondaryAccentColor,
+                    isCompact: isCompact,
+                    shouldAnimateMotion: shouldAnimateMotion
+                )
             } else {
                 EmptyView()
             }
@@ -483,42 +453,29 @@ struct BreakOverlayView: View {
 
             titleAndCueBlock(isCompact: isCompact)
 
-            countdownAndProgressBlock(isCompact: isCompact, isTight: isTight)
+            BreakCountdownProgressBlock(
+                model: model,
+                accentColor: accentColor,
+                secondaryAccentColor: secondaryAccentColor,
+                isCompact: isCompact,
+                isTight: isTight,
+                shouldAnimateMotion: shouldAnimateMotion
+            )
 
-            floatingControlPill(isCompact: isCompact)
+            FloatingControlPillView(
+                model: model,
+                controlsVisibility: controlsVisibility,
+                accentColor: accentColor,
+                isCompact: isCompact,
+                shouldAnimateMotion: shouldAnimateMotion,
+                onSkip: onSkip,
+                onEndEarly: onEndEarly,
+                onPostponeFive: onPostponeFive,
+                onLockScreen: onLockScreen
+            )
         }
         .padding(.horizontal, isCompact ? 24 : 36)
         .padding(.vertical, isCompact ? 8 : 28)
-    }
-
-    private func secondaryScreenContent(isCompact: Bool) -> some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .stroke(DesignTokens.overlayRingTrack, lineWidth: 2.5)
-                    .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
-                Circle()
-                    .trim(from: 0, to: CGFloat(session.progress))
-                    .stroke(
-                        LinearGradient(colors: [accentColor, secondaryAccentColor], startPoint: .topLeading, endPoint: .bottomTrailing),
-                        style: StrokeStyle(lineWidth: 3.0, lineCap: .round)
-                    )
-                    .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
-                    .rotationEffect(.degrees(-90))
-                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
-
-                Image(systemName: session.kind.symbolName)
-                    .font(.system(size: isCompact ? 34 : 44, weight: .light))
-                    .foregroundStyle(.white.opacity(0.86))
-                    .decorativeAccessibilityHidden()
-            }
-
-            countdownText(size: isCompact ? 48 : 64, weight: .thin)
-
-            Text(session.title)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.68))
-        }
     }
 
     @ViewBuilder
@@ -542,7 +499,7 @@ struct BreakOverlayView: View {
                 }
             }
 
-            if session.isPreview {
+            if model.isPreview {
                 Text("PREVIEW MODE")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .tracking(1.4)
@@ -551,7 +508,7 @@ struct BreakOverlayView: View {
                     .padding(.vertical, 5)
                     .background(Capsule(style: .continuous).fill(DesignTokens.overlayScrimBase.opacity(0.75)))
                     .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.overlayAmber.opacity(0.65), lineWidth: 1))
-            } else if session.isTriggeredByURL && session.isCustom {
+            } else if model.isTriggeredByURL && model.isCustom {
                 Label("Triggered via URL", systemImage: "link")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.72))
@@ -599,20 +556,14 @@ struct BreakOverlayView: View {
                     .stroke(Color.white.opacity(0.12), lineWidth: isCompact ? 2.5 : 3.0)
                     .frame(width: coreSize + 18, height: coreSize + 18)
 
-                Circle()
-                    .trim(from: 0, to: CGFloat(session.progress))
-                    .stroke(
-                        LinearGradient(
-                            colors: [accentColor, secondaryAccentColor],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        style: StrokeStyle(lineWidth: isCompact ? 2.8 : 3.4, lineCap: .round)
-                    )
-                    .frame(width: coreSize + 18, height: coreSize + 18)
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: accentColor.opacity(0.45), radius: 8)
-                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
+                LuminousFocalRingProgressArc(
+                    model: model,
+                    accentColor: accentColor,
+                    secondaryAccentColor: secondaryAccentColor,
+                    coreSize: coreSize,
+                    isCompact: isCompact,
+                    shouldAnimateMotion: shouldAnimateMotion
+                )
 
                 Circle()
                     .fill(
@@ -639,7 +590,7 @@ struct BreakOverlayView: View {
                     )
             }
 
-            Image(systemName: session.kind.symbolName)
+            Image(systemName: model.kind.symbolName)
                 .font(.system(size: isCompact ? (isTight ? 22 : 26) : 40, weight: .light))
                 .foregroundStyle(
                     LinearGradient(
@@ -656,9 +607,9 @@ struct BreakOverlayView: View {
 
     private func titleAndCueBlock(isCompact: Bool) -> some View {
         VStack(spacing: isCompact ? 6 : 10) {
-            if shouldAnimateMotion && session.title.split(separator: " ").count <= 4 {
+            if shouldAnimateMotion && model.title.split(separator: " ").count <= 4 {
                 StaggerTextEffect(
-                    text: session.title,
+                    text: model.title,
                     font: .system(size: isCompact ? 28 : 44, weight: .semibold, design: .rounded),
                     color: .white,
                     isShown: settings.breakScreenStyle == .splitScreen ? model.isSplitOpen : model.isRevealed,
@@ -666,7 +617,7 @@ struct BreakOverlayView: View {
                     lineLimit: 2
                 )
             } else {
-                Text(session.title)
+                Text(model.title)
                     .font(.system(size: isCompact ? 28 : 44, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
@@ -674,7 +625,7 @@ struct BreakOverlayView: View {
             }
 
             if settings.showMotivationalMessage {
-                Text(session.subtitle)
+                Text(model.subtitle)
                     .font(.system(size: isCompact ? 14.5 : 19, weight: .regular))
                     .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.center)
@@ -685,7 +636,7 @@ struct BreakOverlayView: View {
 
             // Translucent frosted glass cue chip (avoids heavy opaque black capsule over aurora/textured mat)
             HStack(spacing: 6) {
-                Image(systemName: session.kind == .standUp ? "figure.stand" : "sparkles")
+                Image(systemName: model.kind == .standUp ? "figure.stand" : "sparkles")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(accentColor)
                     .decorativeAccessibilityHidden()
@@ -709,10 +660,131 @@ struct BreakOverlayView: View {
             .padding(.top, 2)
         }
     }
+}
 
-    private func countdownAndProgressBlock(isCompact: Bool, isTight: Bool = false) -> some View {
+// MARK: - Isolated 1 Hz Dynamic Leaf Views & Coalesced Hover Visibility State
+
+@MainActor
+@Observable
+private final class OverlayControlsVisibilityModel {
+    private(set) var opacity: Double = 1.0
+
+    @ObservationIgnored private var coalescer = HoverHideDeadlineCoalescer()
+    @ObservationIgnored private var hideTask: Task<Void, Never>?
+    @ObservationIgnored private var isAutoHideSuppressed: Bool = false
+
+    func revealTemporarily(delay: Double = 3.0, isPreview: Bool) {
+        if opacity != 1.0 {
+            opacity = 1.0
+        }
+        guard !isPreview, !isAutoHideSuppressed else {
+            cancelAutoHide()
+            return
+        }
+        let shouldSpawn = coalescer.recordActivity(
+            now: ProcessInfo.processInfo.systemUptime,
+            delay: delay
+        )
+        guard shouldSpawn else { return }
+        hideTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                let now = ProcessInfo.processInfo.systemUptime
+                guard let sleepSeconds = self.coalescer.nextSleepInterval(now: now) else {
+                    self.hideTask = nil
+                    if !self.isAutoHideSuppressed, self.opacity != SemanticColorCatalog.dimmedControlsOpacity {
+                        self.opacity = SemanticColorCatalog.dimmedControlsOpacity
+                    }
+                    return
+                }
+                let nanos = UInt64(max(1_000_000, sleepSeconds * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: nanos)
+            }
+        }
+    }
+
+    func setAutoHideSuppressed(_ suppressed: Bool, resumeDelay: Double? = nil, isPreview: Bool = false) {
+        isAutoHideSuppressed = suppressed
+        if suppressed {
+            cancelAutoHide()
+            if opacity != 1.0 {
+                opacity = 1.0
+            }
+        } else if let resumeDelay {
+            revealTemporarily(delay: resumeDelay, isPreview: isPreview)
+        }
+    }
+
+    func resetForNewSession(initialDelay: Double = 3.4, isPreview: Bool) {
+        cancelAutoHide()
+        isAutoHideSuppressed = false
+        revealTemporarily(delay: initialDelay, isPreview: isPreview)
+    }
+
+    func cancelAutoHide() {
+        hideTask?.cancel()
+        hideTask = nil
+        coalescer.cancel()
+    }
+}
+
+private struct LuminousFocalRingProgressArc: View {
+    let model: BreakOverlayModel
+    let accentColor: Color
+    let secondaryAccentColor: Color
+    let coreSize: CGFloat
+    let isCompact: Bool
+    let shouldAnimateMotion: Bool
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: CGFloat(model.progress))
+            .stroke(
+                LinearGradient(
+                    colors: [accentColor, secondaryAccentColor],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                style: StrokeStyle(lineWidth: isCompact ? 2.8 : 3.4, lineCap: .round)
+            )
+            .frame(width: coreSize + 18, height: coreSize + 18)
+            .rotationEffect(.degrees(-90))
+            .shadow(color: accentColor.opacity(0.45), radius: 8)
+            .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: model.progress)
+    }
+}
+
+private struct BreakCountdownText: View {
+    let model: BreakOverlayModel
+    let size: CGFloat
+    let weight: Font.Weight
+
+    var body: some View {
+        let label = TimeFormatting.formatCountdown(model.remainingSeconds)
+        Text(label)
+            .font(.system(size: size, weight: weight, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 14, x: 0, y: 4)
+            .contentTransition(.identity)
+            .animation(nil, value: model.remainingSeconds)
+    }
+}
+
+private struct BreakCountdownProgressBlock: View {
+    let model: BreakOverlayModel
+    let accentColor: Color
+    let secondaryAccentColor: Color
+    let isCompact: Bool
+    let isTight: Bool
+    let shouldAnimateMotion: Bool
+
+    var body: some View {
         VStack(spacing: isCompact ? (isTight ? 6 : 8) : 14) {
-            countdownText(size: isCompact ? (isTight ? 46 : 52) : 82, weight: .thin)
+            BreakCountdownText(
+                model: model,
+                size: isCompact ? (isTight ? 46 : 52) : 82,
+                weight: .thin
+            )
 
             // Slender luminous capsule progress track (lifted 0.20 contrast)
             let trackWidth: CGFloat = isCompact ? 260 : 340
@@ -728,40 +800,92 @@ struct BreakOverlayView: View {
                             endPoint: .trailing
                         )
                     )
-                    .frame(width: max(5, trackWidth * CGFloat(session.progress)), height: 5)
+                    .frame(width: max(5, trackWidth * CGFloat(model.progress)), height: 5)
                     .shadow(color: accentColor.opacity(0.55), radius: 6)
-                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
+                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: model.progress)
             }
         }
     }
-
-    private func countdownText(size: CGFloat, weight: Font.Weight) -> some View {
-        let label = TimeFormatting.formatCountdown(session.remainingSeconds)
-        return Text(label)
-            .font(.system(size: size, weight: weight, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.35), radius: 14, x: 0, y: 4)
-            .contentTransition(.identity)
-            .animation(nil, value: session.remainingSeconds)
-    }
-
 }
 
-extension BreakOverlayView {
-    // MARK: - Whisper-Quiet Floating Control Pill
+private struct SecondaryScreenBreakContent: View {
+    let model: BreakOverlayModel
+    let accentColor: Color
+    let secondaryAccentColor: Color
+    let isCompact: Bool
+    let shouldAnimateMotion: Bool
 
-    private func floatingControlPill(isCompact: Bool) -> some View {
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .stroke(DesignTokens.overlayRingTrack, lineWidth: 2.5)
+                    .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
+                Circle()
+                    .trim(from: 0, to: CGFloat(model.progress))
+                    .stroke(
+                        LinearGradient(colors: [accentColor, secondaryAccentColor], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: 3.0, lineCap: .round)
+                    )
+                    .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
+                    .rotationEffect(.degrees(-90))
+                    .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: model.progress)
+
+                Image(systemName: model.kind.symbolName)
+                    .font(.system(size: isCompact ? 34 : 44, weight: .light))
+                    .foregroundStyle(.white.opacity(0.86))
+                    .decorativeAccessibilityHidden()
+            }
+
+            BreakCountdownText(model: model, size: isCompact ? 48 : 64, weight: .thin)
+
+            Text(model.title)
+                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .foregroundStyle(.white.opacity(0.68))
+        }
+    }
+}
+
+// MARK: - Whisper-Quiet Floating Control Pill
+
+private struct FloatingControlPillView: View {
+    private enum OverlayControlFocus: Hashable {
+        case primaryAction
+        case holdToSkip
+        case postpone
+        case lockScreen
+    }
+
+    let model: BreakOverlayModel
+    let controlsVisibility: OverlayControlsVisibilityModel
+    let accentColor: Color
+    let isCompact: Bool
+    let shouldAnimateMotion: Bool
+    let onSkip: () -> Void
+    let onEndEarly: () -> Void
+    let onPostponeFive: () -> Void
+    let onLockScreen: () -> Void
+
+    @FocusState private var focusedControl: OverlayControlFocus?
+    @State private var skipHoldProgress: CGFloat = 0.0
+    @State private var isHoldingSkip: Bool = false
+    @State private var skipHoldTask: Task<Void, Never>?
+    @State private var didTriggerSkipHold: Bool = false
+    @State private var lockBadgePulsing: Bool = false
+
+    private var settings: AppSettings { model.settings }
+
+    var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                if session.isPreview || session.isCustom {
+                if model.isPreview || model.isCustom {
                     pillActionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", isPrimary: true, action: onEndEarly)
                         .focused($focusedControl, equals: .primaryAction)
                 } else if settings.skipDifficulty == .hardcore {
                     lockBadge(title: "Break Locked", icon: "lock.fill")
-                } else if session.canEndEarly {
+                } else if model.canEndEarly {
                     pillActionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", isPrimary: true, action: onEndEarly)
-                } else if session.canSkip {
+                } else if model.canSkip {
                     if settings.skipDifficulty == .balanced {
                         holdToSkipControl
                             .focused($focusedControl, equals: .holdToSkip)
@@ -790,9 +914,9 @@ extension BreakOverlayView {
                                 .stroke(accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                                 .frame(width: 18, height: 18)
                                 .rotationEffect(.degrees(-90))
-                                .animation(shouldAnimateMotion ? .linear(duration: 0.4) : nil, value: session.skipUnlockRemaining)
+                                .animation(shouldAnimateMotion ? .linear(duration: 0.4) : nil, value: model.skipUnlockRemaining)
                         }
-                        Text("Skip in \(session.skipUnlockRemaining)s")
+                        Text("Skip in \(model.skipUnlockRemaining)s")
                             .font(.system(size: 12.5, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(lockBadgePulsing ? DesignTokens.overlayAmber : .white.opacity(0.92))
@@ -802,7 +926,7 @@ extension BreakOverlayView {
                     .scaleEffect(shouldAnimateMotion && lockBadgePulsing ? 1.05 : 1.0)
                 }
 
-                if !session.isPreview {
+                if !model.isPreview {
                     Rectangle()
                         .fill(Color.white.opacity(0.24))
                         .frame(width: 1, height: 20)
@@ -824,8 +948,8 @@ extension BreakOverlayView {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .opticalGlassCapsule(.clear, interactive: true, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: false)
-            .opacity(isHoldingSkip || session.isPreview || focusedControl != nil ? 1.0 : controlsOpacity)
-            .animation(shouldAnimateMotion ? .easeInOut(duration: 0.35) : nil, value: controlsOpacity)
+            .opacity(isHoldingSkip || model.isPreview || focusedControl != nil ? 1.0 : controlsVisibility.opacity)
+            .animation(shouldAnimateMotion ? .easeInOut(duration: 0.35) : nil, value: controlsVisibility.opacity)
 
             Text("Press Esc again within 1.5s to skip this break")
                 .font(.system(size: 11, weight: .medium, design: .rounded))
@@ -836,6 +960,45 @@ extension BreakOverlayView {
                 .animation(shouldAnimateMotion ? .easeInOut(duration: 0.18) : nil, value: model.escapeConfirmArmed)
         }
         .padding(.top, isCompact ? 2 : 6)
+        .onChange(of: focusedControl) { _, newFocus in
+            if newFocus != nil {
+                controlsVisibility.setAutoHideSuppressed(true)
+            } else {
+                controlsVisibility.setAutoHideSuppressed(
+                    isHoldingSkip,
+                    resumeDelay: 2.5,
+                    isPreview: model.isPreview
+                )
+            }
+        }
+        .onChange(of: model.sessionID) { _, _ in
+            skipHoldTask?.cancel()
+            skipHoldTask = nil
+            isHoldingSkip = false
+            didTriggerSkipHold = false
+            skipHoldProgress = 0.0
+        }
+        .onChange(of: model.lockFeedbackPulseCount) { _, _ in
+            if shouldAnimateMotion {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    lockBadgePulsing = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                    withAnimation(.easeIn(duration: 0.18)) {
+                        lockBadgePulsing = false
+                    }
+                }
+            } else {
+                lockBadgePulsing = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                    lockBadgePulsing = false
+                }
+            }
+        }
+        .onDisappear {
+            skipHoldTask?.cancel()
+            skipHoldTask = nil
+        }
     }
 
     private func lockBadge(title: String, icon: String) -> some View {
@@ -858,7 +1021,7 @@ extension BreakOverlayView {
 
     private var unlockProgress: Double {
         let total = Double(max(1, settings.skipDelaySeconds))
-        let remaining = Double(session.skipUnlockRemaining)
+        let remaining = Double(model.skipUnlockRemaining)
         return min(1.0, max(0.0, 1.0 - remaining / total))
     }
 
@@ -975,24 +1138,10 @@ extension BreakOverlayView {
         .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
     }
 
-    // MARK: - Interaction Helpers
-
-    private func revealControlsTemporarily(initialDelay: Double = 3.0) {
-        controlsHideTask?.cancel()
-        controlsOpacity = 1.0
-        guard !session.isPreview, !isHoldingSkip, focusedControl == nil else { return }
-        controlsHideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(initialDelay * 1_000_000_000))
-            guard !Task.isCancelled, !isHoldingSkip, focusedControl == nil else { return }
-            controlsOpacity = SemanticColorCatalog.dimmedControlsOpacity
-        }
-    }
-
     private func beginSkipHoldIfNeeded() {
         guard !isHoldingSkip, !didTriggerSkipHold else { return }
         isHoldingSkip = true
-        controlsOpacity = 1.0
-        controlsHideTask?.cancel()
+        controlsVisibility.setAutoHideSuppressed(true)
         skipHoldTask?.cancel()
 
         let duration: Double = 0.90
@@ -1023,6 +1172,10 @@ extension BreakOverlayView {
         } else {
             skipHoldProgress = 0.0
         }
-        revealControlsTemporarily(initialDelay: 2.2)
+        controlsVisibility.setAutoHideSuppressed(
+            focusedControl != nil,
+            resumeDelay: 2.2,
+            isPreview: model.isPreview
+        )
     }
 }

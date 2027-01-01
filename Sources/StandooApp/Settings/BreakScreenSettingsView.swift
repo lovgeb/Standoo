@@ -149,8 +149,15 @@ struct BreakScreenSettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack {
                     if style == .cover {
-                        AnimatedBackgroundView(preset: selectedAnimatedPreset, isAnimating: isSelected && !motionPolicy.shouldReduceMotion)
-                            .overlay(Color.black.opacity(0.22))
+                        AnimatedBackgroundView(
+                            preset: selectedAnimatedPreset,
+                            isAnimating: PreviewAnimationGatePolicy.shouldAnimateCoverMode(
+                                isSelected: isSelected,
+                                pauseAnimations: coordinator.settings.pauseAnimations,
+                                reduceMotion: motionPolicy.shouldReduceMotion
+                            )
+                        )
+                        .overlay(Color.black.opacity(0.22))
                         VStack(spacing: 4) {
                             Circle()
                                 .strokeBorder(Color.white.opacity(0.75), lineWidth: 2)
@@ -239,14 +246,17 @@ struct BreakScreenSettingsView: View {
                 // 6 live shader cards
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(AnimatedBackgroundPreset.allCases) { preset in
+                        let isSelected = coordinator.settings.coverBackground == .animated(preset)
                         ShaderThumbnailCard(
                             preset: preset,
-                            isSelected: coordinator.settings.coverBackground == .animated(preset)
+                            isSelected: isSelected,
+                            pauseAnimations: coordinator.settings.pauseAnimations
                         ) {
                             withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                 coordinator.settings.coverBackground = .animated(preset)
                             }
                         }
+                        .previewAnimationGate(forPreview: true, forcePlay: isSelected)
                     }
                 }
 
@@ -523,6 +533,7 @@ struct BreakScreenSettingsView: View {
 private struct ShaderThumbnailCard: View {
     let preset: AnimatedBackgroundPreset
     let isSelected: Bool
+    let pauseAnimations: Bool
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -532,9 +543,17 @@ private struct ShaderThumbnailCard: View {
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .bottomLeading) {
-                AnimatedBackgroundView(preset: preset, isAnimating: (isSelected || previewActive) && !motionPolicy.shouldReduceMotion)
-                    .frame(height: 82)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                AnimatedBackgroundView(
+                    preset: preset,
+                    isAnimating: PreviewAnimationGatePolicy.shouldAnimateThumbnail(
+                        isSelected: isSelected,
+                        previewActive: previewActive,
+                        pauseAnimations: pauseAnimations,
+                        reduceMotion: motionPolicy.shouldReduceMotion
+                    )
+                )
+                .frame(height: 82)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 LinearGradient(
                     colors: [.clear, Color.black.opacity(0.55)],
@@ -561,6 +580,5 @@ private struct ShaderThumbnailCard: View {
             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
-        .previewAnimationGate(forPreview: true, forcePlay: isSelected)
     }
 }

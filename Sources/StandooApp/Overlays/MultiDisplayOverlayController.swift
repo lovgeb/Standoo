@@ -7,11 +7,28 @@ import StandooCore
 import SwiftUI
 
 /// Reactive per-display view model bound once to each BreakOverlayView so 1-second timer ticks
-/// mutate countdown and action state in place without replacing NSHostingView.rootView.
+/// mutate isolated countdown/control fields in place without re-evaluating static backdrops or curtains.
 @MainActor
 @Observable
 final class BreakOverlayModel {
-    var session: ActiveBreakSession
+    // Static session metadata (only changes when a new break session starts).
+    var sessionID: UUID
+    var kind: BreakKind
+    var title: String
+    var subtitle: String
+    var totalDuration: Int
+    var isCustom: Bool
+    var isPreview: Bool
+    var isTriggeredByURL: Bool
+
+    // 1 Hz dynamic tick fields (observed only by extracted countdown/control leaf views).
+    var remainingSeconds: Int
+    var progress: Double
+    var canSkip: Bool
+    var skipUnlockRemaining: Int
+    var canEndEarly: Bool
+
+    // Presentation, settings, and backdrop state.
     var settings: AppSettings
     var isSplitOpen: Bool
     var isRevealed: Bool
@@ -34,7 +51,21 @@ final class BreakOverlayModel {
         isRevealed: Bool,
         canPostpone: Bool
     ) {
-        self.session = session
+        self.sessionID = session.id
+        self.kind = session.kind
+        self.title = session.title
+        self.subtitle = session.subtitle
+        self.totalDuration = session.totalDuration
+        self.isCustom = session.isCustom
+        self.isPreview = session.isPreview
+        self.isTriggeredByURL = session.isTriggeredByURL
+
+        self.remainingSeconds = session.remainingSeconds
+        self.progress = session.progress
+        self.canSkip = session.canSkip
+        self.skipUnlockRemaining = session.skipUnlockRemaining
+        self.canEndEarly = session.canEndEarly
+
         self.settings = settings
         self.isPrimaryScreen = isPrimaryScreen
         self.capturedDesktopImage = capturedDesktopImage
@@ -43,6 +74,53 @@ final class BreakOverlayModel {
         self.isSplitOpen = isSplitOpen
         self.isRevealed = isRevealed
         self.canPostpone = canPostpone
+    }
+
+    func sync(
+        session: ActiveBreakSession,
+        settings: AppSettings,
+        canPostpone: Bool,
+        isPrimaryScreen: Bool,
+        isSplitOpen: Bool,
+        isRevealed: Bool
+    ) {
+        if self.sessionID != session.id { self.sessionID = session.id }
+        if self.kind != session.kind { self.kind = session.kind }
+        if self.title != session.title { self.title = session.title }
+        if self.subtitle != session.subtitle { self.subtitle = session.subtitle }
+        if self.totalDuration != session.totalDuration { self.totalDuration = session.totalDuration }
+        if self.isCustom != session.isCustom { self.isCustom = session.isCustom }
+        if self.isPreview != session.isPreview { self.isPreview = session.isPreview }
+        if self.isTriggeredByURL != session.isTriggeredByURL { self.isTriggeredByURL = session.isTriggeredByURL }
+
+        if self.remainingSeconds != session.remainingSeconds { self.remainingSeconds = session.remainingSeconds }
+        let nextProgress = session.progress
+        if self.progress != nextProgress { self.progress = nextProgress }
+        if self.canSkip != session.canSkip { self.canSkip = session.canSkip }
+        if self.skipUnlockRemaining != session.skipUnlockRemaining { self.skipUnlockRemaining = session.skipUnlockRemaining }
+        if self.canEndEarly != session.canEndEarly { self.canEndEarly = session.canEndEarly }
+
+        if self.settings != settings { self.settings = settings }
+        if self.canPostpone != canPostpone { self.canPostpone = canPostpone }
+        if self.isPrimaryScreen != isPrimaryScreen { self.isPrimaryScreen = isPrimaryScreen }
+        if self.isSplitOpen != isSplitOpen { self.isSplitOpen = isSplitOpen }
+        if self.isRevealed != isRevealed { self.isRevealed = isRevealed }
+    }
+
+    func syncBackdrops(
+        capturedDesktopImage: NSImage?,
+        wallpaperImage: NSImage?,
+        customBackdropImage: NSImage?
+    ) {
+        if let captured = capturedDesktopImage, self.capturedDesktopImage !== captured {
+            self.capturedDesktopImage = captured
+        }
+        if let wp = wallpaperImage, self.wallpaperImage !== wp {
+            self.wallpaperImage = wp
+        }
+        if let custom = customBackdropImage, self.customBackdropImage !== custom {
+            self.customBackdropImage = custom
+        }
     }
 }
 
@@ -206,21 +284,19 @@ public final class MultiDisplayOverlayController {
         }
 
         for (displayID, entry) in entriesByDisplayID {
-            entry.model.session = session
-            entry.model.settings = settings
-            entry.model.canPostpone = canPostpone
-            entry.model.isPrimaryScreen = (displayID == primaryDisplayID)
-            entry.model.isSplitOpen = isSplitOpen
-            entry.model.isRevealed = isRevealed
-            if let captured = capturedImages[displayID] {
-                entry.model.capturedDesktopImage = captured
-            }
-            if let wp = cachedWallpapers[displayID] {
-                entry.model.wallpaperImage = wp
-            }
-            if let custom = cachedCustomBackdrop {
-                entry.model.customBackdropImage = custom
-            }
+            entry.model.sync(
+                session: session,
+                settings: settings,
+                canPostpone: canPostpone,
+                isPrimaryScreen: displayID == primaryDisplayID,
+                isSplitOpen: isSplitOpen,
+                isRevealed: isRevealed
+            )
+            entry.model.syncBackdrops(
+                capturedDesktopImage: capturedImages[displayID],
+                wallpaperImage: cachedWallpapers[displayID],
+                customBackdropImage: cachedCustomBackdrop
+            )
         }
     }
 
@@ -706,14 +782,16 @@ public final class MultiDisplayOverlayController {
                     if let sig = signaturesSnapshot[item.displayID] {
                         self.cachedWallpaperSignatures[item.displayID] = sig
                     }
-                    self.entriesByDisplayID[item.displayID]?.model.wallpaperImage = nsImage
+                    if let model = self.entriesByDisplayID[item.displayID]?.model, model.wallpaperImage !== nsImage {
+                        model.wallpaperImage = nsImage
+                    }
                 }
                 if let customCG = customSnapshot {
                     let customSize = NSSize(width: customCG.width, height: customCG.height)
                     let customNS = NSImage(cgImage: customCG, size: customSize)
                     self.cachedCustomBackdrop = customNS
                     self.cachedCustomBackdropKey = customKey
-                    for entry in self.entriesByDisplayID.values {
+                    for entry in self.entriesByDisplayID.values where entry.model.customBackdropImage !== customNS {
                         entry.model.customBackdropImage = customNS
                     }
                 }
