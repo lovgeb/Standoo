@@ -117,43 +117,19 @@ public final class SoundEngine: @unchecked Sendable {
     private var playbackToken: Int = 0
     private var configObserver: NSObjectProtocol?
 
-    private var _muteNonCriticalDuringScreenRecording: Bool = true
-    private var _manualScreenCaptureActive: Bool = false
-    private var _isScreenCaptureActiveProvider: (() -> Bool)?
+    private let screenCaptureGate = ScreenCaptureMuteGate()
 
     public var muteNonCriticalDuringScreenRecording: Bool {
         get {
-            stateLock.lock()
-            defer { stateLock.unlock() }
-            return _muteNonCriticalDuringScreenRecording
+            screenCaptureGate.muteNonCriticalDuringScreenRecording
         }
         set {
-            stateLock.lock()
-            _muteNonCriticalDuringScreenRecording = newValue
-            stateLock.unlock()
-        }
-    }
-
-    public var isScreenCaptureActiveProvider: (() -> Bool)? {
-        get {
-            stateLock.lock()
-            defer { stateLock.unlock() }
-            return _isScreenCaptureActiveProvider
-        }
-        set {
-            stateLock.lock()
-            _isScreenCaptureActiveProvider = newValue
-            stateLock.unlock()
+            screenCaptureGate.muteNonCriticalDuringScreenRecording = newValue
         }
     }
 
     public var isScreenCaptureActive: Bool {
-        stateLock.lock()
-        let manual = _manualScreenCaptureActive
-        let provider = _isScreenCaptureActiveProvider
-        stateLock.unlock()
-        if manual { return true }
-        return provider?() ?? false
+        screenCaptureGate.isScreenCaptureActive
     }
 
     private init() {
@@ -180,20 +156,15 @@ public final class SoundEngine: @unchecked Sendable {
     }
 
     public func setScreenCaptureActive(_ active: Bool) {
-        stateLock.lock()
-        _manualScreenCaptureActive = active
-        stateLock.unlock()
+        screenCaptureGate.setScreenCaptureActive(active)
     }
 
     public func shouldMute(_ cue: AcousticCue) -> Bool {
-        guard muteNonCriticalDuringScreenRecording else { return false }
-        return cue.isWellnessCue && isScreenCaptureActive
+        screenCaptureGate.shouldMute(isWellnessCue: cue.isWellnessCue)
     }
 
     public func shouldMute(_ choice: SoundChoice, isWellnessCue: Bool = false) -> Bool {
-        guard choice != .none else { return true }
-        guard muteNonCriticalDuringScreenRecording else { return false }
-        return isWellnessCue && isScreenCaptureActive
+        screenCaptureGate.shouldMute(choice, isWellnessCue: isWellnessCue)
     }
 
     /// Preserved backward-compatible API for playing user-selected break/reminder tones.
