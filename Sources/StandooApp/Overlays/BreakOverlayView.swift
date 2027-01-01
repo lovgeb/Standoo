@@ -3,13 +3,13 @@ import StandooCore
 import SwiftUI
 
 struct BreakOverlayView: View {
-    @ObservedObject var model: BreakOverlayModel
+    let model: BreakOverlayModel
     let onSkip: () -> Void
     let onEndEarly: () -> Void
     let onPostponeFive: () -> Void
     let onLockScreen: () -> Void
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     @State private var breathePhase: Bool = false
     @State private var controlsOpacity: Double = 1.0

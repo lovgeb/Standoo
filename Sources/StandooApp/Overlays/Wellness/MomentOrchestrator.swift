@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Observation
 @preconcurrency import StandooCore
 import SwiftUI
 
@@ -441,21 +442,22 @@ public final class MomentPlacementEngine {
 
 /// Shared Hold coordinator across concurrent custom reminders (REA 04 §3.1, 13 fields).
 @MainActor
-public final class ReminderHold: ObservableObject, Identifiable {
+@Observable
+public final class ReminderHold: Identifiable {
     public let id: String
-    public var duration: TimeInterval
-    @Published public var isReleased: Bool = false
-    @Published public var isMinimized: Bool = false
-    @Published public var parkedSlot: Double = 0
-    @Published public var isSteppedAside: Bool = false
-    @Published public var isPointerOver: Bool = false
-    public var pointerLeft: Date?
-    public var settledActions: [() -> Void] = []
-    public var settleWork: DispatchWorkItem?
-    @Published public var wasTicked: Bool = false
-    public var onRelease: ((Bool) -> Void)?
-    public var isPreview: Bool
-    public var isSilent: Bool
+    @ObservationIgnored public var duration: TimeInterval
+    public var isReleased: Bool = false
+    public var isMinimized: Bool = false
+    public var parkedSlot: Double = 0
+    public var isSteppedAside: Bool = false
+    public var isPointerOver: Bool = false
+    @ObservationIgnored public var pointerLeft: Date?
+    @ObservationIgnored public var settledActions: [() -> Void] = []
+    @ObservationIgnored public var settleWork: DispatchWorkItem?
+    public var wasTicked: Bool = false
+    @ObservationIgnored public var onRelease: ((Bool) -> Void)?
+    @ObservationIgnored public var isPreview: Bool
+    @ObservationIgnored public var isSilent: Bool
 
     public init(
         id: String,

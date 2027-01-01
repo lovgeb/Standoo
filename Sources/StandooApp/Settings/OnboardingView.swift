@@ -5,10 +5,10 @@ import SwiftUI
 
 struct OnboardingView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject var permissions: SystemPermissionsManager
+    let permissions: SystemPermissionsManager
     let onFinish: () -> Void
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @State private var step: Int = 0
     @State private var stepAppeared: Bool = false
     @State private var logoHovered: Bool = false
@@ -29,7 +29,7 @@ struct OnboardingView: View {
 
     init(coordinator: AppCoordinator, onFinish: @escaping () -> Void) {
         self._coordinator = Bindable(wrappedValue: coordinator)
-        self._permissions = ObservedObject(wrappedValue: coordinator.permissions)
+        self.permissions = coordinator.permissions
         self.onFinish = onFinish
     }
 

@@ -72,7 +72,7 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var envReduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     private var useSolidHighContrast: Bool {
         envReduceTransparency
@@ -315,7 +315,7 @@ struct GlassOrbView<Content: View>: View {
     @State private var isHovered: Bool = false
     @State private var isPressed: Bool = false
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     init(
         size: CGSize = CGSize(width: 120, height: 60),
@@ -559,7 +559,7 @@ struct MomentBackdropView: View {
     var isVisible: Bool = true
     var ambientDimOpacity: Double = 0.20
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @State private var shownAmbient: Bool = false
 
     var body: some View {
@@ -706,7 +706,7 @@ struct ScreenEdgeGlowView: View {
     var blurRadius: CGFloat = 22
     var glowOpacity: Double = 0.88
     var isActive: Bool = true
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -740,7 +740,7 @@ struct StaggerTextEffect: View {
     var isShown: Bool = true
     var staggerStep: Double = 0.02
     var alignment: HorizontalAlignment = .center
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
@@ -833,7 +833,7 @@ struct EntranceEffectModifier: ViewModifier {
     var initialScale: CGFloat = 0.94
     var initialBlur: CGFloat = 6
     var delay: Double = 0
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     func body(content: Content) -> some View {
         let rm = a11y.isReduceMotionEnabled
@@ -877,7 +877,7 @@ struct SelectableTileModifier: ViewModifier {
     var cornerRadius: CGFloat = 12
     var accentColor: Color = Color(red: 0.19, green: 0.72, blue: 0.69)
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -932,7 +932,7 @@ extension View {
 
 struct SparksBehindEffectView: View {
     var isHovered: Bool = false
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         if a11y.isReduceMotionEnabled {

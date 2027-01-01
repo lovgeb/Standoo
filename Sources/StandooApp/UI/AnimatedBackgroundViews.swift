@@ -15,8 +15,8 @@ struct AnimatedBackgroundView: View {
     var showsPauseControl: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var envReduceMotion
-    @ObservedObject private var motionPolicy = MotionPolicy.shared
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
+    private let a11y = AccessibilityMotionMonitor.shared
 
     private var effectivePaused: Bool {
         !isAnimating || (isPaused?.wrappedValue ?? isPausedValue)

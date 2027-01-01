@@ -218,8 +218,41 @@ final class ObservableAndCachingTests: XCTestCase {
             secondsUntilNextBreak: 45
         )
         XCTAssertEqual(onBreak.symbolName, BreakKind.standUp.symbolName)
-        XCTAssertEqual(onBreak.title, " 45s")
+        XCTAssertEqual(onBreak.title, " Break 45s")
         XCTAssertFalse(onBreak.appearsDisabled)
+
+        let smartPaused = StatusBarDisplayState.compute(
+            mode: .iconAndTime,
+            state: .smartPaused(reasons: [.meeting], cooldownRemaining: nil),
+            secondsUntilNextBreak: 600
+        )
+        XCTAssertEqual(smartPaused.symbolName, "moon.zzz")
+        XCTAssertEqual(smartPaused.title, " Smart Pause")
+        XCTAssertFalse(smartPaused.appearsDisabled)
+
+        let smartCooldown = StatusBarDisplayState.compute(
+            mode: .iconAndTime,
+            state: .smartPaused(reasons: [], cooldownRemaining: 30),
+            secondsUntilNextBreak: 600
+        )
+        XCTAssertEqual(smartCooldown.title, " Resume 30s")
+
+        let idleAway = StatusBarDisplayState.compute(
+            mode: .iconAndTime,
+            state: .idleAway(since: Date()),
+            secondsUntilNextBreak: 600
+        )
+        let offHours = StatusBarDisplayState.compute(
+            mode: .iconAndTime,
+            state: .outsideOfficeHours,
+            secondsUntilNextBreak: 600
+        )
+        XCTAssertEqual(idleAway.symbolName, "eye.circle")
+        XCTAssertEqual(idleAway.title, " Away")
+        XCTAssertEqual(offHours.symbolName, "clock.badge.xmark")
+        XCTAssertNotEqual(idleAway.symbolName, offHours.symbolName)
+        XCTAssertEqual(offHours.title, " Off Hours")
+        XCTAssertTrue(offHours.appearsDisabled)
     }
 
     // MARK: - SevenDayScoreCache Memoization Tests
@@ -294,6 +327,31 @@ final class ObservableAndCachingTests: XCTestCase {
         )
         XCTAssertEqual(result, [DailyScoreEntry(dateKey: "2026-12-30", totalScore: 95)])
         XCTAssertEqual(cache.historicalCalculationCount, 0)
+    }
+
+    func testSevenDayScoreCacheDoesNotOverwriteHistoricalWeekWithTodayScore() {
+        let previousWeek: [DailyStats] = [
+            DailyStats(dateKey: "2026-12-17", completedSessionLengths: [1200]),
+            DailyStats(dateKey: "2026-12-18", skippedBreaks: 2, completedSessionLengths: [2400]),
+            DailyStats(dateKey: "2026-12-19"),
+            DailyStats(dateKey: "2026-12-20"),
+            DailyStats(dateKey: "2026-12-21", completedSessionLengths: [1000]),
+            DailyStats(dateKey: "2026-12-22", completedSessionLengths: [1100]),
+            DailyStats(dateKey: "2026-12-23", skippedBreaks: 3, completedSessionLengths: [1500])
+        ]
+        let cache = SevenDayScoreCache()
+        let result = cache.scores(
+            recentStats: previousWeek,
+            todayDateKey: "2026-12-30",
+            todayScore: 99,
+            targetIntervalMinutes: 20
+        )
+
+        XCTAssertEqual(cache.historicalCalculationCount, 7)
+        XCTAssertEqual(result.count, 7)
+        let expectedLast = ScreenScoreCalculator.calculate(stats: previousWeek[6], targetIntervalMinutes: 20).totalScore
+        XCTAssertEqual(result[6], DailyScoreEntry(dateKey: "2026-12-23", totalScore: expectedLast))
+        XCTAssertNotEqual(result[6].totalScore, 99)
     }
 
     // MARK: - UsageRankingCache Tests

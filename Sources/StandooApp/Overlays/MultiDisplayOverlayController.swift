@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Observation
 import QuartzCore
 import ScreenCaptureKit
 import StandooCore
@@ -8,18 +9,19 @@ import SwiftUI
 /// Reactive per-display view model bound once to each BreakOverlayView so 1-second timer ticks
 /// mutate countdown and action state in place without replacing NSHostingView.rootView.
 @MainActor
-final class BreakOverlayModel: ObservableObject {
-    @Published var session: ActiveBreakSession
-    @Published var settings: AppSettings
-    @Published var isSplitOpen: Bool
-    @Published var isRevealed: Bool
-    @Published var canPostpone: Bool
-    @Published var capturedDesktopImage: NSImage?
-    @Published var wallpaperImage: NSImage?
-    @Published var customBackdropImage: NSImage?
-    @Published var escapeConfirmArmed: Bool = false
-    @Published var lockFeedbackPulseCount: Int = 0
-    @Published var isPrimaryScreen: Bool
+@Observable
+final class BreakOverlayModel {
+    var session: ActiveBreakSession
+    var settings: AppSettings
+    var isSplitOpen: Bool
+    var isRevealed: Bool
+    var canPostpone: Bool
+    var capturedDesktopImage: NSImage?
+    var wallpaperImage: NSImage?
+    var customBackdropImage: NSImage?
+    var escapeConfirmArmed: Bool = false
+    var lockFeedbackPulseCount: Int = 0
+    var isPrimaryScreen: Bool
 
     init(
         session: ActiveBreakSession,

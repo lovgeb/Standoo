@@ -17,7 +17,7 @@ struct PostureChoreographyView: View {
     var soundVolume: Double = 0.65
     var onFinished: (() -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 

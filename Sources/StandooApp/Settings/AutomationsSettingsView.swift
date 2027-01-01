@@ -16,8 +16,8 @@ private enum AutomationSheetMode: Identifiable {
 
 struct AutomationsSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject var executor = AutomationExecutor.shared
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    let executor = AutomationExecutor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var sheetMode: AutomationSheetMode?
     @State private var copiedTag: String?

@@ -1,24 +1,25 @@
 import AppKit
-import Combine
+import Observation
 import SwiftUI
 
 /// Tracks macOS accessibility motion and transparency preferences using both
 /// NSWorkspace notifications and a 60.0s fallback polling timer (per LookAway v2.5.2).
 @MainActor
-final class AccessibilityMotionMonitor: ObservableObject {
+@Observable
+final class AccessibilityMotionMonitor {
     static let shared = AccessibilityMotionMonitor()
 
-    @Published private(set) var isReduceMotionEnabled: Bool
-    @Published private(set) var isReduceTransparencyEnabled: Bool
-    @Published private(set) var isIncreaseContrastEnabled: Bool
-    @Published private(set) var isDifferentiateWithoutColorEnabled: Bool
+    private(set) var isReduceMotionEnabled: Bool
+    private(set) var isReduceTransparencyEnabled: Bool
+    private(set) var isIncreaseContrastEnabled: Bool
+    private(set) var isDifferentiateWithoutColorEnabled: Bool
 
     static let fallbackPollingInterval: TimeInterval = 60.0
     private static let universalAccessSuite = "com.apple.universalaccess"
     private static let reduceTransparencyDefaultsKey = "reduceTransparency"
 
-    private nonisolated(unsafe) var workspaceObserver: NSObjectProtocol?
-    private nonisolated(unsafe) var pollingTimer: Timer?
+    @ObservationIgnored private nonisolated(unsafe) var workspaceObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var pollingTimer: Timer?
 
     init() {
         let initial = Self.readSystemPreferences()

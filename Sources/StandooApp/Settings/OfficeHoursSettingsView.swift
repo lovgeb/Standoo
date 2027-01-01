@@ -3,7 +3,7 @@ import SwiftUI
 
 struct OfficeHoursSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @ScaledMetric(relativeTo: .body) private var weekdayMinWidth: CGFloat = 92

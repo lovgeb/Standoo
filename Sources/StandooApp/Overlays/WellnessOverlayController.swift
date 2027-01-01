@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Observation
 import StandooCore
 import SwiftUI
 
@@ -21,15 +22,16 @@ public final class WellnessOverlayController {
         var isHovered: Bool
     }
 
-    private final class OverlayState: ObservableObject {
-        @Published var entries: [ActiveEntry] = []
-        @Published var placements: [String: MomentPlacementEngine.PlacedItem] = [:]
-        @Published var rippleTrigger: Int = 0
-        @Published var showBackdrop: Bool = false
-        @Published var soundVolume: Double = 0.65
-        @Published var playsAudio: Bool = true
-        @Published var pauseAnimations: Bool = false
-        @Published var isDarkeningActive: Bool = false
+    @Observable
+    private final class OverlayState {
+        var entries: [ActiveEntry] = []
+        var placements: [String: MomentPlacementEngine.PlacedItem] = [:]
+        var rippleTrigger: Int = 0
+        var showBackdrop: Bool = false
+        var soundVolume: Double = 0.65
+        var playsAudio: Bool = true
+        var pauseAnimations: Bool = false
+        var isDarkeningActive: Bool = false
     }
 
     private var overlayWindows: [CGDirectDisplayID: FullScreenPassthroughWindow] = [:]
@@ -355,7 +357,7 @@ public final class WellnessOverlayController {
     // MARK: - SwiftUI Full-Screen Overlay Stage
 
     private struct WellnessStageHostView: View {
-        @ObservedObject var state: OverlayState
+        let state: OverlayState
         let onCheckOff: (String) -> Void
         let onDismiss: (String) -> Void
         let onRegionUpdated: (String, CGRect) -> Void

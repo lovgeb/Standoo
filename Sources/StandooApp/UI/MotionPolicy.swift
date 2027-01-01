@@ -1,15 +1,16 @@
 import AppKit
-import Combine
 import Foundation
+import Observation
 
 /// Centralized motion policy combining macOS Reduce Motion and Standoo's in-app Pause Animations preference.
 @MainActor
-final class MotionPolicy: ObservableObject {
+@Observable
+final class MotionPolicy {
     static let shared = MotionPolicy()
 
-    @Published private(set) var systemReduceMotion: Bool
+    private(set) var systemReduceMotion: Bool
 
-    private var observer: NSObjectProtocol?
+    @ObservationIgnored private var observer: NSObjectProtocol?
 
     private init() {
         self.systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

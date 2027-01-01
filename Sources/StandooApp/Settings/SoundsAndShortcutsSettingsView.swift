@@ -1,13 +1,14 @@
 import AppKit
 import Carbon
+import Observation
 import StandooCore
 import SwiftUI
 
 struct SoundsAndShortcutsSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
-    @StateObject private var recorder = NativeShortcutRecorder()
+    @State private var recorder = NativeShortcutRecorder()
     @State private var validationErrors: [HotKeySlot: String] = [:]
 
     var body: some View {
@@ -330,9 +331,10 @@ struct SoundsAndShortcutsSettingsView: View {
 }
 
 @MainActor
-private final class NativeShortcutRecorder: ObservableObject {
-    @Published var activeSlot: HotKeySlot?
-    private var monitor: Any?
+@Observable
+private final class NativeShortcutRecorder {
+    var activeSlot: HotKeySlot?
+    @ObservationIgnored private var monitor: Any?
 
     deinit {
         if let monitor {

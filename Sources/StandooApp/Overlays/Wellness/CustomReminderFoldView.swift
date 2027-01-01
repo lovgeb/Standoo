@@ -30,7 +30,7 @@ struct CustomReminderFoldView: View {
     var onDismiss: (() -> Void)?
     var onCapsuleWidth: ((CGFloat) -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 

@@ -55,6 +55,47 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         )
     }
 
+    func testNextOfficeHoursStartAcrossDaytimeOvernightAndWeekWrap() {
+        let schedules = [
+            DaySchedule(weekday: 2, isEnabled: true, startHour: 9, startMinute: 0, endHour: 18, endMinute: 0),  // Mon
+            DaySchedule(weekday: 4, isEnabled: true, startHour: 22, startMinute: 0, endHour: 4, endMinute: 0),  // Wed overnight
+            DaySchedule(weekday: 5, isEnabled: true, startHour: 9, startMinute: 30, endHour: 17, endMinute: 0)  // Thu
+        ]
+        let config = OfficeHoursConfig(isEnabled: true, schedules: schedules)
+
+        // Wed 2026-12-30 at 18:00 -> Wed 22:00 (same day)
+        let wed18 = date(year: 2026, month: 12, day: 30, hour: 18, minute: 0)
+        XCTAssertEqual(
+            OfficeHoursEvaluator.nextOfficeHoursStart(after: wed18, config: config, calendar: calendar),
+            date(year: 2026, month: 12, day: 30, hour: 22, minute: 0)
+        )
+
+        // Thu 2026-12-31 at 06:00 -> Thu 09:30 (same day after overnight tail)
+        let thu06 = date(year: 2026, month: 12, day: 31, hour: 6, minute: 0)
+        XCTAssertEqual(
+            OfficeHoursEvaluator.nextOfficeHoursStart(after: thu06, config: config, calendar: calendar),
+            date(year: 2026, month: 12, day: 31, hour: 9, minute: 30)
+        )
+
+        // Thu 2026-12-31 at 19:00 -> skips Fri/Sat/Sun to Mon 2027-01-04 09:00
+        let thu19 = date(year: 2026, month: 12, day: 31, hour: 19, minute: 0)
+        XCTAssertEqual(
+            OfficeHoursEvaluator.nextOfficeHoursStart(after: thu19, config: config, calendar: calendar),
+            date(year: 2027, month: 1, day: 4, hour: 9, minute: 0)
+        )
+
+        // Disabled config returns nil
+        let disabledConfig = OfficeHoursConfig(isEnabled: false, schedules: schedules)
+        XCTAssertNil(OfficeHoursEvaluator.nextOfficeHoursStart(after: thu19, config: disabledConfig, calendar: calendar))
+
+        // All days disabled returns nil
+        let noDaysConfig = OfficeHoursConfig(
+            isEnabled: true,
+            schedules: [DaySchedule(weekday: 2, isEnabled: false, startHour: 9, startMinute: 0, endHour: 17, endMinute: 0)]
+        )
+        XCTAssertNil(OfficeHoursEvaluator.nextOfficeHoursStart(after: thu19, config: noDaysConfig, calendar: calendar))
+    }
+
     func testPlannedBreakDefersDuringMeetingAndCreditsIdleTime() {
         let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4], isEnabled: true)
         let scheduler = PlannedBreakScheduler(suppressionWindowSeconds: 180)

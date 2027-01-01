@@ -147,13 +147,22 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     private func showContextMenu() {
+        let presentation = coordinator.timerPresentation()
         let menu = NSMenu()
-        menu.addItem(withTitle: "Standoo · \(coordinator.engineState.statusLabel)", action: nil, keyEquivalent: "").isEnabled = false
+        menu.addItem(withTitle: "Standoo · \(presentation.headerStatusText)", action: nil, keyEquivalent: "").isEnabled = false
         menu.addItem(.separator())
 
-        menu.addItem(makeItem("Take Next Break Now", action: #selector(menuStartNext)))
-        menu.addItem(makeItem("Start Stand-Up Break", action: #selector(menuStartStand)))
-        menu.addItem(makeItem("Start Long Break", action: #selector(menuStartLong)))
+        let startNext = makeItem("Take Next Break Now", action: #selector(menuStartNext))
+        startNext.isEnabled = presentation.canStartBreakNow
+        menu.addItem(startNext)
+
+        let startStand = makeItem("Start Stand-Up Break", action: #selector(menuStartStand))
+        startStand.isEnabled = presentation.canStartBreakNow
+        menu.addItem(startStand)
+
+        let startLong = makeItem("Start Long Break", action: #selector(menuStartLong))
+        startLong.isEnabled = presentation.canStartBreakNow
+        menu.addItem(startLong)
 
         let wellnessMenu = NSMenu()
         wellnessMenu.addItem(makeItem("Blink Cue", action: #selector(menuTriggerBlink)))
@@ -176,13 +185,24 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
 
         menu.addItem(.separator())
 
-        let p5 = makeItem("Postpone +5m", action: #selector(menuPostpone5))
-        p5.isEnabled = coordinator.canPostponeToday
+        let p5 = makeItem(
+            MenuBarStateFormatter.contextMenuPostponeTitle(
+                minutes: 5,
+                remaining: coordinator.postponesRemainingToday
+            ),
+            action: #selector(menuPostpone5)
+        )
+        p5.isEnabled = presentation.canPostpone && coordinator.canPostponeToday
         menu.addItem(p5)
 
         if coordinator.settings.allowAdvanceSkip {
-            let skip = makeItem("Skip Next Break (-4 Score)", action: #selector(menuAdvanceSkip))
-            skip.isEnabled = coordinator.canAdvanceSkipToday
+            let skip = makeItem(
+                MenuBarStateFormatter.contextMenuAdvanceSkipTitle(
+                    remaining: coordinator.advanceSkipsRemainingToday
+                ),
+                action: #selector(menuAdvanceSkip)
+            )
+            skip.isEnabled = presentation.canAdvanceSkip && coordinator.canAdvanceSkipToday
             menu.addItem(skip)
         }
 
@@ -191,14 +211,22 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         }
 
         menu.addItem(.separator())
-        switch coordinator.engineState {
-        case .manualPaused, .stopped:
+        if presentation.showsResume {
             menu.addItem(makeItem("Resume Standoo", action: #selector(menuResume)))
-        default:
-            menu.addItem(makeItem("Pause for 30m", action: #selector(menuPause30)))
-            menu.addItem(makeItem("Pause Indefinitely", action: #selector(menuPauseIndef)))
+        } else {
+            let pause30 = makeItem("Pause for 30m", action: #selector(menuPause30))
+            pause30.isEnabled = presentation.canPause
+            menu.addItem(pause30)
+
+            let pauseIndef = makeItem("Pause Indefinitely", action: #selector(menuPauseIndef))
+            pauseIndef.isEnabled = presentation.canPause
+            menu.addItem(pauseIndef)
         }
-        menu.addItem(makeItem("Restart Cycle", action: #selector(menuRestart)))
+
+        let restartItem = makeItem("Restart Cycle", action: #selector(menuRestart))
+        restartItem.isEnabled = presentation.canRestartCycle
+        menu.addItem(restartItem)
+
         menu.addItem(.separator())
         menu.addItem(makeItem("Stats & Screen Score…", action: #selector(menuOpenStats)))
         menu.addItem(makeItem("Settings…", action: #selector(menuOpenSettings), key: ","))

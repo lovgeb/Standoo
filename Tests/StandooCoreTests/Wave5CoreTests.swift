@@ -268,7 +268,7 @@ final class Wave5CoreTests: XCTestCase {
                 secondsUntilNextBreak: 720,
                 now: now
             ),
-            "Smart"
+            "Smart Pause"
         )
         XCTAssertEqual(
             MenuBarStateFormatter.title(mode: .timeOnly, state: .idleAway(since: now), secondsUntilNextBreak: 720, now: now),
@@ -284,7 +284,7 @@ final class Wave5CoreTests: XCTestCase {
         )
         XCTAssertEqual(
             MenuBarStateFormatter.title(mode: .timeOnly, state: .outsideOfficeHours, secondsUntilNextBreak: 720, now: now),
-            "Off"
+            "Off Hours"
         )
     }
 

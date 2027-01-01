@@ -39,6 +39,7 @@ public final class AppCoordinator {
     public var selectedSettingsTab: SettingsTab = .screenBreaks
     public private(set) var engineState: EngineState = .running
     public private(set) var secondsUntilNextBreak: Int = 1200
+    public private(set) var effectiveIntervalTargetSeconds: Int = 1200
     public private(set) var nextBreakKind: BreakKind = .short
     public private(set) var completedBreaksInCycle: Int = 0
     public private(set) var todayStats: DailyStats
@@ -47,6 +48,7 @@ public final class AppCoordinator {
     public private(set) var deferredPlannedBreak: DeferredPlannedBreakInfo?
     public private(set) var nextUpcomingPlannedBreak: PlannedBreak?
     public private(set) var manualPauseRemainingSeconds: Int?
+    public private(set) var nextOfficeHoursResumeDate: Date?
     public private(set) var hotKeyStatuses: [HotKeyAction: HotKeyRegistrationStatus] = [:]
     public var corruptSettingsBackupURL: URL?
     public var corruptSettingsErrorMessage: String?
@@ -94,6 +96,7 @@ public final class AppCoordinator {
         self.engine = BreakSchedulerEngine(settings: loadedSettings, initialStats: loadedStats)
         self.currentScore = engine.screenScore
         self.secondsUntilNextBreak = engine.secondsUntilNextBreak
+        self.effectiveIntervalTargetSeconds = engine.effectiveIntervalTargetSeconds
         self.nextBreakKind = engine.nextBreakKind
         self.completedBreaksInCycle = engine.completedBreaksInCycle
         self.cachedRecentStats = statsStore.loadRecentDays(count: 7)
@@ -377,27 +380,6 @@ public final class AppCoordinator {
 
     public func closeQuickLook() {
         statusBarController?.closePopover()
-    }
-
-    public func recentSevenDaysStats() -> [DailyStats] {
-        var list = cachedRecentStats
-        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
-            list[idx] = todayStats
-        } else if !list.isEmpty {
-            list[list.count - 1] = todayStats
-        } else {
-            list = [todayStats]
-        }
-        return list
-    }
-
-    public func refreshRecentStats() {
-        statsStore.save(engine.dailyStats)
-        let loaded = statsStore.loadRecentDays(count: 7)
-        if cachedRecentStats != loaded {
-            cachedRecentStats = loaded
-        }
-        syncPublishedState()
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {
@@ -955,6 +937,11 @@ public final class AppCoordinator {
             secondsUntilNextBreak = newSecondsUntilNextBreak
         }
 
+        let newEffectiveTarget = engine.effectiveIntervalTargetSeconds
+        if effectiveIntervalTargetSeconds != newEffectiveTarget {
+            effectiveIntervalTargetSeconds = newEffectiveTarget
+        }
+
         let newNextBreakKind = engine.nextBreakKind
         if nextBreakKind != newNextBreakKind {
             nextBreakKind = newNextBreakKind
@@ -990,6 +977,19 @@ public final class AppCoordinator {
             manualPauseRemainingSeconds = newManualPauseRemaining
         }
 
+        let newOfficeHoursResume: Date?
+        if newEngineState == .outsideOfficeHours {
+            newOfficeHoursResume = OfficeHoursEvaluator.nextOfficeHoursStart(
+                after: now,
+                config: settings.officeHours
+            )
+        } else {
+            newOfficeHoursResume = nil
+        }
+        if nextOfficeHoursResumeDate != newOfficeHoursResume {
+            nextOfficeHoursResumeDate = newOfficeHoursResume
+        }
+
         let newNextUpcomingPlannedBreak = engine.plannedBreakScheduler.nextUpcomingPlannedBreak(
             after: now,
             plannedBreaks: settings.plannedBreaks
@@ -1003,5 +1003,62 @@ public final class AppCoordinator {
 
     private func lockMacScreen() {
         Self.cachedLockScreenFn?()
+    }
+}
+
+extension AppCoordinator {
+    public func timerPresentation(now: Date = Date(), calendar: Calendar = .current) -> TimerPresentationModel {
+        TimerPresentationModel(
+            state: engineState,
+            secondsUntilNextBreak: secondsUntilNextBreak,
+            effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
+            nextBreakKind: nextBreakKind,
+            currentSessionSeconds: todayStats.currentSessionSeconds,
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    public func recentSevenDaysStats() -> [DailyStats] {
+        var list = cachedRecentStats
+        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
+            list[idx] = todayStats
+        } else if !list.isEmpty {
+            list[list.count - 1] = todayStats
+        } else {
+            list = [todayStats]
+        }
+        return list
+    }
+
+    public func statsWeekWindow(
+        weekOffset: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [DailyStats] {
+        let clampedOffset = min(0, weekOffset)
+        let endDate = calendar.date(byAdding: .day, value: clampedOffset * 7, to: now) ?? now
+        var list = statsStore.loadRecentDays(count: 7, endingAt: endDate, calendar: calendar)
+        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
+            list[idx] = todayStats
+        }
+        return list
+    }
+
+    public func hasStatsBefore(dateKey: String) -> Bool {
+        guard let earliest = statsStore.earliestRecordedDateKey() else {
+            return false
+        }
+        return earliest < dateKey
+    }
+
+    public func refreshRecentStats() {
+        statsStore.save(engine.dailyStats)
+        let loaded = statsStore.loadRecentDays(count: 7)
+        if cachedRecentStats != loaded {
+            cachedRecentStats = loaded
+        }
+        syncPublishedState()
     }
 }

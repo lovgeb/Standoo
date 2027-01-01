@@ -1,5 +1,5 @@
-import Combine
 import Foundation
+import Observation
 import StandooCore
 
 public struct AutomationRunLog: Identifiable, Equatable {
@@ -10,11 +10,12 @@ public struct AutomationRunLog: Identifiable, Equatable {
     public let message: String
 }
 
-public final class AutomationExecutor: ObservableObject {
+@Observable
+public final class AutomationExecutor {
     public static let shared = AutomationExecutor()
 
-    @Published public private(set) var recentLogs: [AutomationRunLog] = []
-    private let runner = AutomationProcessRunner()
+    public private(set) var recentLogs: [AutomationRunLog] = []
+    @ObservationIgnored private let runner = AutomationProcessRunner()
 
     private init() {}
 

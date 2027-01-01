@@ -56,7 +56,7 @@ public final class BreakSchedulerEngine {
         max(60, settings.workIntervalMinutes * 60)
     }
 
-    private var effectiveIntervalTargetSeconds: Int {
+    public var effectiveIntervalTargetSeconds: Int {
         currentIntervalTargetSeconds + postponeExtensionSeconds
     }
 

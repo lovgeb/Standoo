@@ -41,11 +41,10 @@ public final class SevenDayScoreCache {
         }
 
         var result = cachedEntriesTemplate
-        let todayEntry = DailyScoreEntry(dateKey: todayDateKey, totalScore: todayScore)
         if let idx = cachedTodaySlotIndex, idx < result.count {
-            result[idx] = todayEntry
-        } else {
-            result = [todayEntry]
+            result[idx] = DailyScoreEntry(dateKey: todayDateKey, totalScore: todayScore)
+        } else if result.isEmpty {
+            result = [DailyScoreEntry(dateKey: todayDateKey, totalScore: todayScore)]
         }
         return result
     }
@@ -65,7 +64,7 @@ public final class SevenDayScoreCache {
             return
         }
 
-        let todaySlotIndex = recentStats.firstIndex(where: { $0.dateKey == todayDateKey }) ?? (recentStats.count - 1)
+        let todaySlotIndex = recentStats.firstIndex(where: { $0.dateKey == todayDateKey })
         cachedTodaySlotIndex = todaySlotIndex
 
         var entries: [DailyScoreEntry] = []
