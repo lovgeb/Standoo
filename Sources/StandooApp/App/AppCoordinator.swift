@@ -889,6 +889,11 @@ public final class AppCoordinator {
                     settings: settings,
                     capabilities: preBreakCapabilities
                 )
+            case .updatePreBreakHUD(let nextKind, let secondsRemaining):
+                preBreakHUDController.updatePreBreakCountdown(
+                    nextKind: nextKind,
+                    secondsRemaining: secondsRemaining
+                )
             case .hidePreBreakHUD:
                 preBreakHUDController.hidePreBreakBanner()
             case .updateCursorCountdown(let secondsRemaining):

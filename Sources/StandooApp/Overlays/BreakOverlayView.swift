@@ -199,26 +199,45 @@ struct BreakOverlayView: View {
                 .scaleEffect(shouldAnimateMotion ? (breathePhase ? 1.12 : 0.92) : 1.0)
             }
         case .wallpaper:
-            if let wp = model.capturedDesktopImage ?? model.wallpaperImage {
-                Image(nsImage: wp)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: CGFloat(14 + settings.blurIntensity * 34))
-                    .overlay(Color(red: 0.03, green: 0.05, blue: 0.09).opacity(0.42))
-            } else {
-                AnimatedBackgroundView(preset: .aurora, isAnimating: shouldAnimateMotion)
+            let wallpaperImage = model.capturedDesktopImage ?? model.wallpaperImage
+            ZStack {
+                neutralBackdropScrim
+                if let wp = wallpaperImage {
+                    Image(nsImage: wp)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: CGFloat(14 + settings.blurIntensity * 34))
+                        .overlay(Color(red: 0.03, green: 0.05, blue: 0.09).opacity(0.42))
+                        .transition(.opacity)
+                }
             }
+            .animation(shouldAnimateMotion ? .easeInOut(duration: 0.28) : nil, value: wallpaperImage != nil)
         case .animated(let preset):
             AnimatedBackgroundView(preset: preset, isAnimating: shouldAnimateMotion)
         case .customImage:
-            if let img = model.customBackdropImage {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: CGFloat(settings.blurIntensity * 22))
-                    .overlay(Color.black.opacity(0.38))
-            } else {
-                AnimatedBackgroundView(preset: .oceanDrift, isAnimating: shouldAnimateMotion)
+            ZStack {
+                neutralBackdropScrim
+                if let img = model.customBackdropImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: CGFloat(settings.blurIntensity * 22))
+                        .overlay(Color.black.opacity(0.38))
+                        .transition(.opacity)
+                }
+            }
+            .animation(shouldAnimateMotion ? .easeInOut(duration: 0.28) : nil, value: model.customBackdropImage != nil)
+        }
+    }
+
+    @ViewBuilder
+    private var neutralBackdropScrim: some View {
+        if a11y.isReduceTransparencyEnabled {
+            Color(red: 0.06, green: 0.08, blue: 0.12)
+        } else {
+            ZStack {
+                VisualEffectBlur(material: .fullScreenUI, blendingMode: .behindWindow, state: .active)
+                Color(red: 0.04, green: 0.06, blue: 0.10).opacity(0.68)
             }
         }
     }
@@ -268,7 +287,7 @@ struct BreakOverlayView: View {
                 .frame(width: min(size.width * 0.72, 820), height: bandHeight * 0.92)
                 .allowsHitTesting(false)
 
-            overlayContent(isCompact: true)
+            overlayContent(isCompact: true, availableHeight: bandHeight - 20)
                 .frame(maxWidth: 820, maxHeight: bandHeight - 20)
                 .opacity(model.isSplitOpen ? 1.0 : 0.0)
                 .scaleEffect(shouldAnimateMotion ? (model.isSplitOpen ? 1.0 : 0.96) : 1.0)
@@ -288,9 +307,11 @@ struct BreakOverlayView: View {
                         Spacer()
                     }
                     .opacity(model.isSplitOpen ? 1.0 : 0.0)
+                    .allowsHitTesting(false)
                 }
                 .offset(y: -halfShift)
                 .shadow(color: .black.opacity(model.isSplitOpen ? 0.65 : 0), radius: 28, x: 0, y: 12)
+                .allowsHitTesting(false)
 
             // Bottom curtain half with beveled light seam & deep bevel shadow
             splitCurtainHalf(size: size, isTop: false)
@@ -301,9 +322,11 @@ struct BreakOverlayView: View {
                         Spacer()
                     }
                     .opacity(model.isSplitOpen ? 1.0 : 0.0)
+                    .allowsHitTesting(false)
                 }
                 .offset(y: halfShift)
                 .shadow(color: .black.opacity(model.isSplitOpen ? 0.65 : 0), radius: 28, x: 0, y: -12)
+                .allowsHitTesting(false)
         }
         .animation(splitAnimation, value: model.isSplitOpen)
     }
@@ -388,33 +411,47 @@ struct BreakOverlayView: View {
                     }
                 }
             )
+            .allowsHitTesting(false)
     }
 
     // MARK: - Break Overlay Content
 
     @ViewBuilder
-    private func overlayContent(isCompact: Bool) -> some View {
+    private func overlayContent(isCompact: Bool, availableHeight: CGFloat? = nil) -> some View {
         if !model.isPrimaryScreen {
             if settings.showSecondaryScreenTimer {
                 secondaryScreenContent(isCompact: isCompact)
             } else {
                 EmptyView()
             }
-        } else {
-            VStack(spacing: isCompact ? 14 : 24) {
-                headerPillsRow(isCompact: isCompact)
-
-                luminousFocalRing(isCompact: isCompact)
-
-                titleAndCueBlock(isCompact: isCompact)
-
-                countdownAndProgressBlock(isCompact: isCompact)
-
-                floatingControlPill(isCompact: isCompact)
+        } else if isCompact {
+            let isTight = (availableHeight ?? 480) < 420
+            ViewThatFits(in: .vertical) {
+                primaryOverlayStack(isCompact: true, isTight: isTight)
+                ScrollView(.vertical, showsIndicators: false) {
+                    primaryOverlayStack(isCompact: true, isTight: isTight)
+                        .frame(maxWidth: .infinity)
+                }
             }
-            .padding(.horizontal, isCompact ? 24 : 36)
-            .padding(.vertical, isCompact ? 16 : 28)
+        } else {
+            primaryOverlayStack(isCompact: false, isTight: false)
         }
+    }
+
+    private func primaryOverlayStack(isCompact: Bool, isTight: Bool) -> some View {
+        VStack(spacing: isCompact ? (isTight ? 8 : 10) : 24) {
+            headerPillsRow(isCompact: isCompact)
+
+            luminousFocalRing(isCompact: isCompact, isTight: isTight)
+
+            titleAndCueBlock(isCompact: isCompact)
+
+            countdownAndProgressBlock(isCompact: isCompact, isTight: isTight)
+
+            floatingControlPill(isCompact: isCompact)
+        }
+        .padding(.horizontal, isCompact ? 24 : 36)
+        .padding(.vertical, isCompact ? 8 : 28)
     }
 
     private func secondaryScreenContent(isCompact: Bool) -> some View {
@@ -488,9 +525,9 @@ struct BreakOverlayView: View {
         }
     }
 
-    private func luminousFocalRing(isCompact: Bool) -> some View {
-        let outerSize: CGFloat = isCompact ? 92 : 138
-        let coreSize: CGFloat = isCompact ? 68 : 98
+    private func luminousFocalRing(isCompact: Bool, isTight: Bool = false) -> some View {
+        let outerSize: CGFloat = isCompact ? (isTight ? 68 : 80) : 138
+        let coreSize: CGFloat = isCompact ? (isTight ? 50 : 60) : 98
         let breatheScaleOuter: CGFloat = shouldAnimateMotion ? (breathePhase ? 1.12 : 0.92) : 1.0
         let breatheScaleInner: CGFloat = shouldAnimateMotion ? (breathePhase ? 0.92 : 1.08) : 1.0
 
@@ -566,7 +603,7 @@ struct BreakOverlayView: View {
             }
 
             Image(systemName: session.kind.symbolName)
-                .font(.system(size: isCompact ? 28 : 40, weight: .light))
+                .font(.system(size: isCompact ? (isTight ? 22 : 26) : 40, weight: .light))
                 .foregroundStyle(
                     LinearGradient(
                         colors: [.white, accentColor],
@@ -577,7 +614,7 @@ struct BreakOverlayView: View {
                 .shadow(color: accentColor.opacity(0.35), radius: 10)
                 .decorativeAccessibilityHidden()
         }
-        .frame(height: isCompact ? 106 : 152)
+        .frame(height: isCompact ? (isTight ? 76 : 90) : 152)
     }
 
     private func titleAndCueBlock(isCompact: Bool) -> some View {
@@ -585,20 +622,23 @@ struct BreakOverlayView: View {
             if shouldAnimateMotion && session.title.split(separator: " ").count <= 4 {
                 StaggerTextEffect(
                     text: session.title,
-                    font: .system(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded),
+                    font: .system(size: isCompact ? 28 : 44, weight: .semibold, design: .rounded),
                     color: .white,
                     isShown: settings.breakScreenStyle == .splitScreen ? model.isSplitOpen : model.isRevealed,
-                    staggerStep: 0.045
+                    staggerStep: 0.045,
+                    lineLimit: 2
                 )
             } else {
                 Text(session.title)
-                    .font(.system(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded))
+                    .font(.system(size: isCompact ? 28 : 44, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
 
             if settings.showMotivationalMessage {
                 Text(session.subtitle)
-                    .font(.system(size: isCompact ? 15 : 19, weight: .regular))
+                    .font(.system(size: isCompact ? 14.5 : 19, weight: .regular))
                     .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -615,8 +655,11 @@ struct BreakOverlayView: View {
                 Text(guidedCueText)
                     .font(.system(size: isCompact ? 11.5 : 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: 520)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(
@@ -630,9 +673,9 @@ struct BreakOverlayView: View {
         }
     }
 
-    private func countdownAndProgressBlock(isCompact: Bool) -> some View {
-        VStack(spacing: isCompact ? 10 : 14) {
-            countdownText(size: isCompact ? 56 : 82, weight: .thin)
+    private func countdownAndProgressBlock(isCompact: Bool, isTight: Bool = false) -> some View {
+        VStack(spacing: isCompact ? (isTight ? 6 : 8) : 14) {
+            countdownText(size: isCompact ? (isTight ? 46 : 52) : 82, weight: .thin)
 
             // Slender luminous capsule progress track (lifted 0.20 contrast)
             let trackWidth: CGFloat = isCompact ? 260 : 340
@@ -676,7 +719,7 @@ struct BreakOverlayView: View {
                 } else if settings.skipDifficulty == .hardcore {
                     lockBadge(title: "Break Locked", icon: "lock.fill")
                 } else if session.canSkip {
-                    if settings.skipDifficulty == .balanced && !model.escapeConfirmArmed {
+                    if settings.skipDifficulty == .balanced {
                         holdToSkipControl
                     } else {
                         pillActionButton(
@@ -737,12 +780,13 @@ struct BreakOverlayView: View {
             .opacity(isHoldingSkip || session.isPreview ? 1.0 : controlsOpacity)
             .animation(.easeInOut(duration: 0.35), value: controlsOpacity)
 
-            if model.escapeConfirmArmed {
-                Text("Press Esc again within 1.5s to skip this break")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(DesignTokens.accentAmber)
-                    .transition(.opacity)
-            }
+            Text("Press Esc again within 1.5s to skip this break")
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(DesignTokens.accentAmber)
+                .frame(minHeight: 16)
+                .opacity(model.escapeConfirmArmed ? 1.0 : 0.0)
+                .accessibilityHidden(!model.escapeConfirmArmed)
+                .animation(shouldAnimateMotion ? .easeInOut(duration: 0.18) : nil, value: model.escapeConfirmArmed)
         }
         .padding(.top, isCompact ? 2 : 6)
     }
@@ -798,11 +842,20 @@ struct BreakOverlayView: View {
         .padding(.vertical, 7)
         .background(
             Capsule(style: .continuous)
-                .fill(isHoldingSkip ? accentColor.opacity(0.24) : Color.white.opacity(0.14))
+                .fill(
+                    isHoldingSkip
+                        ? accentColor.opacity(0.24)
+                        : (model.escapeConfirmArmed ? DesignTokens.accentAmber.opacity(0.22) : Color.white.opacity(0.14))
+                )
         )
         .overlay(
             Capsule(style: .continuous)
-                .strokeBorder(isHoldingSkip ? accentColor.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
+                .strokeBorder(
+                    isHoldingSkip
+                        ? accentColor.opacity(0.60)
+                        : (model.escapeConfirmArmed ? DesignTokens.accentAmber.opacity(0.85) : Color.white.opacity(0.22)),
+                    lineWidth: model.escapeConfirmArmed && !isHoldingSkip ? 1.5 : 1
+                )
         )
         .scaleEffect(isHoldingSkip ? 0.96 : 1.0)
         .animation(MotionTokens.pressShrink, value: isHoldingSkip)

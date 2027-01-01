@@ -731,6 +731,109 @@ struct ScreenEdgeGlowView: View {
     }
 }
 
+// MARK: - FlowWrapLayout (macOS 14 multi-line word wrapping layout)
+
+struct FlowWrapLayout: Layout {
+    var horizontalSpacing: CGFloat = 4
+    var verticalSpacing: CGFloat = 2
+    var alignment: HorizontalAlignment = .center
+    var lineLimit: Int?
+
+    private struct Row {
+        var indices: [Int] = []
+        var sizes: [CGSize] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        let rows = computeRows(maxWidth: maxWidth, subviews: subviews)
+        guard !rows.isEmpty else { return .zero }
+
+        let totalHeight = rows.reduce(CGFloat(0)) { $0 + $1.height }
+            + CGFloat(max(0, rows.count - 1)) * verticalSpacing
+        let maxRowWidth = rows.map(\.width).max() ?? 0
+        let resolvedWidth = maxWidth.isFinite ? min(maxWidth, maxRowWidth) : maxRowWidth
+        return CGSize(width: resolvedWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = computeRows(maxWidth: bounds.width, subviews: subviews)
+        var placedIndices = Set<Int>()
+        var y = bounds.minY
+
+        for row in rows {
+            let startX: CGFloat
+            switch alignment {
+            case .leading:
+                startX = bounds.minX
+            case .trailing:
+                startX = bounds.maxX - row.width
+            default:
+                startX = bounds.minX + max(0, (bounds.width - row.width) * 0.5)
+            }
+
+            var x = startX
+            for (index, size) in zip(row.indices, row.sizes) {
+                let itemY = y + (row.height - size.height) * 0.5
+                subviews[index].place(
+                    at: CGPoint(x: x, y: itemY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: size.width, height: size.height)
+                )
+                placedIndices.insert(index)
+                x += size.width + horizontalSpacing
+            }
+            y += row.height + verticalSpacing
+        }
+
+        // Hide any subviews beyond `lineLimit` by placing them at zero size.
+        for index in subviews.indices where !placedIndices.contains(index) {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX, y: bounds.maxY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: 0, height: 0)
+            )
+        }
+    }
+
+    private func computeRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+
+        for (index, subview) in subviews.enumerated() {
+            let rawSize = subview.sizeThatFits(.unspecified)
+            let itemWidth = maxWidth.isFinite ? min(rawSize.width, maxWidth) : rawSize.width
+            let itemSize = CGSize(width: itemWidth, height: rawSize.height)
+            let candidateWidth = current.indices.isEmpty
+                ? itemSize.width
+                : current.width + horizontalSpacing + itemSize.width
+
+            if !current.indices.isEmpty && candidateWidth > maxWidth {
+                rows.append(current)
+                if let limit = lineLimit, rows.count >= limit {
+                    return rows
+                }
+                current = Row(indices: [index], sizes: [itemSize], width: itemSize.width, height: itemSize.height)
+            } else {
+                current.indices.append(index)
+                current.sizes.append(itemSize)
+                current.width = candidateWidth
+                current.height = max(current.height, itemSize.height)
+            }
+        }
+
+        if !current.indices.isEmpty {
+            if let limit = lineLimit, rows.count >= limit {
+                return rows
+            }
+            rows.append(current)
+        }
+        return rows
+    }
+}
+
 // MARK: - StaggerTextEffect (LookAway spring(0.4, 0.74), 0.02s stagger, blur 10pt, 3D tilt 20deg)
 
 struct StaggerTextEffect: View {
@@ -740,11 +843,17 @@ struct StaggerTextEffect: View {
     var isShown: Bool = true
     var staggerStep: Double = 0.02
     var alignment: HorizontalAlignment = .center
+    var lineLimit: Int?
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
         let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        HStack(spacing: 4) {
+        FlowWrapLayout(
+            horizontalSpacing: 4,
+            verticalSpacing: 2,
+            alignment: alignment,
+            lineLimit: lineLimit
+        ) {
             ForEach(Array(words.enumerated()), id: \.offset) { idx, word in
                 StaggerWordView(
                     word: word,

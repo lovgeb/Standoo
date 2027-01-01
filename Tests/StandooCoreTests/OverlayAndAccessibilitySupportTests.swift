@@ -45,6 +45,78 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
         timer.start(duration: nil) {}
         XCTAssertFalse(timer.isActive)
         XCTAssertEqual(timer.remainingSeconds(), 0.0, accuracy: 0.001)
+        XCTAssertEqual(timer.progressSnapshot(), .inactive)
+    }
+
+    func testPausableDismissTimerProgressSnapshotAndStateChangeCallbacks() {
+        var now = Date(timeIntervalSince1970: 2_000)
+        let timer = PausableDismissTimer(minimumResumeGraceSeconds: 3.0, nowProvider: { now })
+        var snapshots: [PausableDismissProgressSnapshot] = []
+        timer.onStateChange = { snapshots.append($0) }
+
+        timer.start(duration: 10.0) {}
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertTrue(snapshots[0].isActive)
+        XCTAssertFalse(snapshots[0].isPaused)
+        XCTAssertEqual(snapshots[0].totalDuration, 10.0, accuracy: 0.001)
+        XCTAssertEqual(snapshots[0].fractionRemaining(at: now), 1.0, accuracy: 0.001)
+        XCTAssertEqual(snapshots[0].fractionRemaining(at: now.addingTimeInterval(4.0)), 0.6, accuracy: 0.001)
+
+        // Pause at +4s -> freezes at 6.0s remaining (0.6 fraction) regardless of later timestamps.
+        now = now.addingTimeInterval(4.0)
+        timer.pause(reason: "hover", at: now)
+        XCTAssertEqual(snapshots.count, 2)
+        XCTAssertTrue(snapshots[1].isPaused)
+        XCTAssertNil(snapshots[1].deadline)
+        XCTAssertEqual(snapshots[1].fractionRemaining(at: now.addingTimeInterval(25.0)), 0.6, accuracy: 0.001)
+
+        // Resume at +10s -> resumes with 6.0s remaining from new timestamp.
+        now = now.addingTimeInterval(6.0)
+        _ = timer.resume(reason: "hover", at: now)
+        XCTAssertEqual(snapshots.count, 3)
+        XCTAssertFalse(snapshots[2].isPaused)
+        XCTAssertNotNil(snapshots[2].deadline)
+        XCTAssertEqual(snapshots[2].fractionRemaining(at: now), 0.6, accuracy: 0.001)
+
+        // Pause when only 1.0s remains -> resume expands remaining time to 3.0s grace period (0.3 fraction).
+        now = now.addingTimeInterval(5.0)
+        timer.pause(reason: "focus", at: now)
+        XCTAssertEqual(snapshots.last?.remainingSeconds ?? -1, 1.0, accuracy: 0.001)
+        XCTAssertEqual(snapshots.last?.fractionRemaining(at: now.addingTimeInterval(10.0)) ?? -1, 0.1, accuracy: 0.001)
+
+        now = now.addingTimeInterval(2.0)
+        _ = timer.resume(reason: "focus", at: now)
+        XCTAssertEqual(snapshots.last?.remainingSeconds ?? -1, 3.0, accuracy: 0.001)
+        XCTAssertEqual(snapshots.last?.fractionRemaining(at: now) ?? -1, 0.3, accuracy: 0.001)
+        XCTAssertEqual(snapshots.last?.fractionRemaining(at: now.addingTimeInterval(1.5)) ?? -1, 0.15, accuracy: 0.001)
+
+        timer.cancel()
+        XCTAssertEqual(snapshots.last, .inactive)
+    }
+
+    func testFloatingHUDSlotLayoutTopRightStackingAndReflow() {
+        let overtime = FloatingHUDSlotLayout.TopRightSlotItem(contentHeight: 64, shadowPadding: 18)
+        let naturalBreak = FloatingHUDSlotLayout.TopRightSlotItem(contentHeight: 68, shadowPadding: 18)
+
+        // Single card at top-right on 1000pt tall visibleFrame.
+        let single = FloatingHUDSlotLayout.topRightOriginY(visibleMaxY: 1000, items: [overtime])
+        XCTAssertEqual(single.count, 1)
+        XCTAssertEqual(single[0], 1000 - 16 - 64 - 18, accuracy: 0.001)
+
+        // Concurrent overtime + natural break toast stack downward with an exact 10pt gap.
+        let stacked = FloatingHUDSlotLayout.topRightOriginY(visibleMaxY: 1000, items: [overtime, naturalBreak])
+        XCTAssertEqual(stacked.count, 2)
+        XCTAssertEqual(stacked[0], 902.0, accuracy: 0.001)
+        XCTAssertEqual(stacked[1], 1000 - 16 - 64 - 10 - 68 - 18, accuracy: 0.001)
+
+        // Visible bottom edge of card 0 minus visible top edge of card 1 equals 10pt gap.
+        let card0VisibleBottom = stacked[0] + overtime.shadowPadding
+        let card1VisibleTop = stacked[1] + naturalBreak.shadowPadding + naturalBreak.contentHeight
+        XCTAssertEqual(card0VisibleBottom - card1VisibleTop, 10.0, accuracy: 0.001)
+
+        // Dismissing card 0 reflows card 1 up to the top slot.
+        let reflowed = FloatingHUDSlotLayout.topRightOriginY(visibleMaxY: 1000, items: [naturalBreak])
+        XCTAssertEqual(reflowed[0], 1000 - 16 - 68 - 18, accuracy: 0.001)
     }
 
     func testHotKeysConfigBackwardCompatibleDecoding() throws {
@@ -137,10 +209,12 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
         XCTAssertNil(SplitTextureCacheKey(preset: .linen, logicalWidth: 1440, logicalHeight: 400, displayScale: 0))
         XCTAssertNil(SplitTextureCacheKey(preset: .linen, logicalWidth: .nan, logicalHeight: 400, displayScale: 2.0))
 
-        // Band height clamping [320, 460].
-        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 0), 320.0, accuracy: 0.001)
-        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 600), 320.0, accuracy: 0.001)
-        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 900), 414.0, accuracy: 0.001)
-        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 1440), 460.0, accuracy: 0.001)
+        // Band height clamping [380, 500] at 50% of container height.
+        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 0), 380.0, accuracy: 0.001)
+        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 600), 380.0, accuracy: 0.001)
+        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 800), 400.0, accuracy: 0.001)
+        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 900), 450.0, accuracy: 0.001)
+        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 982), 491.0, accuracy: 0.001)
+        XCTAssertEqual(SplitTextureSizing.bandHeight(for: 1440), 500.0, accuracy: 0.001)
     }
 }

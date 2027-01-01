@@ -147,8 +147,10 @@ struct StandUpChoreographyView: View {
                         text: displayText,
                         font: DesignTokens.Typography.caption,
                         color: Color.white.opacity(0.94),
-                        isShown: showInner && !wasCheckedOff
+                        isShown: showInner && !wasCheckedOff,
+                        alignment: .center
                     )
+                    .frame(maxWidth: 340)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
                     .frostedCaptionChip(showsDropShadow: true)

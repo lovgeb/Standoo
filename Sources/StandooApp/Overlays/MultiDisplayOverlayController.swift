@@ -70,7 +70,9 @@ public final class MultiDisplayOverlayController {
     private var closingPanels: [AccessibleOverlayPanel] = []
     private var capturedImages: [CGDirectDisplayID: NSImage] = [:]
     private var cachedWallpapers: [CGDirectDisplayID: NSImage] = [:]
+    private var cachedWallpaperSignatures: [CGDirectDisplayID: String] = [:]
     private var cachedCustomBackdrop: NSImage?
+    private var cachedCustomBackdropKey: String?
     private var primaryDisplayID: CGDirectDisplayID = 0
     private var currentSession: ActiveBreakSession?
     private var currentSettings: AppSettings = .default
@@ -78,6 +80,8 @@ public final class MultiDisplayOverlayController {
     private var isSplitOpen: Bool = false
     private var isRevealed: Bool = false
     private var presentationGeneration: UInt64 = 0
+    private var presentationTask: Task<Void, Never>?
+    private var inFlightPresentationSessionID: UUID?
     private var backdropLoadTask: Task<Void, Never>?
     private var escapeConfirmWorkItem: DispatchWorkItem?
     private var localKeyMonitor: Any?
@@ -113,10 +117,20 @@ public final class MultiDisplayOverlayController {
             return
         }
 
+        if inFlightPresentationSessionID == session.id, presentationTask != nil {
+            currentSession = session
+            currentSettings = settings
+            currentCanPostpone = canPostpone
+            return
+        }
+
         presentationGeneration &+= 1
         let generation = presentationGeneration
 
         teardownActiveListeners()
+        presentationTask?.cancel()
+        presentationTask = nil
+        inFlightPresentationSessionID = nil
         backdropLoadTask?.cancel()
         backdropLoadTask = nil
 
@@ -126,23 +140,47 @@ public final class MultiDisplayOverlayController {
         isSplitOpen = false
         isRevealed = false
 
-        // Kick off asynchronous off-MainActor wallpaper & custom image downscaling.
-        preloadBackdropsAsync(settings: settings, generation: generation)
+        // Kick off asynchronous off-MainActor wallpaper & custom image downscaling for any uncached/stale items.
+        let pendingBackdropTask = preloadBackdropsAsync(settings: settings, generation: generation)
 
         if settings.breakScreenStyle == .splitScreen && CGPreflightScreenCaptureAccess() {
             let scaleFactors = currentDisplayScaleFactors()
-            Task { @MainActor [weak self] in
+            inFlightPresentationSessionID = session.id
+            presentationTask = Task { @MainActor [weak self] in
                 guard let self = self else { return }
-                let captured = await Self.captureAllDisplaysOffMainActor(scaleFactors: scaleFactors)
-                guard self.presentationGeneration == generation,
-                      self.currentSession?.id == session.id else {
+                let captured = await Self.captureAllDisplaysWithTimeout(
+                    scaleFactors: scaleFactors,
+                    timeoutNanoseconds: 1_500_000_000
+                )
+                guard !Task.isCancelled,
+                      self.presentationGeneration == generation,
+                      let latestSession = self.currentSession,
+                      latestSession.id == session.id else {
                     return
                 }
+                self.presentationTask = nil
+                self.inFlightPresentationSessionID = nil
                 self.capturedImages.removeAll()
                 for item in captured {
                     self.capturedImages[item.displayID] = NSImage(cgImage: item.cgImage, size: item.logicalSize)
                 }
-                self.presentWindows(session: session, settings: settings, generation: generation)
+                self.presentWindows(session: latestSession, settings: self.currentSettings, generation: generation)
+            }
+        } else if let waitTask = pendingBackdropTask, needsBackdropPreloadWait(for: settings) {
+            capturedImages.removeAll()
+            inFlightPresentationSessionID = session.id
+            presentationTask = Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                await Self.awaitTaskWithBudget(waitTask, timeoutNanoseconds: 80_000_000)
+                guard !Task.isCancelled,
+                      self.presentationGeneration == generation,
+                      let latestSession = self.currentSession,
+                      latestSession.id == session.id else {
+                    return
+                }
+                self.presentationTask = nil
+                self.inFlightPresentationSessionID = nil
+                self.presentWindows(session: latestSession, settings: self.currentSettings, generation: generation)
             }
         } else {
             capturedImages.removeAll()
@@ -156,6 +194,9 @@ public final class MultiDisplayOverlayController {
         currentCanPostpone = canPostpone
 
         guard !entriesByDisplayID.isEmpty else {
+            if inFlightPresentationSessionID == session.id, presentationTask != nil {
+                return
+            }
             show(session: session, settings: settings, canPostpone: canPostpone)
             return
         }
@@ -185,6 +226,9 @@ public final class MultiDisplayOverlayController {
         let generation = presentationGeneration
 
         teardownActiveListeners()
+        presentationTask?.cancel()
+        presentationTask = nil
+        inFlightPresentationSessionID = nil
         backdropLoadTask?.cancel()
         backdropLoadTask = nil
         currentSession = nil
@@ -227,8 +271,6 @@ public final class MultiDisplayOverlayController {
                 }
                 guard self.presentationGeneration == generation else { return }
                 self.capturedImages.removeAll()
-                self.cachedWallpapers.removeAll()
-                self.cachedCustomBackdrop = nil
             }
             return
         }
@@ -256,8 +298,6 @@ public final class MultiDisplayOverlayController {
                 }
                 guard self.presentationGeneration == generation else { return }
                 self.capturedImages.removeAll()
-                self.cachedWallpapers.removeAll()
-                self.cachedCustomBackdrop = nil
             }
         })
     }
@@ -545,29 +585,80 @@ public final class MultiDisplayOverlayController {
 
     // MARK: - Async Backdrop Preloading & Retina Concurrent Capture
 
-    private func preloadBackdropsAsync(settings: AppSettings, generation: UInt64) {
-        let screenRequests: [BackdropLoadRequest] = NSScreen.screens.compactMap { screen in
+    private func needsBackdropPreloadWait(for settings: AppSettings) -> Bool {
+        guard settings.breakScreenStyle == .cover else { return false }
+        switch settings.coverBackground {
+        case .wallpaper:
+            return NSScreen.screens.contains { cachedWallpapers[screenID(for: $0)] == nil }
+        case .customImage(let path):
+            guard !path.isEmpty else { return false }
+            return cachedCustomBackdrop == nil
+        case .desktopBlur, .animated:
+            return false
+        }
+    }
+
+    @discardableResult
+    private func preloadBackdropsAsync(settings: AppSettings, generation: UInt64) -> Task<Void, Never>? {
+        let screens = NSScreen.screens
+        let connectedIDs = Set(screens.map { screenID(for: $0) })
+        for cachedID in Array(cachedWallpapers.keys) where !connectedIDs.contains(cachedID) {
+            cachedWallpapers.removeValue(forKey: cachedID)
+            cachedWallpaperSignatures.removeValue(forKey: cachedID)
+        }
+
+        var screenRequests: [BackdropLoadRequest] = []
+        var requestSignatures: [CGDirectDisplayID: String] = [:]
+        for screen in screens {
             let id = screenID(for: screen)
-            guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
+            guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+                cachedWallpapers.removeValue(forKey: id)
+                cachedWallpaperSignatures.removeValue(forKey: id)
+                continue
+            }
             let scale = max(1.0, screen.backingScaleFactor)
             let maxPx = Int(max(screen.frame.width, screen.frame.height) * scale)
-            return BackdropLoadRequest(displayID: id, url: url, maxPixelSize: maxPx, logicalSize: screen.frame.size)
+            let sig = "\(url.path)|\(Int(screen.frame.width.rounded()))x\(Int(screen.frame.height.rounded()))@\(Int((scale * 100).rounded()))"
+            if cachedWallpaperSignatures[id] == sig, cachedWallpapers[id] != nil {
+                continue
+            }
+            cachedWallpapers.removeValue(forKey: id)
+            cachedWallpaperSignatures.removeValue(forKey: id)
+            requestSignatures[id] = sig
+            screenRequests.append(BackdropLoadRequest(displayID: id, url: url, maxPixelSize: maxPx, logicalSize: screen.frame.size))
         }
 
         let customImageURL: URL?
         let customMaxPixel: Int
+        let customKey: String?
         if case .customImage(let path) = settings.coverBackground, !path.isEmpty {
-            customImageURL = URL(fileURLWithPath: path)
-            let maxScreenPx = NSScreen.screens.map {
+            let maxScreenPx = screens.map {
                 Int(max($0.frame.width, $0.frame.height) * max(1.0, $0.backingScaleFactor))
             }.max() ?? 2560
-            customMaxPixel = maxScreenPx
+            let candidateKey = "\(path)|\(maxScreenPx)"
+            if cachedCustomBackdropKey == candidateKey, cachedCustomBackdrop != nil {
+                customImageURL = nil
+                customMaxPixel = maxScreenPx
+                customKey = nil
+            } else {
+                cachedCustomBackdrop = nil
+                cachedCustomBackdropKey = nil
+                customImageURL = URL(fileURLWithPath: path)
+                customMaxPixel = maxScreenPx
+                customKey = candidateKey
+            }
         } else {
             customImageURL = nil
             customMaxPixel = 2560
+            customKey = nil
         }
 
-        backdropLoadTask = Task.detached(priority: .userInitiated) { [weak self] in
+        guard !screenRequests.isEmpty || customImageURL != nil else {
+            return nil
+        }
+
+        let signaturesSnapshot = requestSignatures
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
             var loadedWallpapers: [CapturedDisplayResult] = []
             for req in screenRequests {
                 if Task.isCancelled { return }
@@ -599,17 +690,57 @@ public final class MultiDisplayOverlayController {
                 for item in wallpapersSnapshot {
                     let nsImage = NSImage(cgImage: item.cgImage, size: item.logicalSize)
                     self.cachedWallpapers[item.displayID] = nsImage
+                    if let sig = signaturesSnapshot[item.displayID] {
+                        self.cachedWallpaperSignatures[item.displayID] = sig
+                    }
                     self.entriesByDisplayID[item.displayID]?.model.wallpaperImage = nsImage
                 }
                 if let customCG = customSnapshot {
                     let customSize = NSSize(width: customCG.width, height: customCG.height)
                     let customNS = NSImage(cgImage: customCG, size: customSize)
                     self.cachedCustomBackdrop = customNS
+                    self.cachedCustomBackdropKey = customKey
                     for entry in self.entriesByDisplayID.values {
                         entry.model.customBackdropImage = customNS
                     }
                 }
             }
+        }
+        backdropLoadTask = task
+        return task
+    }
+
+    private nonisolated static func awaitTaskWithBudget(
+        _ task: Task<Void, Never>,
+        timeoutNanoseconds: UInt64
+    ) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await task.value
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+            }
+            _ = await group.next()
+            group.cancelAll()
+        }
+    }
+
+    private nonisolated static func captureAllDisplaysWithTimeout(
+        scaleFactors: [CGDirectDisplayID: CGFloat],
+        timeoutNanoseconds: UInt64
+    ) async -> [CapturedDisplayResult] {
+        await withTaskGroup(of: [CapturedDisplayResult]?.self) { group in
+            group.addTask {
+                await captureAllDisplaysOffMainActor(scaleFactors: scaleFactors)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+                return nil
+            }
+            let firstResult = await group.next() ?? nil
+            group.cancelAll()
+            return firstResult ?? []
         }
     }
 

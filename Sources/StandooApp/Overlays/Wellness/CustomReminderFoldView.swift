@@ -201,8 +201,11 @@ struct CustomReminderFoldView: View {
                                     text: title.isEmpty ? "Wellness Reminder" : title,
                                     font: .system(size: 13.5 * scale, weight: .semibold, design: .rounded),
                                     color: .white,
-                                    isShown: showText
+                                    isShown: showText,
+                                    alignment: .leading,
+                                    lineLimit: 2
                                 )
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 if !message.isEmpty {
                                     Text(message)
                                         .font(.system(size: 11 * scale))

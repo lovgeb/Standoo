@@ -122,8 +122,10 @@ struct BlinkChoreographyView: View {
                     text: message,
                     font: DesignTokens.Typography.caption,
                     color: Color.white.opacity(0.92),
-                    isShown: showFace
+                    isShown: showFace,
+                    alignment: .center
                 )
+                .frame(maxWidth: 320)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .frostedCaptionChip(showsDropShadow: true)
