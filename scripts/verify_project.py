@@ -2,6 +2,7 @@
 """Static integrity verifier for the Standoo macOS Swift project."""
 
 import argparse
+import plistlib
 import re
 import struct
 import sys
@@ -301,6 +302,73 @@ def check_icon_pngs() -> None:
     print(f"[OK] Verified {len(expected_sizes)} PNG app icon assets")
 
 
+def check_version_single_source() -> None:
+    plist_path = ROOT / "Resources" / "Info.plist"
+    if plist_path.exists():
+        try:
+            with plist_path.open("rb") as fh:
+                plist_data = plistlib.load(fh)
+        except Exception as exc:
+            error(f"Resources/Info.plist: failed to parse plist ({exc})")
+        else:
+            expected_placeholders = {
+                "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+                "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+            }
+            for key, expected in expected_placeholders.items():
+                actual = plist_data.get(key)
+                if actual != expected:
+                    error(
+                        f"Resources/Info.plist: {key} must be '{expected}' (single-source from project.yml), "
+                        f"got {actual!r}"
+                    )
+            if all(plist_data.get(k) == v for k, v in expected_placeholders.items()):
+                print("[OK] Verified Resources/Info.plist uses $(MARKETING_VERSION) and $(CURRENT_PROJECT_VERSION)")
+
+    project_yml = ROOT / "project.yml"
+    if not project_yml.exists():
+        return
+
+    raw = project_yml.read_text(encoding="utf-8")
+    marketing_version = None
+    current_project_version = None
+    try:
+        import yaml  # type: ignore
+
+        spec = yaml.safe_load(raw)
+        base_settings = (
+            spec.get("targets", {})
+            .get("Standoo", {})
+            .get("settings", {})
+            .get("base", {})
+            if isinstance(spec, dict)
+            else {}
+        )
+        if isinstance(base_settings, dict):
+            mv = base_settings.get("MARKETING_VERSION")
+            cpv = base_settings.get("CURRENT_PROJECT_VERSION")
+            marketing_version = str(mv).strip() if mv is not None else ""
+            current_project_version = str(cpv).strip() if cpv is not None else ""
+    except ImportError:
+        mv_match = re.search(r"^\s*MARKETING_VERSION:\s*[\"']?([^\"'#\n]+?)[\"']?\s*(?:#.*)?$", raw, re.MULTILINE)
+        cpv_match = re.search(r"^\s*CURRENT_PROJECT_VERSION:\s*[\"']?([^\"'#\n]+?)[\"']?\s*(?:#.*)?$", raw, re.MULTILINE)
+        marketing_version = mv_match.group(1).strip() if mv_match else ""
+        current_project_version = cpv_match.group(1).strip() if cpv_match else ""
+    except Exception:
+        # Invalid YAML is already reported by check_yaml_files
+        return
+
+    if not marketing_version:
+        error("project.yml: targets.Standoo.settings.base.MARKETING_VERSION must be defined and non-empty")
+    if not current_project_version:
+        error("project.yml: targets.Standoo.settings.base.CURRENT_PROJECT_VERSION must be defined and non-empty")
+    if marketing_version and current_project_version:
+        print(
+            f"[OK] Verified project.yml version settings "
+            f"(MARKETING_VERSION={marketing_version}, CURRENT_PROJECT_VERSION={current_project_version})"
+        )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Static integrity verifier for the Standoo macOS Swift project."
@@ -327,6 +395,7 @@ def main() -> None:
     print(f"[OK] Scanned {len(swift_files)} Swift files")
     check_xml_and_sdef()
     check_yaml_files(require_yaml=args.require_yaml)
+    check_version_single_source()
     check_icon_pngs()
 
     if ERRORS:

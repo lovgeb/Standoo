@@ -22,9 +22,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Run static project verifier
-        run: python3 scripts/verify_project.py
+        run: |
+          if ! python3 -c "import yaml" >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-yaml
+          fi
+          python3 scripts/verify_project.py --require-yaml
 
       - name: Check Bash syntax and ShellCheck
         run: |
@@ -65,12 +72,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: Install SwiftLint and swift-format
-        run: brew install swiftlint swift-format
+      - name: Verify preinstalled SwiftLint and Xcode swift format
+        run: |
+          command -v swiftlint
+          swiftlint version
+          swift format --version
 
       - name: Run SwiftLint (strict)
         run: swiftlint lint --strict
 
-      - name: Run swift-format lint (advisory)
-        run: swift-format lint --recursive Sources Tests Package.swift
+      - name: Run swift format lint (advisory)
+        run: swift format lint --recursive Sources Tests Package.swift

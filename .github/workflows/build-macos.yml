@@ -19,7 +19,7 @@ jobs:
     name: Verify Project & Core Tests (Linux)
     runs-on: ubuntu-latest
     container:
-      image: swift:5.10-jammy
+      image: swift:5.10-jammy@sha256:ffc42e399ad0cad324f68d58f65e4d5f2c22eb9df73c4dfa249e898d497254b3
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -90,9 +90,9 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 30
     env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
       XCODEGEN_VERSION: "2.49.1"
       XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+      XCODEGEN_BIN_SHA256: "d89afcc689615bfd22b84f36c429d873a636884f5c5576db8b1004d2d3c3f663"
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -104,20 +104,22 @@ jobs:
           swift --version
           xcodebuild -version
 
-      - name: Cache Homebrew and XcodeGen
+      - name: Cache XcodeGen
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: |
-            ~/Library/Caches/Homebrew
-            ~/.local/xcodegen
-          key: ${{ runner.os }}-xcodegen-${{ env.XCODEGEN_VERSION }}-${{ env.XCODEGEN_SHA256 }}
-          restore-keys: |
-            ${{ runner.os }}-xcodegen-
+          path: ~/.local/xcodegen
+          key: ${{ runner.os }}-xcodegen-v2-${{ env.XCODEGEN_VERSION }}-${{ env.XCODEGEN_BIN_SHA256 }}
 
       - name: Install pinned XcodeGen (checksum-verified)
         run: |
           XCODEGEN_PREFIX="${HOME}/.local/xcodegen"
-          if [[ ! -x "${XCODEGEN_PREFIX}/bin/xcodegen" ]]; then
+          XCODEGEN_BIN="${XCODEGEN_PREFIX}/bin/xcodegen"
+          if [[ -e "${XCODEGEN_BIN}" ]]; then
+            if ! echo "${XCODEGEN_BIN_SHA256}  ${XCODEGEN_BIN}" | shasum -a 256 -c -; then
+              echo "ERROR: Cached XcodeGen binary failed SHA-256 integrity check!" >&2
+              exit 1
+            fi
+          else
             TMP_DIR="$(mktemp -d)"
             trap 'rm -rf "${TMP_DIR}"' EXIT
             curl -fsSL \
@@ -125,19 +127,13 @@ jobs:
               -o "${TMP_DIR}/xcodegen.zip"
             echo "${XCODEGEN_SHA256}  ${TMP_DIR}/xcodegen.zip" | shasum -a 256 -c -
             unzip -q "${TMP_DIR}/xcodegen.zip" -d "${TMP_DIR}"
+            rm -rf "${XCODEGEN_PREFIX}"
             mkdir -p "${XCODEGEN_PREFIX}"
             "${TMP_DIR}/xcodegen/install.sh" "${XCODEGEN_PREFIX}"
           fi
+          echo "${XCODEGEN_BIN_SHA256}  ${XCODEGEN_BIN}" | shasum -a 256 -c -
           echo "${XCODEGEN_PREFIX}/bin" >> "${GITHUB_PATH}"
-          "${XCODEGEN_PREFIX}/bin/xcodegen" --version
-
-      - name: Cache SwiftPM build directory
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-
+          "${XCODEGEN_BIN}" --version
 
       - name: Cache Xcode DerivedData
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -152,12 +148,53 @@ jobs:
 
       - name: Run Xcode StandooCoreTests
         run: |
+          set -o pipefail
+          mkdir -p dist
+          rm -rf dist/StandooCoreTests.xcresult
           xcodebuild test \
             -project Standoo.xcodeproj \
             -scheme Standoo \
+            -destination 'platform=macOS' \
             -only-testing:StandooCoreTests \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO
+            -resultBundlePath dist/StandooCoreTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO | tee dist/xcodebuild-test.log
+
+      - name: Publish Xcode test failure summary
+        if: failure()
+        run: |
+          {
+            echo "## Xcode StandooCoreTests Failure Summary"
+            echo ""
+            if [[ -d dist/StandooCoreTests.xcresult ]]; then
+              echo "### xcresult Summary"
+              echo '```text'
+              xcrun xcresulttool get test-results summary --path dist/StandooCoreTests.xcresult 2>&1 || \
+                xcrun xcresulttool get --legacy --format json --path dist/StandooCoreTests.xcresult 2>&1 | head -n 80 || true
+              echo '```'
+            else
+              echo "_No \`dist/StandooCoreTests.xcresult\` bundle was produced (build may have failed before test execution)._"
+            fi
+            if [[ -f dist/xcodebuild-test.log ]]; then
+              echo ""
+              echo "### Matching Error Lines"
+              echo '```text'
+              if ! grep -E '(error:|fatal error:|Test Case .* failed|failed \(|TEST FAILED|\*\* TEST FAILED \*\*)' dist/xcodebuild-test.log | tail -n 80; then
+                tail -n 100 dist/xcodebuild-test.log
+              fi
+              echo '```'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Xcode test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: standoo-xcode-test-diagnostics
+          path: |
+            dist/StandooCoreTests.xcresult
+            dist/xcodebuild-test.log
+          if-no-files-found: warn
 
       - name: Build and sign Standoo.app (Release)
         run: |

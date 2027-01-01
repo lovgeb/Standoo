@@ -30,8 +30,9 @@ repos:
 
       - id: verify-project
         name: Run Standoo static project verifier
-        entry: python3 scripts/verify_project.py
-        language: system
+        entry: python scripts/verify_project.py --require-yaml
+        language: python
+        additional_dependencies: [PyYAML]
         pass_filenames: false
         always_run: true
 
