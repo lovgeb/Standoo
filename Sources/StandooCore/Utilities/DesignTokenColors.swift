@@ -88,7 +88,9 @@ public enum SemanticColorCatalog {
     public static let darkSurface = SRGBColor(hex: 0x1E1E1E)
     public static let darkMaterial = SRGBColor(hex: 0x2C2C2E)
 
-    // Prominent CTA button fills (paired with #FFFFFF text)
+    // Prominent CTA button fills (paired with ctaInk #FFFFFF text)
+    public static let ctaInk = white
+
     public static let ctaTeal = AdaptiveSRGBColor(
         light: SRGBColor(hex: 0x0D736D),
         dark: SRGBColor(hex: 0x14837C),
@@ -101,6 +103,35 @@ public enum SemanticColorCatalog {
         dark: SRGBColor(hex: 0xAA6600),
         highContrastLight: SRGBColor(hex: 0x7A4500),
         highContrastDark: SRGBColor(hex: 0xAA6600)
+    )
+
+    // Adaptive LookAway optical glow accents (WCAG 2.2 AA >= 4.5:1 text / >= 3.0:1 non-text)
+    public static let accentOrchid = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0x8B2D8E),
+        dark: SRGBColor(hex: 0xE882EA),
+        highContrastLight: SRGBColor(hex: 0x6B1D6E),
+        highContrastDark: SRGBColor(hex: 0xF4A6F5)
+    )
+
+    public static let accentWarmAmber = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0xA34808),
+        dark: SRGBColor(hex: 0xF59B56),
+        highContrastLight: SRGBColor(hex: 0x803604),
+        highContrastDark: SRGBColor(hex: 0xFFB77C)
+    )
+
+    public static let accentMagenta = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0xB31D58),
+        dark: SRGBColor(hex: 0xFF7AA8),
+        highContrastLight: SRGBColor(hex: 0x8C1243),
+        highContrastDark: SRGBColor(hex: 0xFFA1C2)
+    )
+
+    public static let accentNoteGold = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0x8A5A00),
+        dark: SRGBColor(hex: 0xFFDC98),
+        highContrastLight: SRGBColor(hex: 0x6B4500),
+        highContrastDark: SRGBColor(hex: 0xFFE8BA)
     )
 
     // Adaptive foreground tokens for text, icons, badges, and score rings
@@ -156,8 +187,23 @@ public enum SemanticColorCatalog {
     public static let coverScrimOpacity: Double = 0.72
     public static let coverScrimHighContrastOpacity: Double = 0.85
     public static let splitScrimOpacity: Double = 0.45
+    public static let dimmedControlsOpacity: Double = 0.84
     public static let overlayPillScrim = SRGBColor(hex: 0x000000, alpha: 0.35)
     public static let overlaySecondaryText = SRGBColor(hex: 0xFFFFFF, alpha: 0.88)
     public static let overlaySecondaryBorder = SRGBColor(hex: 0xFFFFFF, alpha: 0.55)
+    public static let overlayRingTrack = SRGBColor(hex: 0xFFFFFF, alpha: 0.58)
     public static let cuttingMatSand = SRGBColor(hex: 0x544A3B)
+
+    // Frosted caption chips (contrast-safe over bright #FFFFFF windows)
+    public static let frostedChipLightInk = SRGBColor(hex: 0x111827)
+    public static let frostedChipDarkInk = white
+    public static let frostedChipLightBacking = SRGBColor(hex: 0xF5F7FA, alpha: 0.92)
+    public static let frostedChipLightBackingHighContrast = SRGBColor(hex: 0xFFFFFF, alpha: 0.98)
+    public static let frostedChipDarkBacking = SRGBColor(hex: 0x12161E, alpha: 0.86)
+    public static let frostedChipDarkBackingHighContrast = SRGBColor(hex: 0x0B1017, alpha: 0.94)
+
+    // Dark-backed wellness overlay scrims (Stand Up & Custom Reminder Fold over #FFFFFF windows)
+    public static let wellnessScrimBase = SRGBColor(hex: 0x10141C)
+    public static let wellnessScrimOpacity: Double = 0.78
+    public static let wellnessScrimHighContrastOpacity: Double = 0.90
 }

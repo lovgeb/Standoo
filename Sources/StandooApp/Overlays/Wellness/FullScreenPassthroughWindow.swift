@@ -62,7 +62,7 @@ public final class SpaceChangeObserver {
 /// Matches LookAway REA 01 §2.1: level 999,
 /// `collectionBehavior` = canJoinAllSpaces | ignoresCycle | fullScreenAuxiliary | stationary.
 @MainActor
-public final class FullScreenPassthroughWindow: NSPanel {
+public final class FullScreenPassthroughWindow: AccessibleOverlayPanel {
     public nonisolated static let overlayLevel = NSWindow.Level(rawValue: 999)
 
     public init(screen: NSScreen, level: NSWindow.Level = FullScreenPassthroughWindow.overlayLevel) {
@@ -72,6 +72,8 @@ public final class FullScreenPassthroughWindow: NSPanel {
             backing: .buffered,
             defer: false
         )
+        self.allowsKeyFocus = false
+        self.allowsMainFocus = false
         self.level = level
         self.collectionBehavior = [
             .canJoinAllSpaces,
@@ -91,9 +93,6 @@ public final class FullScreenPassthroughWindow: NSPanel {
         self.animationBehavior = .none
         self.setFrame(screen.frame, display: false)
     }
-
-    public override var canBecomeKey: Bool { false }
-    public override var canBecomeMain: Bool { false }
 
     public func setExcludedFromScreenCapture(_ excluded: Bool) {
         self.sharingType = excluded ? .none : .readOnly
@@ -200,7 +199,7 @@ public final class PointerHitTestCoordinator {
         let mouseScreen = NSEvent.mouseLocation
 
         guard !regions.isEmpty else {
-            if !window.ignoresMouseEvents {
+            if !window.isKeyWindow && !window.ignoresMouseEvents {
                 window.ignoresMouseEvents = true
             }
             return
@@ -225,7 +224,7 @@ public final class PointerHitTestCoordinator {
             }
         }
 
-        let shouldCapture = !nowHovered.isEmpty
+        let shouldCapture = !nowHovered.isEmpty || window.isKeyWindow
         if window.ignoresMouseEvents == shouldCapture {
             window.ignoresMouseEvents = !shouldCapture
         }

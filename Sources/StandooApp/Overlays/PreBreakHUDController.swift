@@ -379,7 +379,15 @@ private struct PreBreakBannerView: View {
     let onHoverChanged: (Bool) -> Void
 
     private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
     @State private var glowPulse: Bool = false
+
+    private var ctaFill: Color {
+        switch model.nextKind {
+        case .planned: return DesignTokens.ctaAmber
+        case .standUp, .long, .short, .custom: return DesignTokens.ctaTeal
+        }
+    }
 
     private var accent: Color {
         switch model.nextKind {
@@ -406,7 +414,7 @@ private struct PreBreakBannerView: View {
 
     var body: some View {
         ZStack {
-            if !a11y.isReduceMotionEnabled && !model.pauseAnimations {
+            if !motionPolicy.shouldReduceMotion(pauseAnimations: model.pauseAnimations) {
                 Capsule(style: .continuous)
                     .fill(accent.opacity(glowPulse ? 0.24 : 0.10))
                     .blur(radius: 14)
@@ -491,10 +499,15 @@ private struct PreBreakBannerView: View {
         .padding(18)
         .onHover(perform: onHoverChanged)
         .onAppear {
-            if !a11y.isReduceMotionEnabled && !model.pauseAnimations {
+            if !motionPolicy.shouldReduceMotion(pauseAnimations: model.pauseAnimations) {
                 withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                     glowPulse = true
                 }
+            }
+        }
+        .onChange(of: motionPolicy.shouldReduceMotion) { _, reduced in
+            if reduced {
+                glowPulse = false
             }
         }
     }
@@ -509,12 +522,12 @@ private struct PreBreakBannerView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(primary ? Color.black.opacity(0.86) : Color.primary.opacity(0.90))
+                .foregroundStyle(primary ? DesignTokens.ctaInk : Color.primary.opacity(0.90))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(primary ? accent : Color.primary.opacity(0.09))
+                        .fill(primary ? ctaFill : Color.primary.opacity(0.09))
                 )
         }
         .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
@@ -530,6 +543,7 @@ private struct CursorCountdownBadgeView: View {
     let secondsRemaining: Int
     var pauseAnimations: Bool = false
     private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     private var ringProgress: CGFloat {
         let clamped = max(0, min(15, secondsRemaining))
@@ -537,7 +551,7 @@ private struct CursorCountdownBadgeView: View {
     }
 
     private var reduceMotion: Bool {
-        a11y.isReduceMotionEnabled || pauseAnimations
+        motionPolicy.shouldReduceMotion || pauseAnimations
     }
 
     var body: some View {
@@ -580,6 +594,7 @@ private struct OvertimeNudgeView: View {
     let onHoverChanged: (Bool) -> Void
 
     private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
     @State private var pulse: Bool = false
 
     var body: some View {
@@ -609,10 +624,10 @@ private struct OvertimeNudgeView: View {
             Button(action: onTakeBreak) {
                 Text("Break")
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.black.opacity(0.86))
+                    .foregroundStyle(DesignTokens.ctaInk)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5.5)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber))
+                    .background(Capsule(style: .continuous).fill(DesignTokens.ctaAmber))
             }
             .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule(), ringColor: DesignTokens.accentAmber))
 
@@ -643,10 +658,15 @@ private struct OvertimeNudgeView: View {
         .padding(18)
         .onHover(perform: onHoverChanged)
         .onAppear {
-            if !a11y.isReduceMotionEnabled && !pauseAnimations {
+            if !motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations) {
                 withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
                     pulse = true
                 }
+            }
+        }
+        .onChange(of: motionPolicy.shouldReduceMotion) { _, reduced in
+            if reduced {
+                pulse = false
             }
         }
     }

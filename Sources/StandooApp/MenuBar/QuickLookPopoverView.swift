@@ -409,7 +409,14 @@ struct QuickLookPopoverView: View {
                         .foregroundStyle(scoreTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(Capsule(style: .continuous).fill(scoreTint.opacity(0.14)))
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.85))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(scoreTint.opacity(0.45), lineWidth: 0.75)
+                        )
                 }
                 HStack(spacing: 6) {
                     HStack(spacing: 3.5) {
@@ -639,6 +646,9 @@ struct QuickLookPopoverView: View {
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.7)))
     }
 
+}
+
+extension QuickLookPopoverView {
     // MARK: - Tactile Action Grid
 
     private var actionsSection: some View {
@@ -661,18 +671,12 @@ struct QuickLookPopoverView: View {
                         Text("Start Break")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     }
-                    .foregroundStyle(Color.black.opacity(0.88))
+                    .foregroundStyle(DesignTokens.ctaInk)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8.5)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [DesignTokens.accentMint, DesignTokens.accentTeal],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                            .fill(DesignTokens.ctaTeal)
                     )
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
@@ -695,7 +699,7 @@ struct QuickLookPopoverView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .disabled(!model.canStartBreakNow)
@@ -703,6 +707,28 @@ struct QuickLookPopoverView: View {
                 .help("Start a full-screen stand-up break now")
                 .accessibilityLabel("Start full stand-up break")
             }
+
+            Button {
+                coordinator.startLongBreakNow()
+                coordinator.closeQuickLook()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "cup.and.saucer.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(DesignTokens.accentAmber)
+                        .decorativeAccessibilityHidden()
+                    Text("Start Long Break")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6)))
+            }
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 7))
+            .disabled(!model.canStartBreakNow)
+            .opacity(model.canStartBreakNow ? 1.0 : 0.45)
+            .accessibilityLabel("Start Long Break")
 
             HStack(spacing: 6) {
                 compactActionButton(
@@ -761,10 +787,10 @@ struct QuickLookPopoverView: View {
                             Text("Resume")
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         }
-                        .foregroundStyle(Color.black.opacity(0.86))
+                        .foregroundStyle(DesignTokens.ctaInk)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.accentMint))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.ctaTeal))
                     }
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     .accessibilityLabel("Resume Standoo")

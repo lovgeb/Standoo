@@ -317,13 +317,44 @@ enum MotionTokens {
 struct PressShrinkButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.92
     var reduceMotion: Bool = false
+    var cornerRadius: CGFloat = 10
 
     func makeBody(configuration: Configuration) -> some View {
+        PressShrinkButtonBody(
+            configuration: configuration,
+            scale: scale,
+            reduceMotion: reduceMotion,
+            cornerRadius: cornerRadius
+        )
+    }
+}
+
+private struct PressShrinkButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let scale: CGFloat
+    let reduceMotion: Bool
+    let cornerRadius: CGFloat
+
+    @Environment(\.isFocused) private var isFocused
+    private let motionPolicy = MotionPolicy.shared
+
+    private var effectiveReduceMotion: Bool {
+        reduceMotion || motionPolicy.shouldReduceMotion
+    }
+
+    var body: some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? (reduceMotion ? 0.98 : scale) : 1.0)
+            .scaleEffect(configuration.isPressed ? (effectiveReduceMotion ? 0.98 : scale) : 1.0)
             .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(DesignTokens.textTeal, lineWidth: 2)
+                    .padding(-2)
+                    .opacity(isFocused ? 1 : 0)
+                    .allowsHitTesting(false)
+            )
             .animation(
-                reduceMotion ? .easeOut(duration: 0.08) : MotionTokens.pressShrink,
+                effectiveReduceMotion ? .easeOut(duration: 0.08) : MotionTokens.pressShrink,
                 value: configuration.isPressed
             )
     }
@@ -332,7 +363,11 @@ struct PressShrinkButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == PressShrinkButtonStyle {
     static var pressShrink: PressShrinkButtonStyle { PressShrinkButtonStyle() }
 
-    static func pressShrink(scale: CGFloat, reduceMotion: Bool = false) -> PressShrinkButtonStyle {
-        PressShrinkButtonStyle(scale: scale, reduceMotion: reduceMotion)
+    static func pressShrink(
+        scale: CGFloat,
+        reduceMotion: Bool = false,
+        cornerRadius: CGFloat = 10
+    ) -> PressShrinkButtonStyle {
+        PressShrinkButtonStyle(scale: scale, reduceMotion: reduceMotion, cornerRadius: cornerRadius)
     }
 }

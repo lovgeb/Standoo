@@ -37,13 +37,13 @@ struct AutomationsSettingsView: View {
                     Text("Add Automation")
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
+                .foregroundStyle(DesignTokens.ctaInk)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.24), radius: 7, x: 0, y: 3)
+                        .fill(DesignTokens.ctaTeal)
+                        .shadow(color: DesignTokens.ctaTeal.opacity(0.28), radius: 7, x: 0, y: 3)
                 )
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
@@ -119,7 +119,7 @@ struct AutomationsSettingsView: View {
                                     .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
 
                             HiddenLabelToggle("Enable \(ruleSnapshot.name)", isOn: $rule.isEnabled)
                                 .toggleStyle(.switch)
@@ -234,7 +234,7 @@ struct AutomationsSettingsView: View {
                     }
                     .foregroundStyle(copiedTag == tag ? DesignTokens.accentMint : .secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
             }
             Text(code)
                 .font(.system(size: 11, design: .monospaced))

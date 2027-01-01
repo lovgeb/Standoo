@@ -44,6 +44,7 @@ final class AccessibilityMotionMonitor {
         if isReduceMotionEnabled != state.reduceMotion {
             isReduceMotionEnabled = state.reduceMotion
         }
+        MotionPolicy.shared.updateSystemReduceMotion(state.reduceMotion)
         if isReduceTransparencyEnabled != state.reduceTransparency {
             isReduceTransparencyEnabled = state.reduceTransparency
         }
@@ -56,16 +57,16 @@ final class AccessibilityMotionMonitor {
     }
 
     func animation(_ standard: Animation, fallback: Animation? = nil) -> Animation? {
-        MotionTokens.resolved(standard, reduceMotion: isReduceMotionEnabled, fallback: fallback)
+        MotionTokens.resolved(standard, reduceMotion: MotionPolicy.shared.shouldReduceMotion, fallback: fallback)
     }
 
     func spring(_ spec: MotionTokens.SpringSpec, fallback: Animation? = nil) -> Animation? {
-        MotionTokens.resolved(spec, reduceMotion: isReduceMotionEnabled, fallback: fallback)
+        MotionTokens.resolved(spec, reduceMotion: MotionPolicy.shared.shouldReduceMotion, fallback: fallback)
     }
 
     /// Returns the indicator transition duration mirroring LookAway's 9-grid accessibility switch.
     var indicatorTransitionDuration: Double {
-        isReduceMotionEnabled ? 0.6 : 0.15
+        MotionPolicy.shared.shouldReduceMotion ? 0.6 : 0.15
     }
 
     private func startObservers() {

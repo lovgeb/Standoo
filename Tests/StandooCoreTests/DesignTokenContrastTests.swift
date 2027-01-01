@@ -185,5 +185,134 @@ final class DesignTokenContrastTests: XCTestCase {
             4.5,
             "Secondary text on split pill over cuttingMatSand must achieve >= 4.5:1"
         )
+
+        let dimmedWhite = SRGBColor(
+            red: SemanticColorCatalog.white.red,
+            green: SemanticColorCatalog.white.green,
+            blue: SemanticColorCatalog.white.blue,
+            alpha: SemanticColorCatalog.dimmedControlsOpacity
+        )
+        XCTAssertGreaterThanOrEqual(
+            dimmedWhite.contrastRatio(against: coverScrim),
+            4.5,
+            "Dimmed white controls on cover scrim over #FFFFFF wallpaper must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.overlayRingTrack.contrastRatio(against: coverScrim),
+            3.0,
+            "Break overlay ring track on cover scrim over #FFFFFF wallpaper must achieve >= 3.0:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.textMint.dark.contrastRatio(against: coverScrim),
+            4.5,
+            "overlayMint on cover scrim over #FFFFFF wallpaper must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.textAmber.dark.contrastRatio(against: coverScrim),
+            4.5,
+            "overlayAmber on cover scrim over #FFFFFF wallpaper must achieve >= 4.5:1"
+        )
+    }
+
+    func testAdaptiveLookAwayAccentsMeetWCAGAAContrast() {
+        let accents: [(String, AdaptiveSRGBColor)] = [
+            ("accentOrchid", SemanticColorCatalog.accentOrchid),
+            ("accentWarmAmber", SemanticColorCatalog.accentWarmAmber),
+            ("accentMagenta", SemanticColorCatalog.accentMagenta),
+            ("accentNoteGold", SemanticColorCatalog.accentNoteGold)
+        ]
+
+        for (name, token) in accents {
+            XCTAssertGreaterThanOrEqual(
+                token.light.contrastRatio(against: SemanticColorCatalog.lightSurface),
+                4.5,
+                "\(name) light on lightSurface must achieve >= 4.5:1"
+            )
+            XCTAssertGreaterThanOrEqual(
+                token.light.contrastRatio(against: SemanticColorCatalog.lightMaterial),
+                4.5,
+                "\(name) light on lightMaterial must achieve >= 4.5:1"
+            )
+            XCTAssertGreaterThanOrEqual(
+                token.dark.contrastRatio(against: SemanticColorCatalog.darkSurface),
+                4.5,
+                "\(name) dark on darkSurface must achieve >= 4.5:1"
+            )
+            XCTAssertGreaterThanOrEqual(
+                token.dark.contrastRatio(against: SemanticColorCatalog.darkMaterial),
+                4.5,
+                "\(name) dark on darkMaterial must achieve >= 4.5:1"
+            )
+            XCTAssertGreaterThanOrEqual(
+                token.highContrastLight.contrastRatio(against: SemanticColorCatalog.lightMaterial),
+                4.5,
+                "\(name) highContrastLight on lightMaterial must achieve >= 4.5:1"
+            )
+            XCTAssertGreaterThanOrEqual(
+                token.highContrastDark.contrastRatio(against: SemanticColorCatalog.darkMaterial),
+                4.5,
+                "\(name) highContrastDark on darkMaterial must achieve >= 4.5:1"
+            )
+        }
+    }
+
+    func testFrostedCaptionChipsMeetWCAGAAContrastOverWhiteWindows() {
+        let lightBacking = SemanticColorCatalog.frostedChipLightBacking.composited(over: SemanticColorCatalog.white)
+        let lightHCBacking = SemanticColorCatalog.frostedChipLightBackingHighContrast.composited(over: SemanticColorCatalog.white)
+        let darkBacking = SemanticColorCatalog.frostedChipDarkBacking.composited(over: SemanticColorCatalog.white)
+        let darkHCBacking = SemanticColorCatalog.frostedChipDarkBackingHighContrast.composited(over: SemanticColorCatalog.white)
+
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.frostedChipLightInk.contrastRatio(against: lightBacking),
+            4.5,
+            "Frosted chip light ink over light backing on #FFFFFF must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.frostedChipLightInk.contrastRatio(against: lightHCBacking),
+            7.0,
+            "Frosted chip light ink over high-contrast light backing must achieve >= 7.0:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.frostedChipDarkInk.contrastRatio(against: darkBacking),
+            4.5,
+            "Frosted chip dark ink over dark backing on #FFFFFF must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.frostedChipDarkInk.contrastRatio(against: darkHCBacking),
+            7.0,
+            "Frosted chip dark ink over high-contrast dark backing on #FFFFFF must achieve >= 7.0:1"
+        )
+    }
+
+    func testWellnessOverlayScrimsMeetWCAGAAContrastOverWhiteWindows() {
+        let scrim = SRGBColor(
+            red: SemanticColorCatalog.wellnessScrimBase.red,
+            green: SemanticColorCatalog.wellnessScrimBase.green,
+            blue: SemanticColorCatalog.wellnessScrimBase.blue,
+            alpha: SemanticColorCatalog.wellnessScrimOpacity
+        ).composited(over: SemanticColorCatalog.white)
+
+        let hcScrim = SRGBColor(
+            red: SemanticColorCatalog.wellnessScrimBase.red,
+            green: SemanticColorCatalog.wellnessScrimBase.green,
+            blue: SemanticColorCatalog.wellnessScrimBase.blue,
+            alpha: SemanticColorCatalog.wellnessScrimHighContrastOpacity
+        ).composited(over: SemanticColorCatalog.white)
+
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.white.contrastRatio(against: scrim),
+            4.5,
+            "White text on wellness scrim over #FFFFFF must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.textMint.dark.contrastRatio(against: scrim),
+            4.5,
+            "overlayMint on wellness scrim over #FFFFFF must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.white.contrastRatio(against: hcScrim),
+            7.0,
+            "White text on high-contrast wellness scrim over #FFFFFF must achieve >= 7.0:1"
+        )
     }
 }

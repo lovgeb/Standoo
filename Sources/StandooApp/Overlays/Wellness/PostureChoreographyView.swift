@@ -88,10 +88,12 @@ struct PostureChoreographyView: View {
                             .padding(.vertical, 24)
                             .scaleEffect(showArrow ? (expandCapsule ? 1.06 : 1.0) : 0.0001)
                             .opacity(showArrow ? 1.0 : 0.0)
+                            .decorativeAccessibilityHidden()
                         }
                     }
                 )
                 .scaleEffect(showCapsule ? 1.0 : 0.0001)
+                .opacity(showCapsule ? 1.0 : 0.0)
                 .shadow(
                     color: .black.opacity(showCapsule ? 0.25 : 0.0),
                     radius: 30,
@@ -102,6 +104,9 @@ struct PostureChoreographyView: View {
             .frame(width: baseSize, height: 146)
             .scaleEffect(scale)
             .reportWellnessInteractiveBounds(id: interactiveBoundsID)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Posture reminder")
+            .accessibilityValue(message ?? "Sit tall and relax your shoulders")
             .onHover { hovering in
                 isHoveringLocal = hovering
             }

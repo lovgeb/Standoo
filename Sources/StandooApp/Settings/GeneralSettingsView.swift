@@ -5,7 +5,7 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     let permissions: SystemPermissionsManager
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
 
     init(coordinator: AppCoordinator) {
@@ -113,7 +113,7 @@ struct GeneralSettingsView: View {
                         ForEach(MenuBarDisplayMode.allCases) { mode in
                             let selected = coordinator.settings.menuBarDisplayMode == mode
                             Button {
-                                withAnimation(MotionTokens.settingsGridAndStep) {
+                                withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                     coordinator.settings.menuBarDisplayMode = mode
                                 }
                             } label: {
@@ -150,7 +150,7 @@ struct GeneralSettingsView: View {
                                 )
                                 .selectableTile(isSelected: selected, cornerRadius: 11, accentColor: DesignTokens.accentTeal)
                             }
-                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                             .accessibilityLabel("Menu bar display: \(mode.displayName)")
                             .accessibilityAddTraits(selected ? .isSelected : [])
                         }
@@ -168,7 +168,7 @@ struct GeneralSettingsView: View {
                     Button("Show Again") {
                         coordinator.showOnboarding()
                     }
-                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -183,7 +183,7 @@ struct GeneralSettingsView: View {
                     Button("Refresh") {
                         permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(DesignTokens.accentTeal)
                 },
@@ -203,7 +203,7 @@ struct GeneralSettingsView: View {
                             Button("Request Access") {
                                 permissions.requestScreenRecordingAccess()
                             }
-                            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -230,7 +230,7 @@ struct GeneralSettingsView: View {
                             Button("Grant Access") {
                                 permissions.requestCalendarAccess()
                             }
-                            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -258,7 +258,7 @@ struct GeneralSettingsView: View {
                                 Button("Retry") {
                                     permissions.retryAutomation()
                                 }
-                                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
@@ -294,7 +294,7 @@ struct GeneralSettingsView: View {
                     Button("Reveal in Finder") {
                         NSWorkspace.shared.open(SettingsStore.defaultBaseDirectory())
                     }
-                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -338,7 +338,7 @@ struct GeneralSettingsView: View {
         Button("Open Settings") {
             permissions.openSystemSettings(urlString)
         }
-        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
         .padding(.horizontal, 10)
         .padding(.vertical, 5)

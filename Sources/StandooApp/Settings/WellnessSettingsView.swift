@@ -17,6 +17,7 @@ private enum CustomReminderSheetMode: Identifiable {
 struct WellnessSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isMessageFieldFocused: Bool
 
@@ -56,7 +57,7 @@ struct WellnessSettingsView: View {
 
         var accent: Color {
             switch self {
-            case .blink: return Color(red: 0.91, green: 0.43, blue: 0.56)
+            case .blink: return DesignTokens.accentMagenta
             case .posture: return DesignTokens.accentTeal
             case .standUp: return DesignTokens.accentWarmAmber
             }
@@ -121,7 +122,7 @@ struct WellnessSettingsView: View {
                                 ForEach(ReminderSize.allCases) { size in
                                     let active = selectedConfigBinding.wrappedValue.size == size
                                     Button {
-                                        withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
+                                        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                             selectedConfigBinding.wrappedValue.size = size
                                         }
                                     } label: {
@@ -144,7 +145,7 @@ struct WellnessSettingsView: View {
                                         )
                                         .selectableTile(isSelected: active, cornerRadius: 10, accentColor: selectedBuiltIn.accent)
                                     }
-                                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                                     .accessibilityLabel("\(size.displayName) orb size")
                                     .accessibilityAddTraits(active ? .isSelected : [])
                                 }
@@ -244,12 +245,12 @@ struct WellnessSettingsView: View {
                             Text("Create New")
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         }
-                        .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
+                        .foregroundStyle(DesignTokens.ctaInk)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.softGradient))
+                        .background(Capsule(style: .continuous).fill(DesignTokens.ctaTeal))
                     }
-                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
                     .disabled(coordinator.settings.wellness.customReminders.count >= WellnessConfig.maxCustomReminders)
                     .opacity(coordinator.settings.wellness.customReminders.count >= WellnessConfig.maxCustomReminders ? 0.45 : 1.0)
                 },
@@ -316,12 +317,12 @@ struct WellnessSettingsView: View {
                                         .frame(width: 26, height: 24)
                                         .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.14)))
                                 }
-                                .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: a11y.isReduceMotionEnabled))
+                                .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: motionPolicy.shouldReduceMotion))
 
                                 ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(displayTitle)") {
                                     sheetMode = .edit(itemSnapshot)
                                 }
-                                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
@@ -339,7 +340,7 @@ struct WellnessSettingsView: View {
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
 
                                 HiddenLabelToggle("Enable \(displayTitle)", isOn: $item.isEnabled)
                                     .toggleStyle(.switch)
@@ -361,9 +362,6 @@ struct WellnessSettingsView: View {
         }
         .onAppear {
             isMessageFieldFocused = false
-            DispatchQueue.main.async {
-                NSApp.keyWindow?.makeFirstResponder(nil)
-            }
         }
         .sheet(item: $sheetMode) { mode in
             let existing: CustomWellnessReminder? = {
@@ -414,7 +412,7 @@ struct WellnessSettingsView: View {
             isSelected: selectedBuiltIn == tab,
             isEnabled: config.isEnabled,
             onSelect: {
-                withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
+                withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                     selectedBuiltIn = tab
                     isMessageFieldFocused = false
                 }
@@ -476,7 +474,7 @@ struct WellnessSettingsView: View {
                     .padding(.vertical, 5)
                     .background(Capsule(style: .continuous).fill(selectedBuiltIn.accent.opacity(0.14)))
                 }
-                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             }
 
             HStack(spacing: 12) {
@@ -490,7 +488,7 @@ struct WellnessSettingsView: View {
                     } label: {
                         Image(systemName: "minus").font(.system(size: 9.5, weight: .bold)).frame(width: 22, height: 22)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                     .accessibilityLabel("Decrease \(selectedBuiltIn.title) interval")
                     Text("\(binding.wrappedValue.intervalMinutes)m")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -501,7 +499,7 @@ struct WellnessSettingsView: View {
                     } label: {
                         Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).frame(width: 22, height: 22)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                     .accessibilityLabel("Increase \(selectedBuiltIn.title) interval")
                 }
                 .padding(.horizontal, 8)
@@ -554,7 +552,7 @@ struct WellnessSettingsView: View {
                         .frame(width: 28, height: 26)
                         .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
                 }
-                .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: a11y.isReduceMotionEnabled))
+                .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: motionPolicy.shouldReduceMotion))
                 .disabled(binding.wrappedValue.sound == .none)
 
                 Spacer()
@@ -635,8 +633,8 @@ struct WellnessSettingsView: View {
                             let isExact = isExactAnchorCell(row: row, col: col, position: selection.wrappedValue)
                             Button {
                                 withAnimation(
-                                    a11y.isReduceMotionEnabled
-                                        ? .easeInOut(duration: a11y.indicatorTransitionDuration)
+                                    motionPolicy.shouldReduceMotion
+                                        ? nil
                                         : MotionTokens.settingsGridAndStep
                                 ) {
                                     selection.wrappedValue = cell.position
@@ -654,7 +652,9 @@ struct WellnessSettingsView: View {
                                     )
                                     .shadow(color: isExact ? selectedBuiltIn.accent.opacity(0.45) : .clear, radius: 5, x: 0, y: 1)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
+                            .accessibilityLabel("Anchor \(cell.position.displayName)")
+                            .accessibilityAddTraits(isExact ? .isSelected : [])
                             .help(cell.position.displayName)
                         }
                     }
@@ -716,7 +716,7 @@ struct WellnessSettingsView: View {
                     )
                     .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 4)
                 }
-                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
                 .offset(x: CGFloat(offset) * 0.45)
                 .zIndex(Double(count - idx))
             }
@@ -724,7 +724,7 @@ struct WellnessSettingsView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 54)
         .animation(
-            a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionPreviewList : MotionTokens.customLightBounce,
+            motionPolicy.shouldReduceMotion ? nil : MotionTokens.customLightBounce,
             value: items.count
         )
     }
@@ -768,56 +768,75 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
     @ViewBuilder let stage: () -> Stage
 
     @State private var isHovering = false
+    @FocusState private var isCardFocused: Bool
+    @FocusState private var isPreviewFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
+
+    private var showsPreviewButton: Bool {
+        isHovering || isCardFocused || isPreviewFocused
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: colorScheme == .dark
-                                ? [Color(red: 0.06, green: 0.07, blue: 0.11), Color(red: 0.09, green: 0.10, blue: 0.15)]
-                                : [Color(red: 0.13, green: 0.15, blue: 0.21), Color(red: 0.18, green: 0.20, blue: 0.28)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+            ZStack(alignment: .bottom) {
+                Button(action: onSelect) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: colorScheme == .dark
+                                        ? [Color(red: 0.06, green: 0.07, blue: 0.11), Color(red: 0.09, green: 0.10, blue: 0.15)]
+                                        : [Color(red: 0.13, green: 0.15, blue: 0.21), Color(red: 0.18, green: 0.20, blue: 0.28)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+
+                        RadialGradient(
+                            colors: [accent.opacity(isHovering || isCardFocused ? 0.28 : 0.14), .clear],
+                            center: .center,
+                            startRadius: 4,
+                            endRadius: 88
                         )
-                    )
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                RadialGradient(
-                    colors: [accent.opacity(isHovering ? 0.28 : 0.14), .clear],
-                    center: .center,
-                    startRadius: 4,
-                    endRadius: 88
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                stage()
-                    .previewAnimationGate(forPreview: true, forcePlay: isHovering)
-                    .allowsHitTesting(false)
-
-                // Hover "Preview" capsule (LookAway .easeOut(0.125s))
-                VStack {
-                    Spacer()
-                    Button(action: onPreview) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 8.5, weight: .bold))
-                            Text("Preview")
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule(style: .continuous).fill(Color.black.opacity(0.62)))
-                        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75))
+                        stage()
+                            .previewAnimationGate(
+                                forPreview: true,
+                                forcePlay: (isHovering || isCardFocused) && !motionPolicy.shouldReduceMotion
+                            )
+                            .allowsHitTesting(false)
                     }
-                    .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
-                    .opacity(isHovering ? 1.0 : 0.0)
-                    .animation(MotionTokens.settingsCardHover, value: isHovering)
-                    .padding(.bottom, 8)
+                    .frame(height: 118)
                 }
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
+                .focused($isCardFocused)
+                .accessibilityLabel("\(title) reminder, \(subtitle)")
+                .accessibilityValue(isSelected ? "Selected" : "")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+                // Hover & keyboard-focus "Preview" capsule (sibling button, not nested)
+                Button(action: onPreview) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .decorativeAccessibilityHidden()
+                        Text("Preview")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule(style: .continuous).fill(Color.black.opacity(0.72)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75))
+                }
+                .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
+                .focused($isPreviewFocused)
+                .accessibilityLabel("Preview \(title) reminder on screen")
+                .opacity(showsPreviewButton ? 1.0 : 0.0)
+                .animation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsCardHover, value: showsPreviewButton)
+                .padding(.bottom, 8)
             }
             .frame(height: 118)
             .onHover { hovering in
@@ -848,8 +867,6 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
                 .fill(isSelected ? accent.opacity(colorScheme == .dark ? 0.12 : 0.07) : DesignTokens.subtleSurface(for: colorScheme))
         )
         .selectableTile(isSelected: isSelected, cornerRadius: 15, accentColor: accent)
-        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .onTapGesture(perform: onSelect)
     }
 }
 
@@ -861,6 +878,7 @@ private struct CustomReminderEditorSheet: View {
     @State private var showDiscardAlert = false
     @State private var replayToken = 0
     @State private var isRevealed = false
+    @State private var isPreviewPlaying = !MotionPolicy.shared.shouldReduceMotion
 
     let isNew: Bool
     let soundVolume: Double
@@ -869,7 +887,7 @@ private struct CustomReminderEditorSheet: View {
     let onCancel: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     private let symbols = [
         "drop.fill", "figure.flexibility", "lungs.fill", "cup.and.saucer.fill",
@@ -906,7 +924,7 @@ private struct CustomReminderEditorSheet: View {
         VStack(spacing: 0) {
             // 260pt live CustomReminderFoldView preview stage (LookAway REA doc 04)
             ZStack {
-                OnboardingAtmosphericMetalView(palette: .blended, isAnimating: !a11y.isReduceMotionEnabled)
+                OnboardingAtmosphericMetalView(palette: .blended, isAnimating: isPreviewPlaying && !motionPolicy.shouldReduceMotion)
                     .overlay(Color.black.opacity(0.32))
 
                 VStack(spacing: 12) {
@@ -918,20 +936,20 @@ private struct CustomReminderEditorSheet: View {
                         symbolName: draft.symbolName,
                         staysUntilCheckedOff: draft.staysUntilCheckedOff,
                         forPreview: true,
-                        isPlaying: true,
+                        isPlaying: isPreviewPlaying,
                         scale: 0.7,
                         compactSize: 660.0 / 7.0,
                         playsAudio: false
                     )
                     .id("\(replayToken)-\(draft.staysUntilCheckedOff)-\(draft.symbolName)")
-                    .previewAnimationGate(forPreview: true, forcePlay: true)
+                    .previewAnimationGate(forPreview: true, forcePlay: isPreviewPlaying && !motionPolicy.shouldReduceMotion)
 
                     Spacer()
 
                     HStack(spacing: 10) {
                         SettingsPillBadge(
                             text: String(format: "%.1fs hold @ 66 pt/s", holdReadout),
-                            color: DesignTokens.accentMint,
+                            color: DesignTokens.overlayMint,
                             icon: "speedometer"
                         )
                         SettingsPillBadge(
@@ -940,11 +958,30 @@ private struct CustomReminderEditorSheet: View {
                         )
                         Spacer()
                         Button {
+                            isPreviewPlaying.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: isPreviewPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .decorativeAccessibilityHidden()
+                                Text(isPreviewPlaying ? "Pause" : "Play")
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule(style: .continuous).fill(Color.white.opacity(0.16)))
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .accessibilityLabel(isPreviewPlaying ? "Pause preview animation" : "Play preview animation")
+
+                        Button {
                             replayToken &+= 1
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "arrow.counterclockwise")
                                     .font(.system(size: 10, weight: .bold))
+                                    .decorativeAccessibilityHidden()
                                 Text("Replay")
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                             }
@@ -953,7 +990,7 @@ private struct CustomReminderEditorSheet: View {
                             .padding(.vertical, 5)
                             .background(Capsule(style: .continuous).fill(Color.white.opacity(0.16)))
                         }
-                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
 
                         Button {
                             onTestLive(draft)
@@ -961,15 +998,16 @@ private struct CustomReminderEditorSheet: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "play.fill")
                                     .font(.system(size: 9.5, weight: .bold))
+                                    .decorativeAccessibilityHidden()
                                 Text("Test On Screen")
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                             }
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DesignTokens.ctaInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.75)))
+                            .background(Capsule(style: .continuous).fill(DesignTokens.ctaTeal))
                         }
-                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
@@ -1064,7 +1102,7 @@ private struct CustomReminderEditorSheet: View {
             .padding(22)
             .opacity(isRevealed ? 1.0 : 0.0)
             .offset(y: isRevealed ? 0 : 8)
-            .animation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.editorContentReveal, value: isRevealed)
+            .animation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.editorContentReveal, value: isRevealed)
         }
         .frame(width: 560)
         .onAppear {

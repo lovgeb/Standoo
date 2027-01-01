@@ -5,6 +5,7 @@ import SwiftUI
 enum DesignTokens {
     // MARK: - Adaptive Semantic Color Tokens (WCAG 2.2 AA)
 
+    static let ctaInk = color(from: SemanticColorCatalog.ctaInk)
     static let ctaTeal = adaptiveColor(SemanticColorCatalog.ctaTeal)
     static let ctaAmber = adaptiveColor(SemanticColorCatalog.ctaAmber)
 
@@ -14,6 +15,7 @@ enum DesignTokens {
     static let textAmber = adaptiveColor(SemanticColorCatalog.textAmber)
     static let textCoral = adaptiveColor(SemanticColorCatalog.textCoral)
     static let controlTrack = adaptiveColor(SemanticColorCatalog.controlTrack)
+    static let interactiveBorder = controlTrack
 
     /// Adaptive Overnight badge background fill (14% light, 16% dark).
     static let overnightPillFill = Color(nsColor: NSColor(name: nil) { appearance in
@@ -33,6 +35,40 @@ enum DesignTokens {
     static let overlayMint = color(from: SemanticColorCatalog.textMint.dark)
     static let overlayAmber = color(from: SemanticColorCatalog.textAmber.dark)
     static let overlayPillScrim = color(from: SemanticColorCatalog.overlayPillScrim)
+    static let overlayRingTrack = color(from: SemanticColorCatalog.overlayRingTrack)
+    static let wellnessScrimBase = color(from: SemanticColorCatalog.wellnessScrimBase)
+
+    /// Contrast-safe ink for frosted caption chips over bright or dark desktop windows.
+    static func frostedChipInk(for colorScheme: ColorScheme) -> Color {
+        color(
+            from: colorScheme == .dark
+                ? SemanticColorCatalog.frostedChipDarkInk
+                : SemanticColorCatalog.frostedChipLightInk
+        )
+    }
+
+    /// Contrast-safe backing for frosted caption chips in Light, Dark, Reduce Transparency, and Increase Contrast.
+    static func frostedChipBacking(for colorScheme: ColorScheme, highContrast: Bool) -> Color {
+        let srgb: SRGBColor
+        if colorScheme == .dark {
+            srgb = highContrast
+                ? SemanticColorCatalog.frostedChipDarkBackingHighContrast
+                : SemanticColorCatalog.frostedChipDarkBacking
+        } else {
+            srgb = highContrast
+                ? SemanticColorCatalog.frostedChipLightBackingHighContrast
+                : SemanticColorCatalog.frostedChipLightBacking
+        }
+        return color(from: srgb)
+    }
+
+    /// Contrast-safe dark backing for wellness reminder overlays over bright white windows.
+    static func wellnessScrim(highContrast: Bool) -> Color {
+        let opacity = highContrast
+            ? SemanticColorCatalog.wellnessScrimHighContrastOpacity
+            : SemanticColorCatalog.wellnessScrimOpacity
+        return wellnessScrimBase.opacity(opacity)
+    }
 
     // Backwards-compatible aliases routed to adaptive foreground tokens
     static let accentTeal = textTeal
@@ -41,11 +77,11 @@ enum DesignTokens {
     static let accentAmber = textAmber
     static let accentCoral = textCoral
 
-    // LookAway optical glow accents
-    static let accentOrchid = Color(red: 0.894, green: 0.427, blue: 0.902)    // #E46DE6
-    static let accentWarmAmber = Color(red: 0.933, green: 0.494, blue: 0.208) // #EE7E35
-    static let accentMagenta = Color(red: 1.0, green: 0.369, blue: 0.596)     // #FF5E98
-    static let accentNoteGold = Color(red: 1.0, green: 0.863, blue: 0.596)    // #FFDC98
+    // Adaptive LookAway optical glow accents (WCAG 2.2 AA)
+    static let accentOrchid = adaptiveColor(SemanticColorCatalog.accentOrchid)
+    static let accentWarmAmber = adaptiveColor(SemanticColorCatalog.accentWarmAmber)
+    static let accentMagenta = adaptiveColor(SemanticColorCatalog.accentMagenta)
+    static let accentNoteGold = adaptiveColor(SemanticColorCatalog.accentNoteGold)
 
     static let softGradient = LinearGradient(
         colors: [textTeal, textMint],

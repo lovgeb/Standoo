@@ -106,6 +106,7 @@ struct BlinkChoreographyView: View {
                             .padding(12)
                             .scaleEffect(showFace ? 1.0 : 0.0001)
                             .opacity(showFace ? 1.0 : 0.0)
+                            .decorativeAccessibilityHidden()
                         }
                     }
                 )
@@ -145,6 +146,10 @@ struct BlinkChoreographyView: View {
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Blink reminder")
+        .accessibilityValue((message?.isEmpty == false ? message! : "Blink gently to refresh your eyes"))
+        .accessibilityHidden(forPreview)
         .wellnessChoreographyLifecycle(
             config: WellnessChoreographyLifecycleConfig(
                 forPreview: forPreview,

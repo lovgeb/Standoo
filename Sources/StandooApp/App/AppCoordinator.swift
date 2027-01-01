@@ -14,6 +14,7 @@ public final class AppCoordinator {
         didSet {
             settingsStore.save(settings)
             engine.settings = settings
+            MotionPolicy.shared.pauseAnimations = settings.pauseAnimations
             SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
             if !settings.pauseDuringScreenRecording && !settings.wellness.muteDuringScreenRecording {
                 SoundEngine.shared.setScreenCaptureActive(false)
@@ -103,6 +104,7 @@ public final class AppCoordinator {
         self.nextBreakKind = engine.nextBreakKind
         self.completedBreaksInCycle = engine.completedBreaksInCycle
         self.cachedRecentStats = statsStore.loadRecentDays(count: 7)
+        MotionPolicy.shared.pauseAnimations = loadedSettings.pauseAnimations
     }
 
     public func bootstrap() {

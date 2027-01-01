@@ -136,11 +136,13 @@ struct WellnessOrbCaptionChip: View {
     var maxWidth: CGFloat?
     var alignment: HorizontalAlignment = .center
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         StaggerTextEffect(
             text: text,
             font: DesignTokens.Typography.caption,
-            color: Color.white.opacity(textOpacity),
+            color: DesignTokens.frostedChipInk(for: colorScheme).opacity(max(0.92, textOpacity)),
             isShown: isTextShown,
             alignment: alignment
         )

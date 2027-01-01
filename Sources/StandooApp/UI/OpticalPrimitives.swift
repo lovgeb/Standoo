@@ -127,11 +127,14 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
 
     private var frostedChipBackground: some View {
         ZStack {
-            shape.fill(.ultraThinMaterial)
+            if !useSolidHighContrast {
+                shape.fill(.ultraThinMaterial)
+            }
             shape.fill(
-                colorScheme == .dark
-                    ? Color(white: 0.12).opacity(0.56)
-                    : Color(white: 0.96).opacity(0.68)
+                DesignTokens.frostedChipBacking(
+                    for: colorScheme,
+                    highContrast: useSolidHighContrast
+                )
             )
         }
         .clipShape(shape)
@@ -322,12 +325,14 @@ struct GlassOrbView<Content: View>: View {
     var rippleTrigger: Int = 0
     var companionProgress: CGFloat = 0.0
     var onTap: (() -> Void)?
+    var accessibilityLabelText: String?
+    var accessibilityHintText: String?
     @ViewBuilder var content: () -> Content
 
     @State private var isHovered: Bool = false
-    @State private var isPressed: Bool = false
     @Environment(\.colorScheme) private var colorScheme
     private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     init(
         size: CGSize = CGSize(width: 120, height: 60),
@@ -341,6 +346,8 @@ struct GlassOrbView<Content: View>: View {
         rippleTrigger: Int = 0,
         companionProgress: CGFloat = 0.0,
         onTap: (() -> Void)? = nil,
+        accessibilityLabel: String? = nil,
+        accessibilityHint: String? = nil,
         @ViewBuilder content: @escaping () -> Content = { EmptyView() }
     ) {
         self.size = size
@@ -354,11 +361,14 @@ struct GlassOrbView<Content: View>: View {
         self.rippleTrigger = rippleTrigger
         self.companionProgress = companionProgress
         self.onTap = onTap
+        self.accessibilityLabelText = accessibilityLabel
+        self.accessibilityHintText = accessibilityHint
         self.content = content
     }
 
     var body: some View {
-        let shouldWobble = wobbles && !a11y.isReduceMotionEnabled
+        let reducedMotion = motionPolicy.shouldReduceMotion
+        let shouldWobble = wobbles && !reducedMotion
         let baseMin = min(size.width, size.height)
         let baseRadius = cornerRadius ?? (baseMin * 0.5)
 
@@ -369,10 +379,10 @@ struct GlassOrbView<Content: View>: View {
             let axisDelta = axisCornerDelta(baseSize: size, wobble: wobbleDelta)
             let effectiveRadius = max(4, baseRadius - (shouldWobble ? MotionTokens.wobbleCornerInsetBaseline : 0) + axisDelta * 0.5)
             let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
-            let scale: CGFloat = isPressed ? 0.94 : (isHovered ? 1.03 : 1.0)
+            let hoverScale: CGFloat = (!reducedMotion && isHovered) ? 1.03 : 1.0
 
-            ZStack {
-                if rippleTrigger > 0 && !a11y.isReduceMotionEnabled {
+            let orbVisual = ZStack {
+                if rippleTrigger > 0 && !reducedMotion {
                     ChromaticRippleView(
                         trigger: rippleTrigger,
                         cornerRadius: effectiveRadius
@@ -452,33 +462,26 @@ struct GlassOrbView<Content: View>: View {
                     )
             }
             .frame(width: size.width, height: size.height)
-            .scaleEffect(scale)
+            .scaleEffect(hoverScale)
             .animation(
-                a11y.isReduceMotionEnabled ? .easeOut(duration: 0.1) : MotionTokens.customCompactHover,
+                reducedMotion ? nil : MotionTokens.customCompactHover,
                 value: isHovered
-            )
-            .animation(
-                a11y.isReduceMotionEnabled ? .easeOut(duration: 0.08) : MotionTokens.pressShrink,
-                value: isPressed
             )
             .onHover { hovering in
                 guard isInteractive else { return }
                 isHovered = hovering
             }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        guard isInteractive, onTap != nil else { return }
-                        if !isPressed { isPressed = true }
-                    }
-                    .onEnded { _ in
-                        guard isInteractive else { return }
-                        if isPressed {
-                            isPressed = false
-                            onTap?()
-                        }
-                    }
-            )
+
+            if isInteractive, let tapAction = onTap {
+                Button(action: tapAction) {
+                    orbVisual
+                }
+                .buttonStyle(AccessibleOverlayButtonStyle(shape: shape))
+                .accessibilityLabel(accessibilityLabelText ?? "Reminder action")
+                .accessibilityHint(accessibilityHintText ?? "Activate to complete or toggle reminder.")
+            } else {
+                orbVisual
+            }
         }
     }
 
@@ -571,7 +574,7 @@ struct MomentBackdropView: View {
     var isVisible: Bool = true
     var ambientDimOpacity: Double = 0.20
 
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
     @State private var shownAmbient: Bool = false
 
     var body: some View {
@@ -593,7 +596,7 @@ struct MomentBackdropView: View {
                 }
             }
             .animation(
-                a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.25) : MotionTokens.momentBackdropFade,
+                motionPolicy.shouldReduceMotion ? .easeInOut(duration: 0.25) : MotionTokens.momentBackdropFade,
                 value: isVisible
             )
         }
@@ -604,11 +607,11 @@ struct MomentBackdropView: View {
             if isVisible {
                 try? await Task.sleep(nanoseconds: UInt64(MotionTokens.backdropMountDelay * 1_000_000_000))
                 try? await Task.sleep(nanoseconds: UInt64(MotionTokens.backdropStaggerDelay * 1_000_000_000))
-                withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.25) : MotionTokens.momentBackdropFade) {
+                withAnimation(motionPolicy.shouldReduceMotion ? .easeInOut(duration: 0.25) : MotionTokens.momentBackdropFade) {
                     shownAmbient = true
                 }
             } else {
-                withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.momentBackdropFade) {
+                withAnimation(motionPolicy.shouldReduceMotion ? .easeInOut(duration: 0.2) : MotionTokens.momentBackdropFade) {
                     shownAmbient = false
                 }
             }
@@ -718,7 +721,7 @@ struct ScreenEdgeGlowView: View {
     var blurRadius: CGFloat = 22
     var glowOpacity: Double = 0.88
     var isActive: Bool = true
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -735,7 +738,7 @@ struct ScreenEdgeGlowView: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .animation(
-            a11y.isReduceMotionEnabled
+            motionPolicy.shouldReduceMotion
                 ? .easeInOut(duration: 0.2)
                 : .easeInOut(duration: MotionTokens.screenEdgeGlowFadeDuration),
             value: isActive
@@ -856,7 +859,7 @@ struct StaggerTextEffect: View {
     var staggerStep: Double = 0.02
     var alignment: HorizontalAlignment = .center
     var lineLimit: Int?
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     var body: some View {
         let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
@@ -872,8 +875,8 @@ struct StaggerTextEffect: View {
                     font: font,
                     color: color,
                     isShown: isShown,
-                    delay: a11y.isReduceMotionEnabled ? 0 : Double(idx) * staggerStep,
-                    reduceMotion: a11y.isReduceMotionEnabled
+                    delay: motionPolicy.shouldReduceMotion ? 0 : Double(idx) * staggerStep,
+                    reduceMotion: motionPolicy.shouldReduceMotion
                 )
             }
         }
@@ -955,10 +958,10 @@ struct EntranceEffectModifier: ViewModifier {
     var initialScale: CGFloat = 0.94
     var initialBlur: CGFloat = 6
     var delay: Double = 0
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     func body(content: Content) -> some View {
-        let rm = a11y.isReduceMotionEnabled
+        let rm = motionPolicy.shouldReduceMotion
         content
             .opacity(shown ? 1.0 : 0.0)
             .scaleEffect((rm || shown) ? 1.0 : initialScale)
@@ -999,7 +1002,7 @@ struct SelectableTileModifier: ViewModifier {
     var cornerRadius: CGFloat = 12
     var accentColor: Color = Color(red: 0.19, green: 0.72, blue: 0.69)
     @Environment(\.colorScheme) private var colorScheme
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -1012,10 +1015,7 @@ struct SelectableTileModifier: ViewModifier {
             endPoint: .bottomTrailing
         )
         let unselectedStroke = LinearGradient(
-            colors: [
-                Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10),
-                Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08)
-            ],
+            colors: [DesignTokens.controlTrack, DesignTokens.controlTrack],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -1034,7 +1034,7 @@ struct SelectableTileModifier: ViewModifier {
                 y: 2
             )
             .animation(
-                a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep,
+                motionPolicy.shouldReduceMotion ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep,
                 value: isSelected
             )
     }
@@ -1054,10 +1054,10 @@ extension View {
 
 struct SparksBehindEffectView: View {
     var isHovered: Bool = false
-    private let a11y = AccessibilityMotionMonitor.shared
+    private let motionPolicy = MotionPolicy.shared
 
     var body: some View {
-        if a11y.isReduceMotionEnabled {
+        if motionPolicy.shouldReduceMotion {
             EmptyView()
         } else {
             SparksEmitterRepresentable(isHovered: isHovered)
