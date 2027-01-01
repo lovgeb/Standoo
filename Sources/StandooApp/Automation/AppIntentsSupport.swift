@@ -47,8 +47,10 @@ struct StartCustomBreakIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        AppCoordinator.shared.startCustomBreak(seconds: max(10, seconds), message: message)
-        return .result(dialog: "Started a \(TimeFormatting.formatDurationSummary(seconds)) break.")
+        let clampedSeconds = URLCommandParser.clamp(seconds, to: URLCommandParser.customBreakSecondsRange)
+        let sanitizedMessage = message.flatMap { URLCommandParser.sanitizeMessage($0) }
+        AppCoordinator.shared.startCustomBreak(seconds: clampedSeconds, message: sanitizedMessage)
+        return .result(dialog: "Started a \(TimeFormatting.formatDurationSummary(clampedSeconds)) break.")
     }
 }
 
@@ -62,8 +64,9 @@ struct PauseStandooIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         if let mins = minutes, mins > 0 {
-            AppCoordinator.shared.pauseManual(for: mins * 60)
-            return .result(dialog: "Paused Standoo for \(mins) minutes.")
+            let clampedSeconds = URLCommandParser.clampMinutesToSeconds(mins, range: URLCommandParser.pauseSecondsRange)
+            AppCoordinator.shared.pauseManual(for: clampedSeconds)
+            return .result(dialog: "Paused Standoo for \(clampedSeconds / 60) minutes.")
         }
         AppCoordinator.shared.pauseManual(for: nil)
         return .result(dialog: "Paused Standoo.")
@@ -90,8 +93,9 @@ struct PostponeBreakIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        AppCoordinator.shared.postponeBreak(by: max(1, minutes) * 60)
-        return .result(dialog: "Postponed your next break by \(minutes) minutes.")
+        let clampedSeconds = URLCommandParser.clampMinutesToSeconds(minutes, range: URLCommandParser.postponeSecondsRange)
+        AppCoordinator.shared.postponeBreak(by: clampedSeconds)
+        return .result(dialog: "Postponed your next break by \(clampedSeconds / 60) minutes.")
     }
 }
 

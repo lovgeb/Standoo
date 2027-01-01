@@ -177,4 +177,15 @@ final class ActiveUsageTrackerTests: XCTestCase {
         XCTAssertTrue(reloadedSafari.isEnabled)
         XCTAssertFalse(reloaded.browserTracking.contains(where: { $0.bundleIdentifier == "com.evil.InjectedBrowser" }))
     }
+
+    func testChromiumScriptFiltersIncognitoAndOversizedHostnameExtraction() {
+        let chromiumScript = BrowserDomainTrackerState.staticAppleScript(for: .chromium) ?? ""
+        XCTAssertTrue(chromiumScript.contains("try"))
+        XCTAssertTrue(chromiumScript.contains("mode of front window is \"incognito\""))
+        XCTAssertTrue(chromiumScript.contains("end try"))
+
+        let hugePath = String(repeating: "a", count: 10_000)
+        let hugeURL = "https://www.Example.org/\(hugePath)"
+        XCTAssertEqual(BrowserDomainTrackerState.extractHostname(from: hugeURL), "example.org")
+    }
 }

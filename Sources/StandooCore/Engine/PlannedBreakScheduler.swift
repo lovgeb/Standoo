@@ -1,5 +1,11 @@
 import Foundation
 
+public enum PlannedBreakAwayState: Equatable {
+    case active
+    case softIdle
+    case hardAway
+}
+
 public enum PlannedBreakEvaluation: Equatable {
     case none
     case startNow(PlannedBreak, remainingSeconds: Int)
@@ -115,10 +121,43 @@ public final class PlannedBreakScheduler {
         plannedBreaks: [PlannedBreak],
         calendar: Calendar = .current
     ) -> PlannedBreakEvaluation {
+        let awayState: PlannedBreakAwayState
+        if !isUserAwayOrLocked {
+            awayState = .active
+        } else if awayInterval == nil && !smartPauseReasons.isDisjoint(with: SmartPauseReason.activeEngagementReasons) {
+            awayState = .softIdle
+        } else {
+            awayState = .hardAway
+        }
+        return evaluateTick(
+            now: now,
+            elapsedSeconds: elapsedSeconds,
+            awayState: awayState,
+            awayInterval: awayInterval,
+            smartPauseReasons: smartPauseReasons,
+            smartPauseCooldownRemaining: smartPauseCooldownRemaining,
+            plannedBreaks: plannedBreaks,
+            calendar: calendar
+        )
+    }
+
+    public func evaluateTick(
+        now: Date,
+        elapsedSeconds: Int,
+        awayState: PlannedBreakAwayState,
+        awayInterval: DateInterval? = nil,
+        smartPauseReasons: Set<SmartPauseReason>,
+        smartPauseCooldownRemaining: Int? = nil,
+        plannedBreaks: [PlannedBreak],
+        calendar: Calendar = .current
+    ) -> PlannedBreakEvaluation {
         resetDayIfNeeded(for: now, calendar: calendar)
         guard let weekday = calendar.dateComponents([.weekday], from: now).weekday else {
             return .none
         }
+
+        let activeCooldown = (smartPauseCooldownRemaining ?? 0) > 0 ? smartPauseCooldownRemaining : nil
+        let hasActiveEngagement = !smartPauseReasons.isDisjoint(with: SmartPauseReason.activeEngagementReasons)
 
         for item in plannedBreaks where item.isEnabled && item.weekdays.contains(weekday) {
             if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
@@ -131,8 +170,18 @@ public final class PlannedBreakScheduler {
             // Not due yet.
             guard secondsPastStart >= 0 else { continue }
 
-            // Credit idle or locked screen time overlapping the planned break window starting at target.
-            if isUserAwayOrLocked {
+            // Credit genuine away time (hard away, or soft idle when not actively engaged in screen media/meetings).
+            let shouldCreditAway: Bool
+            switch awayState {
+            case .hardAway:
+                shouldCreditAway = true
+            case .softIdle:
+                shouldCreditAway = !hasActiveEngagement
+            case .active:
+                shouldCreditAway = false
+            }
+
+            if shouldCreditAway {
                 let creditSeconds: Int
                 if let awayInterval {
                     let overlapStart = max(awayInterval.start, target)
@@ -163,7 +212,6 @@ public final class PlannedBreakScheduler {
             let remaining = max(1, item.durationSeconds - credited)
 
             // Respect Smart Pause reasons and post-pause cooldown (defer politely and report why).
-            let activeCooldown = (smartPauseCooldownRemaining ?? 0) > 0 ? smartPauseCooldownRemaining : nil
             if !smartPauseReasons.isEmpty || activeCooldown != nil {
                 let info = DeferredPlannedBreakInfo(
                     plannedBreak: item,

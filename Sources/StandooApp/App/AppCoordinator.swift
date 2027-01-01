@@ -15,6 +15,9 @@ public final class AppCoordinator {
             settingsStore.save(settings)
             engine.settings = settings
             SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
+            if !settings.pauseDuringScreenRecording {
+                SoundEngine.shared.setScreenCaptureActive(false)
+            }
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
             }
@@ -71,7 +74,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var hasShownCorruptSettingsAlert = false
     @ObservationIgnored private var lastURLCommandDate: Date?
     @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
-    @ObservationIgnored private var previewStyleRestore: BreakScreenStyle?
+    @ObservationIgnored private var previewBreakStyleOverride: BreakScreenStyle?
 
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
@@ -104,9 +107,7 @@ public final class AppCoordinator {
         hasStarted = true
 
         SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
-        SoundEngine.shared.isScreenCaptureActiveProvider = {
-            WindowAndMediaMonitor.shared.detectStatus().screenRecordingBundleID != nil
-        }
+        SoundEngine.shared.setScreenCaptureActive(false)
 
         wireCallbacks()
         permissions.bind { [weak self] in
@@ -199,10 +200,7 @@ public final class AppCoordinator {
     }
 
     public func previewBreakScreen(mode: BreakScreenStyle? = nil) {
-        if let mode {
-            previewStyleRestore = settings.breakScreenStyle
-            settings.breakScreenStyle = mode
-        }
+        previewBreakStyleOverride = mode
         let message = mode == .splitScreen
             ? "Split the Screen — gently step back and soften your gaze."
             : "Previewing your calm Standoo break screen."
@@ -326,7 +324,7 @@ public final class AppCoordinator {
     }
 
     public func postponeBreak(by seconds: Int) {
-        applyEffects(engine.postponeBreak(by: seconds))
+        applyEffects(engine.postponeCurrentOrUpcomingBreak(by: seconds))
         syncPublishedState()
     }
 
@@ -422,10 +420,6 @@ public final class AppCoordinator {
     }
 
     public func flushStatsBeforeTerminate() {
-        if let restore = previewStyleRestore {
-            settings.breakScreenStyle = restore
-            previewStyleRestore = nil
-        }
         persistSettingsNow()
         statsStore.save(engine.dailyStats)
         statsStore.flush()
@@ -472,10 +466,12 @@ public final class AppCoordinator {
     /// - `standoo://settings?tab=wellness|breakScreen|stats|...`
     /// - `standoo://quicklook`
     public func handleURL(_ url: URL) {
+        guard settings.enableURLSchemeControl else { return }
+        #if DEBUG
         if handlePreviewURL(url) {
             return
         }
-        guard settings.enableURLSchemeControl else { return }
+        #endif
         guard let cmd = URLCommandParser.parse(url) else { return }
 
         let now = Date()
@@ -522,11 +518,26 @@ public final class AppCoordinator {
         }
     }
 
+    #if DEBUG
     private func handlePreviewURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "standoo" else { return false }
         let host = (url.host ?? "").lowercased()
         let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
         let verb = host.isEmpty ? path : host
+        let previewVerbs: Set<String> = [
+            "preview-wellness", "wellness-preview",
+            "hide-wellness", "onboarding",
+            "preview-break", "break-preview",
+            "end-break", "hide-break"
+        ]
+        guard previewVerbs.contains(verb) else { return false }
+
+        let now = Date()
+        if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
+            return true
+        }
+        lastURLCommandDate = now
+
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
 
         func query(_ name: String) -> String? {
@@ -536,8 +547,8 @@ public final class AppCoordinator {
         switch verb {
         case "preview-wellness", "wellness-preview":
             let kindRaw = (query("kind") ?? "blink").lowercased()
-            let title = query("title")
-            let msg = query("message")
+            let title = query("title").flatMap { URLCommandParser.sanitizeMessage($0) }
+            let msg = query("message").flatMap { URLCommandParser.sanitizeMessage($0) }
             let hold = query("hold").map { $0.lowercased() == "true" || $0 == "1" }
             let kind: WellnessReminderKind
             switch kindRaw {
@@ -569,6 +580,9 @@ public final class AppCoordinator {
             return true
 
         case "end-break", "hide-break":
+            if settings.confirmPrivilegedURLActions {
+                guard confirmURLCommand(.skip) else { return true }
+            }
             if engine.isOnBreak {
                 applyEffects(engine.skipCurrentBreak())
                 syncPublishedState()
@@ -579,6 +593,7 @@ public final class AppCoordinator {
             return false
         }
     }
+    #endif
 
     private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {
         switch command {
@@ -609,7 +624,7 @@ public final class AppCoordinator {
             }
             return "Pause Standoo indefinitely."
         case .postpone(let seconds):
-            return "Postpone the upcoming break by \(seconds)s."
+            return "Postpone the current or upcoming break by \(seconds)s."
         case .resume:
             return "Resume Standoo."
         case .skip:
@@ -709,14 +724,6 @@ public final class AppCoordinator {
         }
     }
 
-    private func endOrSkipForPostpone() {
-        if engine.isOnBreak {
-            applyEffects(engine.skipCurrentBreak())
-        }
-        applyEffects(engine.postponeBreak(by: 300))
-        syncPublishedState()
-    }
-
     public func focusActiveHUD() {
         if preBreakHUDController.focusIfVisible() { return }
         if naturalBreakToastController.focusIfVisible() { return }
@@ -725,7 +732,7 @@ public final class AppCoordinator {
 
     private func skipOrEndBreakFromShortcut() {
         if case .onBreak(let session) = engine.state {
-            if session.isPreview || session.isCustom || session.canEndEarly {
+            if session.isPreview || session.isCustom || (settings.skipDifficulty != .hardcore && session.canEndEarly) {
                 endBreakEarly()
                 return
             }
@@ -743,12 +750,7 @@ public final class AppCoordinator {
             case .togglePause: self.togglePauseOrResume()
             case .restartCycle: self.restartCycle()
             case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
-            case .postponeBreak:
-                if self.engine.isOnBreak {
-                    self.endOrSkipForPostpone()
-                } else {
-                    self.postponeBreak(by: 300)
-                }
+            case .postponeBreak: self.postponeBreak(by: 300)
             case .focusActiveHUD: self.focusActiveHUD()
             }
         }
@@ -802,6 +804,7 @@ public final class AppCoordinator {
 
         let snapshot: ActivitySnapshot
         if shouldSkipMonitors {
+            SoundEngine.shared.setScreenCaptureActive(false)
             snapshot = ActivitySnapshot(
                 idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
                 isScreenLocked: idle.isScreenLocked,
@@ -818,6 +821,8 @@ public final class AppCoordinator {
                 meeting = MeetingDetectionStatus(
                     isMicActive: false,
                     activeMicUIDs: [],
+                    activeMicProcessBundleIDs: [],
+                    hasUnattributedMicProcess: false,
                     isCameraActive: false,
                     activeMeetingAppName: nil,
                     activeMeetingBundleID: nil
@@ -828,6 +833,9 @@ public final class AppCoordinator {
                 settings: settings,
                 isMonitoringActive: true,
                 now: now
+            )
+            SoundEngine.shared.setScreenCaptureActive(
+                settings.pauseDuringScreenRecording && wm.screenRecordingBundleID != nil
             )
             let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
             let domain = ActiveUsageTracker.shared.currentDomain(
@@ -844,6 +852,8 @@ public final class AppCoordinator {
                 isSystemAsleep: idle.isSystemAsleep,
                 isMicActive: meeting.isMicActive,
                 activeMicUIDs: meeting.activeMicUIDs,
+                activeMicProcessBundleIDs: meeting.activeMicProcessBundleIDs,
+                hasUnattributedMicProcess: meeting.hasUnattributedMicProcess,
                 isCameraActive: meeting.isCameraActive,
                 activeMeetingAppName: meeting.activeMeetingAppName,
                 activeMeetingBundleID: meeting.activeMeetingBundleID,
@@ -897,15 +907,12 @@ public final class AppCoordinator {
                     pauseAnimations: settings.pauseAnimations
                 )
             case .startBreakOverlay(let session):
-                overlayController.show(session: session, settings: settings, canPostpone: session.canPostpone)
+                overlayController.show(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
             case .updateBreakOverlay(let session):
-                overlayController.update(session: session, settings: settings, canPostpone: session.canPostpone)
+                overlayController.update(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
             case .endBreakOverlay:
-                overlayController.hide(settings: settings)
-                if let restore = previewStyleRestore {
-                    settings.breakScreenStyle = restore
-                    previewStyleRestore = nil
-                }
+                overlayController.hide(settings: settingsForBreakOverlay())
+                previewBreakStyleOverride = nil
             case .playSound(let sound):
                 if !wellnessSoundsInBatch.contains(sound) {
                     SoundEngine.shared.play(sound, volume: settings.soundVolume)
@@ -999,6 +1006,15 @@ public final class AppCoordinator {
         }
 
         statusBarController?.updateDisplay()
+    }
+
+    private func settingsForBreakOverlay() -> AppSettings {
+        guard let overrideStyle = previewBreakStyleOverride else {
+            return settings
+        }
+        var copy = settings
+        copy.breakScreenStyle = overrideStyle
+        return copy
     }
 
     private func lockMacScreen() {

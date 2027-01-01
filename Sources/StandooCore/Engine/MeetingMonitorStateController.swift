@@ -2,10 +2,19 @@ import Foundation
 
 public struct MeetingHardwareSnapshot: Equatable {
     public var activeMicUIDs: [String]
+    public var activeMicProcessBundleIDs: Set<String>
+    public var hasUnattributedMicProcess: Bool
     public var isCameraActive: Bool
 
-    public init(activeMicUIDs: [String] = [], isCameraActive: Bool = false) {
+    public init(
+        activeMicUIDs: [String] = [],
+        activeMicProcessBundleIDs: Set<String> = [],
+        hasUnattributedMicProcess: Bool = false,
+        isCameraActive: Bool = false
+    ) {
         self.activeMicUIDs = activeMicUIDs
+        self.activeMicProcessBundleIDs = activeMicProcessBundleIDs
+        self.hasUnattributedMicProcess = hasUnattributedMicProcess
         self.isCameraActive = isCameraActive
     }
 }
@@ -65,6 +74,8 @@ public final class MeetingMonitorStateController {
         let nextCamera = pauseDuringMeetings && pauseOnCameraOnly
         if !nextAudio {
             snapshot.activeMicUIDs = []
+            snapshot.activeMicProcessBundleIDs = []
+            snapshot.hasUnattributedMicProcess = false
         }
         if !nextCamera {
             snapshot.isCameraActive = false
@@ -102,12 +113,20 @@ public final class MeetingMonitorStateController {
         backendRef?.setDeviceListObservationEnabled(shouldEnable)
     }
 
-    public func updateAudioState(activeMicUIDs: [String]) {
+    public func updateAudioState(
+        activeMicUIDs: [String],
+        activeMicProcessBundleIDs: Set<String> = [],
+        hasUnattributedMicProcess: Bool = false
+    ) {
         lock.lock()
         if pauseDuringMeetings {
             snapshot.activeMicUIDs = activeMicUIDs
+            snapshot.activeMicProcessBundleIDs = activeMicProcessBundleIDs
+            snapshot.hasUnattributedMicProcess = hasUnattributedMicProcess
         } else {
             snapshot.activeMicUIDs = []
+            snapshot.activeMicProcessBundleIDs = []
+            snapshot.hasUnattributedMicProcess = false
         }
         lock.unlock()
     }

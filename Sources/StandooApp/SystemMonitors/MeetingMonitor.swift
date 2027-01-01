@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CoreAudio
 import CoreMediaIO
+import Darwin
 import StandooCore
 
 public struct AudioInputDeviceInfo: Identifiable, Equatable {
@@ -14,9 +15,29 @@ public struct AudioInputDeviceInfo: Identifiable, Equatable {
 public struct MeetingDetectionStatus {
     public let isMicActive: Bool
     public let activeMicUIDs: [String]
+    public let activeMicProcessBundleIDs: Set<String>
+    public let hasUnattributedMicProcess: Bool
     public let isCameraActive: Bool
     public let activeMeetingAppName: String?
     public let activeMeetingBundleID: String?
+
+    public init(
+        isMicActive: Bool,
+        activeMicUIDs: [String],
+        activeMicProcessBundleIDs: Set<String> = [],
+        hasUnattributedMicProcess: Bool = false,
+        isCameraActive: Bool,
+        activeMeetingAppName: String?,
+        activeMeetingBundleID: String?
+    ) {
+        self.isMicActive = isMicActive
+        self.activeMicUIDs = activeMicUIDs
+        self.activeMicProcessBundleIDs = activeMicProcessBundleIDs
+        self.hasUnattributedMicProcess = hasUnattributedMicProcess
+        self.isCameraActive = isCameraActive
+        self.activeMeetingAppName = activeMeetingAppName
+        self.activeMeetingBundleID = activeMeetingBundleID
+    }
 }
 
 public final class MeetingMonitor: MeetingHardwareBackend {
@@ -45,6 +66,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
 
     private let halQueue = DispatchQueue(label: "com.lovgeb.Standoo.meetingMonitor.hal", qos: .utility)
     private let stateController = MeetingMonitorStateController()
+    private let processResolver = ProcessBundleResolver()
     private let devicesLock = NSLock()
     private var cachedInputDevices: [AudioInputDeviceInfo] = []
     private let audioDevicesSubject = CurrentValueSubject<[AudioInputDeviceInfo], Never>([])
@@ -116,12 +138,19 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         var matchedAppName: String?
         var matchedBundleID: String?
 
-        if let frontBid = workspace.frontmostBundleID,
-           let name = Self.knownMeetingBundleIDs[frontBid] {
+        if let capturingBid = hw.activeMicProcessBundleIDs
+            .sorted()
+            .first(where: { !excludedBundleIDs.contains($0) && Self.knownMeetingBundleIDs[$0] != nil }),
+           let name = Self.knownMeetingBundleIDs[capturingBid] {
+            matchedAppName = name
+            matchedBundleID = capturingBid
+        } else if let frontBid = workspace.frontmostBundleID,
+                  !excludedBundleIDs.contains(frontBid),
+                  let name = Self.knownMeetingBundleIDs[frontBid] {
             matchedAppName = name
             matchedBundleID = frontBid
         } else {
-            for bid in workspace.runningBundleIDs where !excludedBundleIDs.contains(bid) {
+            for bid in workspace.runningBundleIDs.sorted() where !excludedBundleIDs.contains(bid) {
                 if let name = Self.knownMeetingBundleIDs[bid] {
                     matchedAppName = name
                     matchedBundleID = bid
@@ -133,6 +162,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         return MeetingDetectionStatus(
             isMicActive: !hw.activeMicUIDs.isEmpty,
             activeMicUIDs: hw.activeMicUIDs,
+            activeMicProcessBundleIDs: hw.activeMicProcessBundleIDs,
+            hasUnattributedMicProcess: hw.hasUnattributedMicProcess,
             isCameraActive: hw.isCameraActive,
             activeMeetingAppName: matchedAppName,
             activeMeetingBundleID: matchedBundleID
@@ -168,7 +199,11 @@ public final class MeetingMonitor: MeetingHardwareBackend {
                 if !self.isDeviceListObservationEnabled {
                     self.removeDevicesListenerOnHALQueue()
                 }
-                self.stateController.updateAudioState(activeMicUIDs: [])
+                self.stateController.updateAudioState(
+                    activeMicUIDs: [],
+                    activeMicProcessBundleIDs: [],
+                    hasUnattributedMicProcess: false
+                )
             }
         }
     }
@@ -389,11 +424,19 @@ public final class MeetingMonitor: MeetingHardwareBackend {
 
     private func recomputeAudioStateOnHALQueue() {
         guard isAudioMonitoringEnabled else {
-            stateController.updateAudioState(activeMicUIDs: [])
+            stateController.updateAudioState(
+                activeMicUIDs: [],
+                activeMicProcessBundleIDs: [],
+                hasUnattributedMicProcess: false
+            )
             return
         }
-        let activeUIDs = queryActiveInputDeviceUIDs()
-        stateController.updateAudioState(activeMicUIDs: activeUIDs)
+        let audioState = queryActiveInputState()
+        stateController.updateAudioState(
+            activeMicUIDs: audioState.activeMicUIDs,
+            activeMicProcessBundleIDs: audioState.activeMicProcessBundleIDs,
+            hasUnattributedMicProcess: audioState.hasUnattributedMicProcess
+        )
     }
 
     // MARK: - CoreMediaIO Listener Management (halQueue only)
@@ -504,14 +547,20 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func queryActiveInputDeviceUIDs() -> [String] {
+    private func queryActiveInputState() -> (
+        activeMicUIDs: [String],
+        activeMicProcessBundleIDs: Set<String>,
+        hasUnattributedMicProcess: Bool
+    ) {
         let inputDeviceIDs = allAudioDeviceIDs().filter { deviceHasInputStreams($0) }
 
         if #available(macOS 14.2, *) {
             // Verify at least one process is actually capturing microphone input so duplex headsets
-            // playing output-only audio (music/system sound) never trigger meeting detection.
-            guard isAnyAudioProcessRunningInput() else {
-                return []
+            // playing output-only audio (music/system sound) never trigger meeting detection,
+            // and attribute active input processes to their parent bundle IDs.
+            let micProcesses = queryActiveInputProcesses()
+            guard micProcesses.hasAnyRunningInput else {
+                return ([], [], false)
             }
             var activeInputScoped: [String] = []
             var activeGlobalFallback: [String] = []
@@ -523,7 +572,8 @@ public final class MeetingMonitor: MeetingHardwareBackend {
                     activeGlobalFallback.append(uid)
                 }
             }
-            return !activeInputScoped.isEmpty ? activeInputScoped : activeGlobalFallback
+            let activeUIDs = !activeInputScoped.isEmpty ? activeInputScoped : activeGlobalFallback
+            return (activeUIDs, micProcesses.bundleIDs, micProcesses.hasUnattributed)
         } else {
             var active: [String] = []
             for deviceID in inputDeviceIDs {
@@ -532,7 +582,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
                     active.append(uid)
                 }
             }
-            return active
+            return (active, [], false)
         }
     }
 
@@ -557,21 +607,97 @@ public final class MeetingMonitor: MeetingHardwareBackend {
     }
 
     @available(macOS 14.2, *)
-    private func isAnyAudioProcessRunningInput() -> Bool {
-        var address = AudioObjectPropertyAddress(
+    private func queryActiveInputProcesses() -> (
+        hasAnyRunningInput: Bool,
+        bundleIDs: Set<String>,
+        hasUnattributed: Bool
+    ) {
+        var inputAddr = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyIsRunningInput,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
+        var runningProcessIDs: [AudioObjectID] = []
         for procID in allAudioProcessObjectIDs() {
             var isRunning: UInt32 = 0
             var dataSize = UInt32(MemoryLayout<UInt32>.size)
-            if AudioObjectGetPropertyData(procID, &address, 0, nil, &dataSize, &isRunning) == noErr,
+            if AudioObjectGetPropertyData(procID, &inputAddr, 0, nil, &dataSize, &isRunning) == noErr,
                isRunning != 0 {
-                return true
+                runningProcessIDs.append(procID)
             }
         }
-        return false
+        guard !runningProcessIDs.isEmpty else {
+            return (false, [], false)
+        }
+
+        let workspace = WorkspaceAppCache.shared.threadSafeSnapshot
+        processResolver.evictDeadPIDs(
+            isAlive: { pid in Darwin.kill(pid, 0) == 0 || errno != ESRCH },
+            runningBundleIDs: workspace.runningBundleIDs
+        )
+
+        var pidAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyPID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var bundleAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyBundleID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        var resolvedBundles: Set<String> = []
+        var hasUnattributed = false
+
+        for procID in runningProcessIDs {
+            var pid: pid_t = 0
+            var pidSize = UInt32(MemoryLayout<pid_t>.size)
+            let hasPID = AudioObjectGetPropertyData(procID, &pidAddr, 0, nil, &pidSize, &pid) == noErr
+
+            var unmanagedBundle: Unmanaged<CFString>?
+            var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            let processBundleID: String?
+            if AudioObjectGetPropertyData(procID, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle) == noErr,
+               let cfStr = unmanagedBundle?.takeRetainedValue() {
+                processBundleID = cfStr as String
+            } else {
+                processBundleID = nil
+            }
+
+            if let resolved = processResolver.resolveBundleID(
+                for: hasPID ? pid : -1,
+                processBundleID: processBundleID,
+                pidToBundleID: workspace.pidToBundleID,
+                runningBundleIDs: workspace.runningBundleIDs,
+                parentPIDProvider: Self.parentPID(for:),
+                processPathProvider: Self.processPath(for:)
+            ) {
+                resolvedBundles.insert(resolved)
+            } else {
+                hasUnattributed = true
+            }
+        }
+
+        return (true, resolvedBundles, hasUnattributed)
+    }
+
+    private static func parentPID(for pid: pid_t) -> pid_t? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        let result = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
+        guard result == size else { return nil }
+        let ppid = pid_t(info.pbi_ppid)
+        return ppid > 1 ? ppid : nil
+    }
+
+    private static func processPath(for pid: pid_t) -> String? {
+        guard pid > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let len = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard len > 0 else { return nil }
+        return String(cString: buffer)
     }
 
     private func allAudioDeviceIDs() -> [AudioDeviceID] {

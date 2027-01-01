@@ -153,4 +153,26 @@ final class WellnessAndURLCommandTests: XCTestCase {
         XCTAssertFalse(decoded.enableURLSchemeControl)
         XCTAssertTrue(decoded.confirmPrivilegedURLActions)
     }
+
+    func testPreviewRoutesAreRejectedByURLCommandParserAndSharedHelpers() {
+        let previewURLs = [
+            "standoo://preview-wellness?kind=blink",
+            "standoo://hide-wellness",
+            "standoo://onboarding",
+            "standoo://preview-break?mode=split",
+            "standoo://end-break",
+            "standoo://hide-break"
+        ]
+        for raw in previewURLs {
+            XCTAssertNil(URLCommandParser.parse(URL(string: raw)!), "Expected nil for preview route \(raw)")
+        }
+
+        XCTAssertEqual(URLCommandParser.clamp(5, to: 10...3600), 10)
+        XCTAssertEqual(URLCommandParser.clamp(99_999, to: 10...3600), 3600)
+        XCTAssertEqual(URLCommandParser.clampMinutesToSeconds(Int.max, range: URLCommandParser.pauseSecondsRange), 28_800)
+        XCTAssertEqual(URLCommandParser.clampMinutesToSeconds(Int.min, range: URLCommandParser.postponeSecondsRange), 60)
+        XCTAssertEqual(URLCommandParser.clampMinutesToSeconds(5, range: URLCommandParser.postponeSecondsRange), 300)
+        XCTAssertNil(URLCommandParser.sanitizeMessage("\u{0000}\n\r\t "))
+        XCTAssertEqual(URLCommandParser.sanitizeMessage("  Take a\u{0007} breath\n "), "Take a breath")
+    }
 }

@@ -89,7 +89,7 @@ struct AutomationsSettingsView: View {
                             }
                             Spacer()
                             ScopedRowActionButton("Run", accessibilityLabel: "Run \(ruleSnapshot.name)") {
-                                executor.testRun(rule: ruleSnapshot)
+                                executor.testRun(rule: ruleSnapshot, settings: coordinator.settings)
                             }
                             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -128,7 +128,7 @@ struct AutomationsSettingsView: View {
                         }
                         .padding(.vertical, 10)
                         .contextMenu {
-                            Button("Run") { executor.testRun(rule: ruleSnapshot) }
+                            Button("Run") { executor.testRun(rule: ruleSnapshot, settings: coordinator.settings) }
                             Button("Edit") { sheetMode = .edit(ruleSnapshot) }
                             Button("Delete", role: .destructive) {
                                 coordinator.settings.automations.removeAll { $0.id == ruleID }

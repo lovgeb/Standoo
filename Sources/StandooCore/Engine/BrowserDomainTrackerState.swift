@@ -101,6 +101,8 @@ public struct BrowserDomainTrackerState: Equatable {
     }
 
     /// Returns a static `on run argv` AppleScript template with zero string interpolation.
+    /// Note: Safari's AppleScript dictionary does not expose a Private Browsing window flag
+    /// without additional Accessibility permissions.
     public static func staticAppleScript(for family: BrowserTrackingPreference.BrowserFamily) -> String? {
         switch family {
         case .safari:
@@ -124,6 +126,9 @@ public struct BrowserDomainTrackerState: Equatable {
                 if application id targetBundleID is running then
                     tell application id targetBundleID
                         if (count of windows) > 0 then
+                            try
+                                if mode of front window is "incognito" then return ""
+                            end try
                             return URL of active tab of front window
                         end if
                     end tell

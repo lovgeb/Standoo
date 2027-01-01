@@ -273,8 +273,13 @@ struct ScreenBreaksSettingsView: View {
                     SettingsRowDivider()
                     SettingsToggleRow(
                         title: "Allow \"End Break\" early when nearly done",
+                        subtitle: coordinator.settings.skipDifficulty == .hardcore
+                            ? "Unavailable in Hardcore mode — breaks must run to completion."
+                            : nil,
                         isOn: $coordinator.settings.allowEndBreakEarly
                     )
+                    .disabled(coordinator.settings.skipDifficulty == .hardcore)
+                    .opacity(coordinator.settings.skipDifficulty == .hardcore ? 0.5 : 1.0)
                     SettingsRowDivider()
                     SettingsToggleRow(
                         title: "Lock Mac automatically when a break starts",

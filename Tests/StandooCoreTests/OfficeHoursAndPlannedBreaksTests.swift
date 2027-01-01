@@ -157,4 +157,38 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         }
         XCTAssertTrue(engine.isOnBreak)
     }
+
+    func testPlannedBreakDefersDuringPassiveVideoAndCreditsHardAway() {
+        let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 300, weekdays: [4], isEnabled: true)
+        var settings = AppSettings.default
+        settings.plannedBreaks = [lunch]
+        settings.pauseDuringVideo = true
+        settings.smartPauseCooldownSeconds = 10
+
+        let t1230 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 30)
+        let engine = BreakSchedulerEngine(settings: settings, calendar: calendar, now: t1230)
+
+        // Watch passive video across the entire 300s planned break with idleSeconds >= 60 -> MUST defer, not auto-complete
+        var t = t1230
+        for sec in 1...310 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(
+                now: t,
+                snapshot: ActivitySnapshot(
+                    idleSeconds: TimeInterval(60 + sec),
+                    frontmostAppBundleID: "org.videolan.vlc",
+                    isVideoPlayingForeground: true
+                )
+            )
+        }
+        XCTAssertFalse(engine.isOnBreak)
+        XCTAssertEqual(engine.plannedBreakScheduler.currentDeferredBreak?.item.id, lunch.id)
+
+        // Video ends -> cooldown clears -> deferred planned break starts
+        for _ in 0..<12 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot(idleSeconds: 0))
+        }
+        XCTAssertTrue(engine.isOnBreak)
+    }
 }
