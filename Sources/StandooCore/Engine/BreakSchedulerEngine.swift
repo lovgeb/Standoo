@@ -601,15 +601,22 @@ public final class BreakSchedulerEngine {
         // 12. Pre-break warning HUD & cursor countdown.
         if !suppressForPlanned && remaining > 0 && remaining <= settings.preBreakWarningSeconds {
             state = .preBreakWarning(nextKind: upcomingKind, secondsRemaining: remaining)
-            if settings.showPreBreakWarning && !preBreakBannerShownForCycle {
-                preBreakBannerShownForCycle = true
-                effects.append(.showPreBreakHUD(
-                    nextKind: upcomingKind,
-                    secondsRemaining: remaining,
-                    visibleSeconds: settings.preBreakVisibleSeconds
-                ))
-                if settings.preBreakSound != .none {
-                    effects.append(.playSound(settings.preBreakSound))
+            if settings.showPreBreakWarning {
+                if !preBreakBannerShownForCycle {
+                    preBreakBannerShownForCycle = true
+                    effects.append(.showPreBreakHUD(
+                        nextKind: upcomingKind,
+                        secondsRemaining: remaining,
+                        visibleSeconds: settings.preBreakVisibleSeconds
+                    ))
+                    if settings.preBreakSound != .none {
+                        effects.append(.playSound(settings.preBreakSound))
+                    }
+                } else {
+                    effects.append(.updatePreBreakHUD(
+                        nextKind: upcomingKind,
+                        secondsRemaining: remaining
+                    ))
                 }
             }
             if settings.showCursorCountdown && remaining <= 15 {

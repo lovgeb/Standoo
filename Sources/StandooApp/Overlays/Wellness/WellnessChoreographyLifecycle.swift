@@ -133,14 +133,18 @@ struct WellnessOrbCaptionChip: View {
     let isTextShown: Bool
     let isChipVisible: Bool
     let isOffsetRevealed: Bool
+    var maxWidth: CGFloat?
+    var alignment: HorizontalAlignment = .center
 
     var body: some View {
         StaggerTextEffect(
             text: text,
             font: DesignTokens.Typography.caption,
             color: Color.white.opacity(textOpacity),
-            isShown: isTextShown
+            isShown: isTextShown,
+            alignment: alignment
         )
+        .frame(maxWidth: maxWidth)
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
         .frostedCaptionChip(showsDropShadow: true)

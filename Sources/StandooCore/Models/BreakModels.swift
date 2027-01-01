@@ -596,6 +596,7 @@ public struct DeferredPlannedBreakInfo: Equatable {
 
 public enum EngineEffect: Equatable {
     case showPreBreakHUD(nextKind: BreakKind, secondsRemaining: Int, visibleSeconds: Int)
+    case updatePreBreakHUD(nextKind: BreakKind, secondsRemaining: Int)
     case hidePreBreakHUD
     case updateCursorCountdown(secondsRemaining: Int?)
     case startBreakOverlay(ActiveBreakSession)

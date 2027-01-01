@@ -138,7 +138,9 @@ struct BlinkChoreographyView: View {
                     verticalPadding: 5,
                     isTextShown: showFace,
                     isChipVisible: showCapsule,
-                    isOffsetRevealed: showFace
+                    isOffsetRevealed: showFace,
+                    maxWidth: 320,
+                    alignment: .center
                 )
             }
         }

@@ -722,4 +722,48 @@ final class BreakSchedulerEngineTests: XCTestCase {
             XCTFail("Expected .idleAway during calendar idle, got \(engine.state)")
         }
     }
+
+    func testPreBreakWarningEmitsShowOnceThenLiveUpdatePreBreakHUDTicks() {
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 1
+        settings.preBreakWarningSeconds = 5
+        settings.preBreakVisibleSeconds = 12
+        settings.showPreBreakWarning = true
+        settings.preBreakSound = .softChime
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        var t = baseDate!
+        // Advance 54 seconds (6s remaining -> still running, not yet in preBreakWarning).
+        for _ in 0..<54 {
+            t = t.addingTimeInterval(1)
+            let effects = engine.tick(now: t, snapshot: ActivitySnapshot())
+            XCTAssertFalse(effects.contains { effect in
+                if case .showPreBreakHUD = effect { return true }
+                if case .updatePreBreakHUD = effect { return true }
+                return false
+            })
+        }
+
+        // Tick 55: 5s remaining -> emits .showPreBreakHUD + .playSound, not .updatePreBreakHUD.
+        t = t.addingTimeInterval(1)
+        let firstWarningEffects = engine.tick(now: t, snapshot: ActivitySnapshot())
+        XCTAssertTrue(firstWarningEffects.contains(.showPreBreakHUD(nextKind: .short, secondsRemaining: 5, visibleSeconds: 12)))
+        XCTAssertTrue(firstWarningEffects.contains(.playSound(.softChime)))
+        XCTAssertFalse(firstWarningEffects.contains { effect in
+            if case .updatePreBreakHUD = effect { return true }
+            return false
+        })
+
+        // Ticks 56..58: 4s, 3s, 2s remaining -> emits .updatePreBreakHUD without repeating .showPreBreakHUD or sound.
+        for expectedRemaining in [4, 3, 2] {
+            t = t.addingTimeInterval(1)
+            let nextEffects = engine.tick(now: t, snapshot: ActivitySnapshot())
+            XCTAssertTrue(nextEffects.contains(.updatePreBreakHUD(nextKind: .short, secondsRemaining: expectedRemaining)))
+            XCTAssertFalse(nextEffects.contains { effect in
+                if case .showPreBreakHUD = effect { return true }
+                if case .playSound = effect { return true }
+                return false
+            })
+        }
+    }
 }

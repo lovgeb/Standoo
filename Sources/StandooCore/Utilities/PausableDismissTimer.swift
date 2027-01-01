@@ -1,9 +1,50 @@
 import Foundation
 
+/// Read-only snapshot of a `PausableDismissTimer` used to keep UI progress bars synchronized
+/// across hover/focus pauses and minimum grace-period resumes.
+public struct PausableDismissProgressSnapshot: Equatable, Sendable {
+    public let isActive: Bool
+    public let isPaused: Bool
+    public let remainingSeconds: TimeInterval
+    public let totalDuration: TimeInterval
+    public let deadline: Date?
+
+    public init(
+        isActive: Bool = false,
+        isPaused: Bool = false,
+        remainingSeconds: TimeInterval = 0,
+        totalDuration: TimeInterval = 0,
+        deadline: Date? = nil
+    ) {
+        self.isActive = isActive
+        self.isPaused = isPaused
+        self.remainingSeconds = max(0, remainingSeconds)
+        self.totalDuration = max(0, totalDuration)
+        self.deadline = deadline
+    }
+
+    public static let inactive = PausableDismissProgressSnapshot()
+
+    /// Computes the remaining fraction in `[0, 1]` at the supplied timestamp.
+    public func fractionRemaining(at date: Date) -> Double {
+        guard isActive, totalDuration > 0 else { return 0 }
+        let remaining: TimeInterval
+        if isPaused {
+            remaining = remainingSeconds
+        } else if let deadline = deadline {
+            remaining = max(0, deadline.timeIntervalSince(date))
+        } else {
+            remaining = remainingSeconds
+        }
+        return min(1.0, max(0.0, remaining / totalDuration))
+    }
+}
+
 /// A reusable dismiss timer that tracks remaining duration and pauses cleanly on pointer hover,
 /// keyboard focus, or VoiceOver focus, resuming with a minimum grace period.
 public final class PausableDismissTimer {
     public let minimumResumeGraceSeconds: TimeInterval
+    public var onStateChange: ((PausableDismissProgressSnapshot) -> Void)?
 
     private let nowProvider: () -> Date
     private var totalDuration: TimeInterval = 0
@@ -23,7 +64,7 @@ public final class PausableDismissTimer {
     }
 
     deinit {
-        cancel()
+        cancelInternal(notify: false)
     }
 
     public var isPaused: Bool {
@@ -36,16 +77,19 @@ public final class PausableDismissTimer {
 
     /// Starts (or restarts) the dismiss timer. Pass `nil` for `duration` when auto-dismiss is disabled.
     public func start(duration: TimeInterval?, onFire: @escaping () -> Void) {
-        cancel()
+        cancelInternal(notify: false)
         guard let duration = duration, duration.isFinite, duration > 0 else {
+            notifyStateChange(at: nowProvider())
             return
         }
+        let now = nowProvider()
         self.totalDuration = duration
         self.remainingDuration = duration
         self.onFire = onFire
         self.isRunning = true
         self.activePauseReasons.removeAll()
-        schedule(after: duration)
+        schedule(after: duration, from: now)
+        notifyStateChange(at: now)
     }
 
     /// Returns the remaining time in seconds at the supplied timestamp.
@@ -57,6 +101,19 @@ public final class PausableDismissTimer {
         guard let deadline = deadline else { return max(0, remainingDuration) }
         let now = date ?? nowProvider()
         return max(0, deadline.timeIntervalSince(now))
+    }
+
+    /// Returns a read-only progress snapshot at the supplied timestamp.
+    public func progressSnapshot(at date: Date? = nil) -> PausableDismissProgressSnapshot {
+        guard isRunning else { return .inactive }
+        let now = date ?? nowProvider()
+        return PausableDismissProgressSnapshot(
+            isActive: true,
+            isPaused: isPaused,
+            remainingSeconds: remainingSeconds(at: now),
+            totalDuration: totalDuration,
+            deadline: isPaused ? nil : deadline
+        )
     }
 
     /// Pauses the timer for a given reason (e.g. "hover", "focus", "voiceOver").
@@ -74,6 +131,7 @@ public final class PausableDismissTimer {
         self.deadline = nil
         workItem?.cancel()
         workItem = nil
+        notifyStateChange(at: now)
     }
 
     /// Clears the specified pause reason. When no pause reasons remain, resumes the countdown
@@ -81,18 +139,26 @@ public final class PausableDismissTimer {
     @discardableResult
     public func resume(reason: String = "default", at date: Date? = nil) -> TimeInterval? {
         guard isRunning else { return nil }
+        let wasPaused = isPaused
         activePauseReasons.remove(reason)
-        guard !isPaused else { return nil }
+        guard wasPaused, !isPaused else { return nil }
 
         let effectiveDelay = max(minimumResumeGraceSeconds, remainingDuration)
         remainingDuration = effectiveDelay
+        totalDuration = max(totalDuration, effectiveDelay)
         let now = date ?? nowProvider()
         schedule(after: effectiveDelay, from: now)
+        notifyStateChange(at: now)
         return effectiveDelay
     }
 
     /// Cancels any pending dismissal and resets timer state.
     public func cancel() {
+        cancelInternal(notify: true)
+    }
+
+    private func cancelInternal(notify: Bool) {
+        let wasRunning = isRunning
         workItem?.cancel()
         workItem = nil
         deadline = nil
@@ -101,6 +167,13 @@ public final class PausableDismissTimer {
         remainingDuration = 0
         activePauseReasons.removeAll()
         isRunning = false
+        if notify && wasRunning {
+            notifyStateChange(at: nowProvider())
+        }
+    }
+
+    private func notifyStateChange(at date: Date) {
+        onStateChange?(progressSnapshot(at: date))
     }
 
     private func schedule(after delay: TimeInterval, from startDate: Date? = nil) {

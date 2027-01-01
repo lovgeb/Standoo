@@ -1,23 +1,39 @@
 import AppKit
-import QuartzCore
 import StandooCore
 import SwiftUI
+
+@MainActor
+private final class PreBreakBannerModel: ObservableObject {
+    @Published var nextKind: BreakKind = .short
+    @Published var secondsRemaining: Int = 0
+    @Published var allowAdvanceSkip: Bool = false
+    @Published var capabilities: PreBreakCapabilities = .init(
+        canPostponeToday: true,
+        postponesRemainingToday: 0,
+        canAdvanceSkipToday: true,
+        advanceSkipsRemainingToday: 0
+    )
+    @Published var pauseAnimations: Bool = false
+    let progressModel = PausableDismissProgressModel()
+}
 
 @MainActor
 public final class PreBreakHUDController {
     private var hudPanel: AccessibleOverlayPanel?
     private var hudHost: NSHostingView<PreBreakBannerView>?
+    private let bannerModel = PreBreakBannerModel()
     private var cursorPanel: AccessibleOverlayPanel?
     private var cursorHost: NSHostingView<CursorCountdownBadgeView>?
     private var overtimePanel: AccessibleOverlayPanel?
     private var overtimeHost: NSHostingView<OvertimeNudgeView>?
     private let preBreakDismissTimer = PausableDismissTimer()
     private let overtimeDismissTimer = PausableDismissTimer()
+    private let overtimeProgressModel = PausableDismissProgressModel()
     private var cursorTimer: Timer?
     private var hudToken: UUID = UUID()
     private var overtimeToken: UUID = UUID()
-    private var hudPresentationID: UUID = UUID()
-    private var overtimePresentationID: UUID = UUID()
+    private var lastHUDPauseAnimations: Bool = false
+    private var lastOvertimePauseAnimations: Bool = false
 
     // Outer padding prevents optical glass shadows/glows from clipping against borderless NSPanel bounds
     private let hudShadowPadding: CGFloat = 18
@@ -32,7 +48,10 @@ public final class PreBreakHUDController {
     public var onPostpone: ((Int) -> Bool)?
     public var onAdvanceSkip: (() -> Bool)?
 
-    public init() {}
+    public init() {
+        bannerModel.progressModel.bind(to: preBreakDismissTimer)
+        overtimeProgressModel.bind(to: overtimeDismissTimer)
+    }
 
     public func showPreBreakBanner(
         nextKind: BreakKind,
@@ -42,14 +61,10 @@ public final class PreBreakHUDController {
         capabilities: PreBreakCapabilities
     ) {
         preBreakDismissTimer.cancel()
-        let token = UUID()
-        hudToken = token
+        hudToken = UUID()
+        lastHUDPauseAnimations = settings.pauseAnimations
 
         let panel = ensureHUDPanel()
-        let wasVisible = panel.isVisible && panel.alphaValue > 0.05
-        if !wasVisible {
-            hudPresentationID = UUID()
-        }
         let duration: TimeInterval? = settings.autoDismissNotifications
             ? TimeInterval(max(3, visibleSeconds))
             : nil
@@ -57,55 +72,42 @@ public final class PreBreakHUDController {
         panel.onEscape = { [weak self] in
             self?.hidePreBreakBanner()
         }
-        panel.onKeyStatusChanged = { [weak self] isKey in
-            if isKey {
-                self?.preBreakDismissTimer.pause(reason: "focus")
-            } else {
-                self?.preBreakDismissTimer.resume(reason: "focus")
-            }
-        }
+        OverlayPanelFactory.bindDismissTimer(preBreakDismissTimer, to: panel)
 
-        let view = PreBreakBannerView(
-            nextKind: nextKind,
-            secondsRemaining: secondsRemaining,
-            autoDismissSeconds: duration,
-            allowAdvanceSkip: settings.allowAdvanceSkip,
-            capabilities: capabilities,
-            presentationID: hudPresentationID,
-            onStartNow: { [weak self] in
-                self?.hidePreBreakBanner()
-                self?.onStartNow?()
-            },
-            onPostponeFive: { [weak self] in
-                guard self?.onPostpone?(300) == true else { return }
-                self?.hidePreBreakBanner()
-            },
-            onSecondaryAction: { [weak self] in
-                if settings.allowAdvanceSkip {
-                    guard self?.onAdvanceSkip?() == true else { return }
-                    self?.hidePreBreakBanner()
-                } else {
-                    guard self?.onPostpone?(900) == true else { return }
-                    self?.hidePreBreakBanner()
-                }
-            },
-            onDismiss: { [weak self] in
-                self?.hidePreBreakBanner()
-            },
-            onHoverChanged: { [weak self] hovering in
-                if hovering {
-                    self?.preBreakDismissTimer.pause(reason: "hover")
-                } else {
-                    self?.preBreakDismissTimer.resume(reason: "hover")
-                }
-            }
-        )
+        bannerModel.nextKind = nextKind
+        bannerModel.secondsRemaining = secondsRemaining
+        bannerModel.allowAdvanceSkip = settings.allowAdvanceSkip
+        bannerModel.capabilities = capabilities
+        bannerModel.pauseAnimations = settings.pauseAnimations
 
         let totalW = hudContentWidth + hudShadowPadding * 2
         let totalH = hudContentHeight + hudShadowPadding * 2
-        if let existingHost = hudHost {
-            existingHost.rootView = view
-        } else {
+        if hudHost == nil {
+            let view = PreBreakBannerView(
+                model: bannerModel,
+                onStartNow: { [weak self] in
+                    self?.hidePreBreakBanner()
+                    self?.onStartNow?()
+                },
+                onPostponeFive: { [weak self] in
+                    guard self?.onPostpone?(300) == true else { return }
+                    self?.hidePreBreakBanner()
+                },
+                onSecondaryAction: { [weak self] in
+                    guard let self = self else { return }
+                    if self.bannerModel.allowAdvanceSkip {
+                        guard self.onAdvanceSkip?() == true else { return }
+                        self.hidePreBreakBanner()
+                    } else {
+                        guard self.onPostpone?(900) == true else { return }
+                        self.hidePreBreakBanner()
+                    }
+                },
+                onDismiss: { [weak self] in
+                    self?.hidePreBreakBanner()
+                },
+                onHoverChanged: OverlayPanelFactory.makeHoverPauseHandler(for: preBreakDismissTimer)
+            )
             let host = NSHostingView(rootView: view)
             host.frame = NSRect(x: 0, y: 0, width: totalW, height: totalH)
             hudHost = host
@@ -113,26 +115,17 @@ public final class PreBreakHUDController {
         }
 
         let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
-        if let screen = activeScreen() {
+        if let screen = OverlayPanelFactory.activeScreen() {
             let x = screen.visibleFrame.midX - totalW * 0.5
             let targetY = screen.visibleFrame.maxY - hudContentHeight - 16 - hudShadowPadding
-
-            if wasVisible {
-                panel.setFrame(NSRect(x: x, y: targetY, width: totalW, height: totalH), display: true)
-            } else {
-                let startY = reduceMotion ? targetY : targetY + 14
-                panel.setFrame(NSRect(x: x, y: startY, width: totalW, height: totalH), display: true)
-                panel.alphaValue = 0
-                panel.orderFrontRegardless()
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = reduceMotion ? 0.16 : 0.34
-                    ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                    panel.animator().alphaValue = 1
-                    if !reduceMotion {
-                        panel.animator().setFrame(NSRect(x: x, y: targetY, width: totalW, height: totalH), display: true)
-                    }
-                }
-            }
+            let targetFrame = NSRect(x: x, y: targetY, width: totalW, height: totalH)
+            OverlayPanelFactory.presentFloatingPanel(
+                panel,
+                targetFrame: targetFrame,
+                entryOffset: CGPoint(x: 0, y: 14),
+                reduceMotion: reduceMotion,
+                animateIfVisible: false
+            )
         }
 
         let summary = TimeFormatting.formatDurationSummary(secondsRemaining)
@@ -152,29 +145,29 @@ public final class PreBreakHUDController {
         }
     }
 
+    /// Updates the displayed pre-break countdown live every second while the banner is visible,
+    /// without restarting the auto-dismiss timer, recreating the panel, or re-announcing via VoiceOver.
+    public func updatePreBreakCountdown(nextKind: BreakKind, secondsRemaining: Int) {
+        guard let panel = hudPanel, panel.isVisible else { return }
+        bannerModel.nextKind = nextKind
+        bannerModel.secondsRemaining = secondsRemaining
+    }
+
     public func hidePreBreakBanner() {
         preBreakDismissTimer.cancel()
         guard let panel = hudPanel, panel.isVisible else { return }
-        OverlayFocusCoordinator.shared.releaseFocus(for: panel)
 
         let token = UUID()
         hudToken = token
-        let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
-        let targetFrame = panel.frame.offsetBy(dx: 0, dy: reduceMotion ? 0 : 10)
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: lastHUDPauseAnimations)
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.14 : 0.24
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().alphaValue = 0
-            if !reduceMotion {
-                panel.animator().setFrame(targetFrame, display: false)
-            }
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self = self, self.hudToken == token else { return }
-                self.hudPanel?.orderOut(nil)
-            }
-        })
+        OverlayPanelFactory.dismissFloatingPanel(
+            panel,
+            exitOffset: CGPoint(x: 0, y: 10),
+            reduceMotion: reduceMotion
+        ) { [weak self] in
+            self?.hudToken == token
+        }
     }
 
     public func updateCursorCountdown(secondsRemaining: Int?, pauseAnimations: Bool = false) {
@@ -221,30 +214,23 @@ public final class PreBreakHUDController {
 
     public func showOvertimeNudge(overtimeSeconds: Int, settings: AppSettings = .default) {
         overtimeDismissTimer.cancel()
-        let token = UUID()
-        overtimeToken = token
+        overtimeToken = UUID()
+        lastOvertimePauseAnimations = settings.pauseAnimations
 
         let duration: TimeInterval? = settings.autoDismissNotifications
             ? TimeInterval(max(3, settings.overtimeNudgeDurationSeconds))
             : nil
 
         let panel = ensureOvertimePanel()
-        overtimePresentationID = UUID()
         panel.onEscape = { [weak self] in
             self?.hideOvertimeNudge()
         }
-        panel.onKeyStatusChanged = { [weak self] isKey in
-            if isKey {
-                self?.overtimeDismissTimer.pause(reason: "focus")
-            } else {
-                self?.overtimeDismissTimer.resume(reason: "focus")
-            }
-        }
+        OverlayPanelFactory.bindDismissTimer(overtimeDismissTimer, to: panel)
 
         let view = OvertimeNudgeView(
             overtimeSeconds: overtimeSeconds,
-            autoDismissSeconds: duration,
-            presentationID: overtimePresentationID,
+            progressModel: overtimeProgressModel,
+            pauseAnimations: settings.pauseAnimations,
             onTakeBreak: { [weak self] in
                 self?.hideOvertimeNudge()
                 self?.onStartNow?()
@@ -252,13 +238,7 @@ public final class PreBreakHUDController {
             onDismiss: { [weak self] in
                 self?.hideOvertimeNudge()
             },
-            onHoverChanged: { [weak self] hovering in
-                if hovering {
-                    self?.overtimeDismissTimer.pause(reason: "hover")
-                } else {
-                    self?.overtimeDismissTimer.resume(reason: "hover")
-                }
-            }
+            onHoverChanged: OverlayPanelFactory.makeHoverPauseHandler(for: overtimeDismissTimer)
         )
 
         let totalW = overtimeContentWidth + hudShadowPadding * 2
@@ -273,22 +253,20 @@ public final class PreBreakHUDController {
         }
 
         let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
-        if let screen = activeScreen() {
-            let x = screen.visibleFrame.maxX - overtimeContentWidth - 16 - hudShadowPadding
-            let targetY = screen.visibleFrame.maxY - overtimeContentHeight - 16 - hudShadowPadding
-            let startX = reduceMotion ? x : x + 22
-
-            panel.setFrame(NSRect(x: startX, y: targetY, width: totalW, height: totalH), display: true)
-            panel.alphaValue = 0
-            panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = reduceMotion ? 0.16 : 0.34
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().alphaValue = 1
-                if !reduceMotion {
-                    panel.animator().setFrame(NSRect(x: x, y: targetY, width: totalW, height: totalH), display: true)
-                }
-            }
+        if let screen = OverlayPanelFactory.activeScreen() {
+            let targetFrame = FloatingHUDLayoutCoordinator.shared.registerTopRight(
+                panel: panel,
+                contentWidth: overtimeContentWidth,
+                contentHeight: overtimeContentHeight,
+                shadowPadding: hudShadowPadding,
+                screen: screen
+            )
+            OverlayPanelFactory.presentFloatingPanel(
+                panel,
+                targetFrame: targetFrame,
+                entryOffset: CGPoint(x: 22, y: 0),
+                reduceMotion: reduceMotion
+            )
         }
 
         let summary = TimeFormatting.formatDurationSummary(overtimeSeconds)
@@ -305,21 +283,19 @@ public final class PreBreakHUDController {
     public func hideOvertimeNudge() {
         overtimeDismissTimer.cancel()
         guard let panel = overtimePanel, panel.isVisible else { return }
-        OverlayFocusCoordinator.shared.releaseFocus(for: panel)
 
         let token = UUID()
         overtimeToken = token
-        let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: lastOvertimePauseAnimations)
+        FloatingHUDLayoutCoordinator.shared.unregisterTopRight(panel: panel, reduceMotion: reduceMotion)
 
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.14 : 0.24
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self = self, self.overtimeToken == token else { return }
-                self.overtimePanel?.orderOut(nil)
-            }
-        })
+        OverlayPanelFactory.dismissFloatingPanel(
+            panel,
+            exitOffset: .zero,
+            reduceMotion: reduceMotion
+        ) { [weak self] in
+            self?.overtimeToken == token
+        }
     }
 
     /// Promotes the topmost visible interactive HUD panel (pre-break banner or overtime nudge)
@@ -356,11 +332,6 @@ public final class PreBreakHUDController {
             y = max(vf.minY, min(y, vf.maxY - h))
         }
         panel.setFrameOrigin(NSPoint(x: x, y: y))
-    }
-
-    private func activeScreen() -> NSScreen? {
-        let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     private func ensureHUDPanel() -> AccessibleOverlayPanel {
@@ -400,12 +371,7 @@ public final class PreBreakHUDController {
 // MARK: - Spatial Pre-Break Banner
 
 private struct PreBreakBannerView: View {
-    let nextKind: BreakKind
-    let secondsRemaining: Int
-    let autoDismissSeconds: TimeInterval?
-    let allowAdvanceSkip: Bool
-    let capabilities: PreBreakCapabilities
-    let presentationID: UUID
+    @ObservedObject var model: PreBreakBannerModel
     let onStartNow: () -> Void
     let onPostponeFive: () -> Void
     let onSecondaryAction: () -> Void
@@ -414,10 +380,9 @@ private struct PreBreakBannerView: View {
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @State private var glowPulse: Bool = false
-    @State private var dismissProgress: CGFloat = 1.0
 
     private var accent: Color {
-        switch nextKind {
+        switch model.nextKind {
         case .standUp: return DesignTokens.accentIndigo
         case .long: return DesignTokens.accentTeal
         case .planned: return DesignTokens.accentAmber
@@ -426,22 +391,22 @@ private struct PreBreakBannerView: View {
     }
 
     private var postponeHelpText: String {
-        if capabilities.canPostponeToday {
-            return "\(capabilities.postponesRemainingToday) postpone(s) remaining today"
+        if model.capabilities.canPostponeToday {
+            return "\(model.capabilities.postponesRemainingToday) postpone(s) remaining today"
         }
         return "Daily postpone limit reached"
     }
 
     private var advanceSkipHelpText: String {
-        if capabilities.canAdvanceSkipToday {
-            return "\(capabilities.advanceSkipsRemainingToday) advance skip(s) remaining today"
+        if model.capabilities.canAdvanceSkipToday {
+            return "\(model.capabilities.advanceSkipsRemainingToday) advance skip(s) remaining today"
         }
         return "Daily advance skip limit reached"
     }
 
     var body: some View {
         ZStack {
-            if !a11y.isReduceMotionEnabled {
+            if !a11y.isReduceMotionEnabled && !model.pauseAnimations {
                 Capsule(style: .continuous)
                     .fill(accent.opacity(glowPulse ? 0.24 : 0.10))
                     .blur(radius: 14)
@@ -459,7 +424,7 @@ private struct PreBreakBannerView: View {
                         Circle()
                             .strokeBorder(accent.opacity(0.45), lineWidth: 1)
                             .frame(width: 36, height: 36)
-                        Image(systemName: nextKind.symbolName)
+                        Image(systemName: model.nextKind.symbolName)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(accent)
                             .decorativeAccessibilityHidden()
@@ -467,12 +432,12 @@ private struct PreBreakBannerView: View {
 
                     VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 5) {
-                            Text(nextKind.displayTitle)
+                            Text(model.nextKind.displayTitle)
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                             Text("in")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
-                            Text(TimeFormatting.formatCountdown(secondsRemaining))
+                            Text(TimeFormatting.formatCountdown(model.secondsRemaining))
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(accent)
@@ -491,67 +456,45 @@ private struct PreBreakBannerView: View {
                         hudPillButton(
                             title: "+5m",
                             primary: false,
-                            disabled: !capabilities.canPostponeToday,
+                            disabled: !model.capabilities.canPostponeToday,
                             helpText: postponeHelpText,
                             action: onPostponeFive
                         )
                         hudPillButton(
-                            title: allowAdvanceSkip ? "Skip" : "+15m",
+                            title: model.allowAdvanceSkip ? "Skip" : "+15m",
                             primary: false,
-                            disabled: allowAdvanceSkip ? !capabilities.canAdvanceSkipToday : !capabilities.canPostponeToday,
-                            helpText: allowAdvanceSkip ? advanceSkipHelpText : postponeHelpText,
+                            disabled: model.allowAdvanceSkip ? !model.capabilities.canAdvanceSkipToday : !model.capabilities.canPostponeToday,
+                            helpText: model.allowAdvanceSkip ? advanceSkipHelpText : postponeHelpText,
                             action: onSecondaryAction
                         )
                     }
 
-                    Button(action: onDismiss) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Circle().fill(Color.primary.opacity(0.06)))
-                    }
-                    .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
-                    .accessibilityLabel("Dismiss pre-break banner")
+                    OverlayDismissButton(
+                        accessibilityLabel: "Dismiss pre-break banner",
+                        action: onDismiss
+                    )
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
             }
             .overlay(alignment: .bottom) {
-                if autoDismissSeconds != nil {
-                    GeometryReader { geo in
-                        Capsule(style: .continuous)
-                            .fill(accent.opacity(0.55))
-                            .frame(width: max(0, (geo.size.width - 44) * dismissProgress), height: 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 22)
-                    }
-                    .frame(height: 2)
-                    .padding(.bottom, 3)
-                }
+                OverlayAutoDismissBar(
+                    progressModel: model.progressModel,
+                    color: accent,
+                    opacity: 0.55,
+                    horizontalInset: 22,
+                    pauseAnimations: model.pauseAnimations
+                )
             }
             .opticalGlassCapsule(.regular, interactive: true, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: true)
         }
         .padding(18)
         .onHover(perform: onHoverChanged)
         .onAppear {
-            if !a11y.isReduceMotionEnabled {
+            if !a11y.isReduceMotionEnabled && !model.pauseAnimations {
                 withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                     glowPulse = true
                 }
-            }
-            restartDismissBar()
-        }
-        .onChange(of: presentationID) { _, _ in
-            restartDismissBar()
-        }
-    }
-
-    private func restartDismissBar() {
-        dismissProgress = 1.0
-        if let duration = autoDismissSeconds {
-            withAnimation(.linear(duration: duration)) {
-                dismissProgress = 0.0
             }
         }
     }
@@ -630,15 +573,14 @@ private struct CursorCountdownBadgeView: View {
 
 private struct OvertimeNudgeView: View {
     let overtimeSeconds: Int
-    let autoDismissSeconds: TimeInterval?
-    let presentationID: UUID
+    @ObservedObject var progressModel: PausableDismissProgressModel
+    let pauseAnimations: Bool
     let onTakeBreak: () -> Void
     let onDismiss: () -> Void
     let onHoverChanged: (Bool) -> Void
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @State private var pulse: Bool = false
-    @State private var remainingBar: CGFloat = 1.0
 
     var body: some View {
         HStack(spacing: 11) {
@@ -674,29 +616,21 @@ private struct OvertimeNudgeView: View {
             }
             .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule(), ringColor: DesignTokens.accentAmber))
 
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-            }
-            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
-            .accessibilityLabel("Dismiss overtime nudge")
+            OverlayDismissButton(
+                accessibilityLabel: "Dismiss overtime nudge",
+                action: onDismiss
+            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
-            if autoDismissSeconds != nil {
-                GeometryReader { geo in
-                    Capsule(style: .continuous)
-                        .fill(DesignTokens.accentAmber.opacity(0.60))
-                        .frame(width: max(0, (geo.size.width - 28) * remainingBar), height: 2)
-                        .padding(.horizontal, 14)
-                }
-                .frame(height: 2)
-                .padding(.bottom, 3)
-            }
+            OverlayAutoDismissBar(
+                progressModel: progressModel,
+                color: DesignTokens.accentAmber,
+                opacity: 0.60,
+                horizontalInset: 14,
+                pauseAnimations: pauseAnimations
+            )
         }
         .opticalGlass(
             .tinted(DesignTokens.accentAmber),
@@ -709,23 +643,10 @@ private struct OvertimeNudgeView: View {
         .padding(18)
         .onHover(perform: onHoverChanged)
         .onAppear {
-            if !a11y.isReduceMotionEnabled {
+            if !a11y.isReduceMotionEnabled && !pauseAnimations {
                 withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
                     pulse = true
                 }
-            }
-            restartBar()
-        }
-        .onChange(of: presentationID) { _, _ in
-            restartBar()
-        }
-    }
-
-    private func restartBar() {
-        remainingBar = 1.0
-        if let duration = autoDismissSeconds {
-            withAnimation(.linear(duration: duration)) {
-                remainingBar = 0.0
             }
         }
     }

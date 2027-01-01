@@ -46,9 +46,9 @@ public struct SplitTextureCacheKey: Hashable, Sendable {
 }
 
 public enum SplitTextureSizing {
-    /// Computes the visible Split-the-Screen center band height clamped to 320pt...460pt.
+    /// Computes the visible Split-the-Screen center band height clamped to 380pt...500pt.
     public static func bandHeight(for containerHeight: Double) -> Double {
-        guard containerHeight.isFinite, containerHeight > 0 else { return 320.0 }
-        return min(max(containerHeight * 0.46, 320.0), 460.0)
+        guard containerHeight.isFinite, containerHeight > 0 else { return 380.0 }
+        return min(max(containerHeight * 0.50, 380.0), 500.0)
     }
 }

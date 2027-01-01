@@ -120,7 +120,9 @@ struct PostureChoreographyView: View {
                     verticalPadding: 5,
                     isTextShown: showArrow,
                     isChipVisible: showCapsule,
-                    isOffsetRevealed: showArrow
+                    isOffsetRevealed: showArrow,
+                    maxWidth: 320,
+                    alignment: .center
                 )
             }
         }

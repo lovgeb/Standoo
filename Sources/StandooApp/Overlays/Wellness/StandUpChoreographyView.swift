@@ -162,7 +162,9 @@ struct StandUpChoreographyView: View {
                         verticalPadding: 6,
                         isTextShown: showInner && !wasCheckedOff,
                         isChipVisible: showOrb && !wasCheckedOff,
-                        isOffsetRevealed: showInner
+                        isOffsetRevealed: showInner,
+                        maxWidth: 340,
+                        alignment: .center
                     )
                 }
             }

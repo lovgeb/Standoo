@@ -504,7 +504,11 @@ private extension MetalShaderLibrary {
 
         var localUniforms = uniforms
         encoder.setRenderPipelineState(pipelineState)
-        encoder.setFragmentBytes(&localUniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        withUnsafeBytes(of: &localUniforms) { rawBuffer in
+            if let baseAddress = rawBuffer.baseAddress {
+                encoder.setFragmentBytes(baseAddress, length: rawBuffer.count, index: 0)
+            }
+        }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         commandBuffer.present(drawable)
