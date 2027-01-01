@@ -28,11 +28,37 @@ else
     cp "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/Standoo"
     chmod +x "${APP_DIR}/Contents/MacOS/Standoo"
 
-    # Substitute Xcode build settings inside Info.plist for SwiftPM bundle packaging
-    sed \
-        -e "s/\$(EXECUTABLE_NAME)/Standoo/g" \
-        -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}/g" \
-        "${ROOT_DIR}/Resources/Info.plist" > "${APP_DIR}/Contents/Info.plist"
+    # Extract version settings from project.yml and substitute Xcode build variables into Info.plist
+    python3 - "${ROOT_DIR}/project.yml" "${ROOT_DIR}/Resources/Info.plist" "${APP_DIR}/Contents/Info.plist" "${BUNDLE_ID}" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+project_yml_path, src_plist_path, dst_plist_path, bundle_id = sys.argv[1:5]
+project_text = Path(project_yml_path).read_text(encoding="utf-8")
+
+def extract_setting(name: str) -> str:
+    match = re.search(rf"^\s*{re.escape(name)}:\s*[\"']?([^\"'#\n]+?)[\"']?\s*(?:#.*)?$", project_text, re.MULTILINE)
+    if not match or not match.group(1).strip():
+        print(f"ERROR: Could not extract non-empty {name} from {project_yml_path}", file=sys.stderr)
+        sys.exit(1)
+    return match.group(1).strip()
+
+marketing_version = extract_setting("MARKETING_VERSION")
+current_project_version = extract_setting("CURRENT_PROJECT_VERSION")
+
+plist_text = Path(src_plist_path).read_text(encoding="utf-8")
+replacements = {
+    "$(EXECUTABLE_NAME)": "Standoo",
+    "$(PRODUCT_BUNDLE_IDENTIFIER)": bundle_id,
+    "$(MARKETING_VERSION)": marketing_version,
+    "$(CURRENT_PROJECT_VERSION)": current_project_version,
+}
+for placeholder, value in replacements.items():
+    plist_text = plist_text.replace(placeholder, value)
+
+Path(dst_plist_path).write_text(plist_text, encoding="utf-8")
+PY
 
     cp "${ROOT_DIR}/Resources/Standoo.sdef" "${APP_DIR}/Contents/Resources/Standoo.sdef"
 

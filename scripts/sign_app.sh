@@ -20,13 +20,22 @@ notarize_artifact() {
         xcrun notarytool submit "${target_path}" \
             --keychain-profile "${APPLE_NOTARY_KEYCHAIN_PROFILE}" \
             --wait
-    elif [[ -n "${APPLE_NOTARY_APPLE_ID:-}" && -n "${APPLE_NOTARY_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
-        echo "Submitting ${target_path} for notarization using Apple ID credentials..."
+    elif [[ -n "${APPLE_NOTARY_KEY_PATH:-}" && -n "${APPLE_NOTARY_KEY_ID:-}" && -n "${APPLE_NOTARY_ISSUER:-}" ]]; then
+        if [[ ! -f "${APPLE_NOTARY_KEY_PATH}" ]]; then
+            echo "ERROR: App Store Connect API key file not found: ${APPLE_NOTARY_KEY_PATH}" >&2
+            exit 1
+        fi
+        chmod 600 "${APPLE_NOTARY_KEY_PATH}"
+        echo "Submitting ${target_path} for notarization using App Store Connect API key..."
         xcrun notarytool submit "${target_path}" \
-            --apple-id "${APPLE_NOTARY_APPLE_ID}" \
-            --password "${APPLE_NOTARY_PASSWORD}" \
-            --team-id "${APPLE_TEAM_ID}" \
+            --key "${APPLE_NOTARY_KEY_PATH}" \
+            --key-id "${APPLE_NOTARY_KEY_ID}" \
+            --issuer "${APPLE_NOTARY_ISSUER}" \
             --wait
+    elif [[ -n "${APPLE_NOTARY_PASSWORD:-}" ]]; then
+        echo "ERROR: APPLE_NOTARY_PASSWORD cannot be passed on the notarytool CLI (exposes credentials in process listings)." >&2
+        echo "Configure APPLE_NOTARY_KEYCHAIN_PROFILE or App Store Connect API key credentials (APPLE_NOTARY_KEY_PATH, APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER) instead." >&2
+        exit 1
     else
         echo "Skipping notarization for ${target_path} (no Apple notarization credentials configured)."
         return 0
@@ -103,7 +112,7 @@ for dir in "${NESTED_DIRS[@]}"; do
                 esac
             elif [[ -f "${item}" ]]; then
                 if [[ "${item}" == *.dylib || "${item}" == *.so || -x "${item}" ]]; then
-                    if file -b "${item}" | grep -q "Mach-O"; then
+                    if grep -q "Mach-O" < <(file -b "${item}"); then
                         codesign "${BASE_SIGN_ARGS[@]}" "${item}"
                     fi
                 fi
@@ -123,7 +132,7 @@ if [[ -d "${APP_PATH}/Contents/MacOS" ]]; then
         if [[ -n "${MAIN_EXECUTABLE}" && "$(basename "${bin}")" == "${MAIN_EXECUTABLE}" ]]; then
             continue
         fi
-        if file -b "${bin}" | grep -q "Mach-O"; then
+        if grep -q "Mach-O" < <(file -b "${bin}"); then
             codesign "${BASE_SIGN_ARGS[@]}" "${bin}"
         fi
     done < <(find "${APP_PATH}/Contents/MacOS" -maxdepth 1 -type f)

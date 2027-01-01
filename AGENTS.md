@@ -13,12 +13,13 @@ This repository uses a split CI pipeline (`.github/workflows/build-macos.yml`), 
 
 - Keep `Sources/StandooCore/` pure `Foundation` (no `AppKit`, `SwiftUI`, `Carbon`, `AVFoundation`, or `ScreenCaptureKit` imports); `scripts/verify_project.py` enforces this boundary.
 - Maintain Swift `5.10` and macOS `14.0` deployment target compatibility in `Package.swift` and `project.yml`.
+- Keep `project.yml` (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` under `targets.Standoo.settings.base`) as the single source of truth for app version numbers. `Resources/Info.plist` must use `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)` (resolved automatically by Xcode or by `scripts/build_app.sh` during SwiftPM fallback packaging), and `scripts/verify_project.py` enforces this.
 - Keep `StandooApp` gated behind `#if os(macOS)` in `Package.swift` so Linux SwiftPM resolves and tests `StandooCore` and `StandooCoreTests` cleanly.
 - Keep `Resources/Standoo.sdef` `<cocoa class="..."/>` bindings in sync with `@objc(...)` classes in `Sources/StandooApp/Automation/AppleScriptCommands.swift`.
 - Never use deprecated `codesign --deep`; always sign through `scripts/sign_app.sh` with Hardened Runtime (`--options runtime`) and `Resources/Standoo.entitlements`.
-- `swiftlint lint --strict` and `shellcheck` are strictly enforced in CI and must exit `0` without disabling rules or adding `continue-on-error: true`.
-- `swift-format lint` currently runs in advisory mode (without `--strict`) until a one-time `swift-format format -i --recursive Sources Tests Package.swift` baseline pass is run on macOS, at which point `--strict` can be enabled.
-- Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions`.
+- `swiftlint lint --strict` and `shellcheck` are strictly enforced in CI (including `.github/workflows/lint.yml` and `.github/workflows/release.yml`) and must exit `0` without disabling rules or adding `continue-on-error: true`.
+- `swift format lint` (Xcode 16 built-in `swift format` subcommand) currently runs in advisory mode (without `--strict`) until a one-time baseline formatting pass is run on macOS, at which point `--strict` can be enabled.
+- Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions` and `persist-credentials: false`.
 
 ## Tool Installation (macOS)
 
@@ -36,7 +37,7 @@ Install the Git pre-commit hooks once after cloning:
 pre-commit install
 ```
 
-Run every configured hook across the full repository (YAML, JSON, merge conflicts, whitespace, ShellCheck, `bash -n`, Python syntax, `verify_project.py`, `swiftlint`, and `swift-format`):
+Run every configured hook across the full repository (YAML, JSON, merge conflicts, whitespace, ShellCheck, `bash -n`, Python syntax, `verify_project.py --require-yaml`, `swiftlint`, and `swift-format`). The `verify-project` hook runs inside a `pre-commit`-managed Python environment with `PyYAML` installed automatically, matching `.github/workflows/lint.yml` and `.github/workflows/release.yml`:
 
 ```bash
 pre-commit run --all-files
@@ -44,15 +45,15 @@ pre-commit run --all-files
 
 ## 1. Static Project Verification, Shell, and Python Lint (Linux & macOS)
 
-Strict mode (matches CI; requires `PyYAML`):
+Strict mode (matches `pre-commit`, `.github/workflows/lint.yml`, `.github/workflows/build-macos.yml`, and `.github/workflows/release.yml`; requires `PyYAML`):
 
 ```bash
 python3 -m venv /tmp/verify-venv
-/tmp/verify-venv/bin/pip install --quiet PyYAML
+/tmp/verify-venv/bin/pip install --quiet --require-hashes -r scripts/requirements-verify.txt
 /tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml
 ```
 
-Basic fallback mode (when `PyYAML` is not installed locally; prints a warning and skips full YAML parsing):
+Basic fallback mode (applies only to manual local runs when `PyYAML` is not installed; prints a warning and skips full YAML parsing):
 
 ```bash
 python3 scripts/verify_project.py
@@ -66,11 +67,11 @@ shellcheck -x scripts/*.sh
 python3 -m py_compile scripts/*.py
 ```
 
-## 2. SwiftLint & `swift-format` (macOS)
+## 2. SwiftLint & `swift format` (macOS)
 
 ```bash
 swiftlint lint --strict
-swift-format lint --recursive Sources Tests Package.swift
+swift format lint --recursive Sources Tests Package.swift
 ```
 
 ## 3. SwiftPM Unit Tests & Code Coverage (Linux & macOS)
@@ -107,12 +108,17 @@ mkdir -p dist
 
 ```bash
 xcodegen generate
+mkdir -p dist
+rm -rf dist/StandooCoreTests.xcresult
+set -o pipefail
 xcodebuild test \
   -project Standoo.xcodeproj \
   -scheme Standoo \
+  -destination 'platform=macOS' \
   -only-testing:StandooCoreTests \
   -derivedDataPath build \
-  CODE_SIGNING_ALLOWED=NO
+  -resultBundlePath dist/StandooCoreTests.xcresult \
+  CODE_SIGNING_ALLOWED=NO | tee dist/xcodebuild-test.log
 ```
 
 ## 5. Build, Hardened Runtime Signing, and DMG Packaging (macOS)
