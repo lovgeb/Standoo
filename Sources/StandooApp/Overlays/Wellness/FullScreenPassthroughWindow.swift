@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import StandooCore
 import SwiftUI
 
 /// Screen safe-area insets computed from `screen.frame` vs `screen.visibleFrame`
@@ -109,11 +110,18 @@ public final class FullScreenPassthroughWindow: AccessibleOverlayPanel {
     }
 }
 
-/// 60 Hz dynamic pointer hit-testing arbiter with weak-lock ownership so only one
+/// Event-driven dynamic pointer hit-testing arbiter with weak-lock ownership so only one
 /// overlay coordinator mutates `ignoresMouseEvents` at a time (REA 01 §3.2.4).
 @MainActor
 public final class PointerHitTestCoordinator {
     private static weak var currentLockOwner: PointerHitTestCoordinator?
+    private static let pointerEventMask: NSEvent.EventTypeMask = [
+        .mouseMoved,
+        .leftMouseDragged,
+        .rightMouseDragged,
+        .otherMouseDragged
+    ]
+    private static let minEvaluationInterval: TimeInterval = 1.0 / 60.0
 
     public struct InteractiveRegion: Equatable {
         public let sourceId: String
@@ -132,10 +140,23 @@ public final class PointerHitTestCoordinator {
 
     private weak var window: FullScreenPassthroughWindow?
     private var regions: [String: InteractiveRegion] = [:]
-    private var timer: Timer?
+    private nonisolated(unsafe) var globalPointerMonitor: Any?
+    private nonisolated(unsafe) var localPointerMonitor: Any?
+    private var pendingEvaluationWorkItem: DispatchWorkItem?
+    private var lastEvaluationTimestamp: TimeInterval = 0
+    private var stationaryFilter = PointerStationaryFilter()
     private var onHoverChanged: ((_ sourceId: String, _ isHovered: Bool) -> Void)?
 
     public init() {}
+
+    deinit {
+        if let globalPointerMonitor {
+            NSEvent.removeMonitor(globalPointerMonitor)
+        }
+        if let localPointerMonitor {
+            NSEvent.removeMonitor(localPointerMonitor)
+        }
+    }
 
     public func attach(
         window: FullScreenPassthroughWindow,
@@ -144,12 +165,16 @@ public final class PointerHitTestCoordinator {
         self.window = window
         self.onHoverChanged = onHoverChanged
         Self.currentLockOwner = self
-        startPolling()
+        stationaryFilter.reset()
+        startMonitoring()
+        evaluateHitTest(force: true)
     }
 
     public func detach() {
-        timer?.invalidate()
-        timer = nil
+        pendingEvaluationWorkItem?.cancel()
+        pendingEvaluationWorkItem = nil
+        stopMonitoring()
+        stationaryFilter.reset()
         if Self.currentLockOwner === self {
             Self.currentLockOwner = nil
         }
@@ -164,7 +189,9 @@ public final class PointerHitTestCoordinator {
     }
 
     public func updateRegion(_ region: InteractiveRegion) {
+        guard regions[region.sourceId] != region else { return }
         regions[region.sourceId] = region
+        evaluateHitTest(force: true)
     }
 
     public func removeRegion(sourceId: String) {
@@ -175,21 +202,71 @@ public final class PointerHitTestCoordinator {
         if hoveredSourceIDs.isEmpty {
             window?.ignoresMouseEvents = true
         }
+        evaluateHitTest(force: true)
     }
 
-    private func startPolling() {
-        guard timer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.evaluateHitTest()
+    public func clearRegions() {
+        regions.removeAll()
+        let previousHovered = hoveredSourceIDs
+        hoveredSourceIDs.removeAll()
+        for sourceId in previousHovered {
+            onHoverChanged?(sourceId, false)
+        }
+        evaluateHitTest(force: true)
+    }
+
+    public func evaluateNow() {
+        evaluateHitTest(force: true)
+    }
+
+    private func startMonitoring() {
+        if globalPointerMonitor == nil {
+            globalPointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.pointerEventMask) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.scheduleCoalescedHitTest()
+                }
             }
         }
-        t.tolerance = 0.002
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        if localPointerMonitor == nil {
+            localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.pointerEventMask) { [weak self] event in
+                Task { @MainActor [weak self] in
+                    self?.scheduleCoalescedHitTest()
+                }
+                return event
+            }
+        }
     }
 
-    private func evaluateHitTest() {
+    private func stopMonitoring() {
+        if let globalPointerMonitor {
+            NSEvent.removeMonitor(globalPointerMonitor)
+            self.globalPointerMonitor = nil
+        }
+        if let localPointerMonitor {
+            NSEvent.removeMonitor(localPointerMonitor)
+            self.localPointerMonitor = nil
+        }
+    }
+
+    private func scheduleCoalescedHitTest() {
+        guard pendingEvaluationWorkItem == nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = now - lastEvaluationTimestamp
+        if elapsed >= Self.minEvaluationInterval {
+            evaluateHitTest(force: false)
+            return
+        }
+        let delay = max(0.001, Self.minEvaluationInterval - elapsed)
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingEvaluationWorkItem = nil
+            self.evaluateHitTest(force: false)
+        }
+        pendingEvaluationWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+    }
+
+    private func evaluateHitTest(force: Bool = false) {
         guard Self.currentLockOwner === self || Self.currentLockOwner == nil else { return }
         if Self.currentLockOwner == nil {
             Self.currentLockOwner = self
@@ -197,6 +274,10 @@ public final class PointerHitTestCoordinator {
         guard let window, window.isVisible, let contentView = window.contentView else { return }
 
         let mouseScreen = NSEvent.mouseLocation
+        guard stationaryFilter.shouldProcessPointerMove(x: Double(mouseScreen.x), y: Double(mouseScreen.y), force: force) else {
+            return
+        }
+        lastEvaluationTimestamp = ProcessInfo.processInfo.systemUptime
 
         guard !regions.isEmpty else {
             if !window.isKeyWindow && !window.ignoresMouseEvents {

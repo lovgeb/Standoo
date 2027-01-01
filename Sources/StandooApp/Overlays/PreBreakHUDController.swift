@@ -26,10 +26,19 @@ public final class PreBreakHUDController {
     private var cursorHost: NSHostingView<CursorCountdownBadgeView>?
     private var overtimePanel: AccessibleOverlayPanel?
     private var overtimeHost: NSHostingView<OvertimeNudgeView>?
+    private static let cursorEventMask: NSEvent.EventTypeMask = [
+        .mouseMoved,
+        .leftMouseDragged,
+        .rightMouseDragged,
+        .otherMouseDragged
+    ]
+
     private let preBreakDismissTimer = PausableDismissTimer()
     private let overtimeDismissTimer = PausableDismissTimer()
     private let overtimeProgressModel = PausableDismissProgressModel()
-    private var cursorTimer: Timer?
+    private nonisolated(unsafe) var globalCursorMonitor: Any?
+    private nonisolated(unsafe) var localCursorMonitor: Any?
+    private var cursorStationaryFilter = PointerStationaryFilter()
     private var hudToken: UUID = UUID()
     private var overtimeToken: UUID = UUID()
     private var lastHUDPauseAnimations: Bool = false
@@ -51,6 +60,15 @@ public final class PreBreakHUDController {
     public init() {
         bannerModel.progressModel.bind(to: preBreakDismissTimer)
         overtimeProgressModel.bind(to: overtimeDismissTimer)
+    }
+
+    deinit {
+        if let globalCursorMonitor {
+            NSEvent.removeMonitor(globalCursorMonitor)
+        }
+        if let localCursorMonitor {
+            NSEvent.removeMonitor(localCursorMonitor)
+        }
     }
 
     public func showPreBreakBanner(
@@ -174,13 +192,13 @@ public final class PreBreakHUDController {
 
     public func updateCursorCountdown(secondsRemaining: Int?, pauseAnimations: Bool = false) {
         guard let seconds = secondsRemaining else {
-            cursorTimer?.invalidate()
-            cursorTimer = nil
+            stopCursorTracking()
             cursorPanel?.orderOut(nil)
             return
         }
 
         let panel = ensureCursorPanel()
+        let wasVisible = panel.isVisible
         let badgeView = CursorCountdownBadgeView(secondsRemaining: seconds, pauseAnimations: pauseAnimations)
         if let existingHost = cursorHost {
             existingHost.rootView = badgeView
@@ -190,8 +208,8 @@ public final class PreBreakHUDController {
             cursorHost = host
             panel.contentView = host
         }
-        positionNearCursor(panel)
-        if !panel.isVisible {
+        positionNearCursor(panel, force: !wasVisible)
+        if !wasVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { ctx in
@@ -200,18 +218,7 @@ public final class PreBreakHUDController {
             }
         }
 
-        if cursorTimer == nil {
-            cursorTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self = self, let p = self.cursorPanel, p.isVisible else { return }
-                    self.positionNearCursor(p)
-                }
-            }
-            cursorTimer?.tolerance = 0.008
-            if let timer = cursorTimer {
-                RunLoop.main.add(timer, forMode: .common)
-            }
-        }
+        startCursorTrackingIfNeeded()
     }
 
     public func showOvertimeNudge(overtimeSeconds: Int, settings: AppSettings = .default) {
@@ -316,8 +323,47 @@ public final class PreBreakHUDController {
         return false
     }
 
-    private func positionNearCursor(_ panel: NSPanel) {
+    private func startCursorTrackingIfNeeded() {
+        if globalCursorMonitor == nil {
+            globalCursorMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.cursorEventMask) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleCursorPointerMoved()
+                }
+            }
+        }
+        if localCursorMonitor == nil {
+            localCursorMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.cursorEventMask) { [weak self] event in
+                Task { @MainActor [weak self] in
+                    self?.handleCursorPointerMoved()
+                }
+                return event
+            }
+        }
+    }
+
+    private func stopCursorTracking() {
+        if let globalCursorMonitor {
+            NSEvent.removeMonitor(globalCursorMonitor)
+            self.globalCursorMonitor = nil
+        }
+        if let localCursorMonitor {
+            NSEvent.removeMonitor(localCursorMonitor)
+            self.localCursorMonitor = nil
+        }
+        cursorStationaryFilter.reset()
+    }
+
+    private func handleCursorPointerMoved() {
+        guard let panel = cursorPanel, panel.isVisible else { return }
+        positionNearCursor(panel, force: false)
+    }
+
+    private func positionNearCursor(_ panel: NSPanel, force: Bool = false) {
         let loc = NSEvent.mouseLocation
+        guard cursorStationaryFilter.shouldProcessPointerMove(x: Double(loc.x), y: Double(loc.y), force: force) else {
+            return
+        }
+
         let w = cursorPanelSize.width
         let h = cursorPanelSize.height
         var x = loc.x + 14
@@ -334,7 +380,10 @@ public final class PreBreakHUDController {
             x = max(vf.minX, min(x, vf.maxX - w))
             y = max(vf.minY, min(y, vf.maxY - h))
         }
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+
+        if cursorStationaryFilter.shouldUpdateOrigin(x: Double(x), y: Double(y), force: force) {
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
     }
 
     private func ensureHUDPanel() -> AccessibleOverlayPanel {

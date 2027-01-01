@@ -60,7 +60,11 @@ struct PostureChoreographyView: View {
                 GlassOrbView(
                     size: CGSize(width: baseSize, height: dynamicHeight),
                     cornerRadius: 60,
-                    wobbles: !effectiveReduceMotion && showCapsule,
+                    wobbles: WellnessOrbWobblePolicy.shouldWobbleChoreographyOrb(
+                        reduceMotion: effectiveReduceMotion,
+                        isVisible: showCapsule,
+                        isPlaying: effectivePlaying
+                    ),
                     isExpanded: showCapsule,
                     isInteractive: true,
                     topGlowColor: DesignTokens.accentTeal,

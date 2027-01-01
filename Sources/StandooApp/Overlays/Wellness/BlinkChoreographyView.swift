@@ -58,7 +58,11 @@ struct BlinkChoreographyView: View {
                 GlassOrbView(
                     size: CGSize(width: baseW, height: baseH),
                     cornerRadius: 30,
-                    wobbles: !effectiveReduceMotion && showCapsule,
+                    wobbles: WellnessOrbWobblePolicy.shouldWobbleChoreographyOrb(
+                        reduceMotion: effectiveReduceMotion,
+                        isVisible: showCapsule,
+                        isPlaying: effectivePlaying
+                    ),
                     isExpanded: showCapsule,
                     isInteractive: true,
                     topGlowColor: DesignTokens.accentOrchid,
