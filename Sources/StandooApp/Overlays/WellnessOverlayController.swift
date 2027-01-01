@@ -30,6 +30,7 @@ public final class WellnessOverlayController {
         @Published var playsAudio: Bool = true
         @Published var pauseAnimations: Bool = false
         @Published var isDarkeningActive: Bool = false
+        @Published var isKeyboardFocused: Bool = false
     }
 
     private var overlayWindows: [CGDirectDisplayID: FullScreenPassthroughWindow] = [:]
@@ -123,17 +124,34 @@ public final class WellnessOverlayController {
         }
         state.showBackdrop = true
 
-        let titles = deduplicated.map { "\($0.title): \($0.message)" }.joined(separator: " ")
-        AccessibilityAnnouncer.shared.announce("Wellness reminder. \(titles)", priority: .medium)
+        let announcement = deduplicated.map { reminder in
+            WellnessAnnouncementFormatter.arrivalAnnouncement(
+                title: reminder.title,
+                message: reminder.message,
+                ergonomicCue: reminder.ergonomicCue,
+                interactiveHint: reminder.staysUntilCheckedOff
+                    ? "Use focus overlay shortcut to check off or press Escape to dismiss."
+                    : nil
+            )
+        }.joined(separator: " ")
+        AccessibilityAnnouncer.shared.announce(announcement, priority: .medium)
     }
 
     @discardableResult
     public func focusIfVisible() -> Bool {
         guard !state.entries.isEmpty else { return false }
         if let firstWindow = overlayWindows.values.first(where: { $0.isVisible }) {
-            firstWindow.orderFrontRegardless()
-            let titles = state.entries.map { $0.reminder.title }.joined(separator: ", ")
-            AccessibilityAnnouncer.shared.announce("Active wellness reminder: \(titles)", priority: .high)
+            firstWindow.allowsKeyFocus = true
+            firstWindow.ignoresMouseEvents = false
+            OverlayFocusCoordinator.shared.activateAndFocus(panel: firstWindow, setInitialFocus: true)
+            let details = state.entries.map { entry in
+                WellnessAnnouncementFormatter.arrivalAnnouncement(
+                    title: entry.reminder.title,
+                    message: entry.reminder.message,
+                    ergonomicCue: entry.reminder.ergonomicCue
+                )
+            }.joined(separator: " ")
+            AccessibilityAnnouncer.shared.announce("Focused wellness reminder. \(details)", priority: .high)
             return true
         }
         return false
@@ -193,7 +211,10 @@ public final class WellnessOverlayController {
         state.entries.removeAll()
         state.placements.removeAll()
         state.showBackdrop = false
+        state.isKeyboardFocused = false
         for window in overlayWindows.values {
+            window.allowsKeyFocus = false
+            OverlayFocusCoordinator.shared.releaseFocus(for: window)
             window.orderOut(nil)
         }
     }
@@ -231,6 +252,20 @@ public final class WellnessOverlayController {
                 ? FullScreenPassthroughWindow.darkeningLevel
                 : FullScreenPassthroughWindow.overlayLevel
             window = FullScreenPassthroughWindow(screen: targetScreen, level: level)
+            window.onEscape = { [weak self] in
+                self?.hideAll()
+            }
+            window.onKeyStatusChanged = { [weak self, weak window] isKey in
+                guard let self else { return }
+                self.state.isKeyboardFocused = isKey
+                for entry in self.state.entries {
+                    entry.hold?.setPointerOver(isKey || entry.isHovered)
+                }
+                if !isKey, let window {
+                    window.allowsKeyFocus = false
+                    OverlayFocusCoordinator.shared.releaseFocus(for: window)
+                }
+            }
             let rootView = WellnessStageHostView(
                 state: state,
                 onCheckOff: { [weak self] sourceId in
@@ -294,11 +329,14 @@ public final class WellnessOverlayController {
 
         if state.entries.isEmpty {
             state.showBackdrop = false
+            state.isKeyboardFocused = false
             cleanupWorkItem?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.state.entries.isEmpty else { return }
                 self.hitTester.detach()
                 for window in self.overlayWindows.values {
+                    window.allowsKeyFocus = false
+                    OverlayFocusCoordinator.shared.releaseFocus(for: window)
                     window.orderOut(nil)
                 }
             }
@@ -428,14 +466,16 @@ public final class WellnessOverlayController {
         @ViewBuilder
         private func reminderView(for entry: ActiveEntry, scale: CGFloat) -> some View {
             let visualScale = max(0.65, min(1.25, scale * 1.15))
+            let pauseInteraction = entry.isHovered || state.isKeyboardFocused
+            let livePlaying = !state.pauseAnimations && !MotionPolicy.shared.shouldReduceMotion
             switch entry.reminder.kind {
             case .blink:
                 BlinkChoreographyView(
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: livePlaying,
                     scale: visualScale,
                     message: entry.reminder.message,
-                    isHoveringExternal: entry.isHovered,
+                    isHoveringExternal: pauseInteraction,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
                     onFinished: { onDismiss(entry.id) }
@@ -443,10 +483,10 @@ public final class WellnessOverlayController {
             case .posture:
                 PostureChoreographyView(
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: livePlaying,
                     scale: visualScale,
                     message: entry.reminder.message,
-                    isHoveringExternal: entry.isHovered,
+                    isHoveringExternal: pauseInteraction,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
                     onFinished: { onDismiss(entry.id) }
@@ -454,12 +494,12 @@ public final class WellnessOverlayController {
             case .standUp:
                 StandUpChoreographyView(
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: livePlaying,
                     scale: visualScale,
                     message: entry.reminder.message,
                     ergonomicCue: entry.reminder.ergonomicCue,
                     showsCheckOff: entry.reminder.staysUntilCheckedOff,
-                    isHoveringExternal: entry.isHovered,
+                    isHoveringExternal: pauseInteraction,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
                     onCheckOff: { onCheckOff(entry.id) },
@@ -472,11 +512,11 @@ public final class WellnessOverlayController {
                     symbolName: entry.reminder.symbolName,
                     staysUntilCheckedOff: entry.reminder.staysUntilCheckedOff,
                     forPreview: false,
-                    isPlaying: !state.pauseAnimations,
+                    isPlaying: livePlaying,
                     scale: max(0.7, min(1.1, scale)),
                     parkedSlot: entry.hold?.parkedSlot ?? entry.reminder.parkedSlot,
                     isSteppedAside: entry.hold?.isSteppedAside ?? entry.reminder.isSteppedAside,
-                    isHoveringExternal: entry.isHovered,
+                    isHoveringExternal: pauseInteraction,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
                     hold: entry.hold,

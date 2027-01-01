@@ -7,6 +7,7 @@ struct StatsDashboardView: View {
     @Bindable var coordinator: AppCoordinator
     @ObservedObject var permissions: SystemPermissionsManager
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var ringProgress: CGFloat = 0
     @State private var selectedDayKey: String?
@@ -55,7 +56,7 @@ struct StatsDashboardView: View {
                         .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
                 )
             }
-            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+            .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
             .minimumHitTarget()
         } content: {
             // Editorial Screen Score Hero Card
@@ -166,7 +167,7 @@ struct StatsDashboardView: View {
                                 )
                                 .selectableTile(isSelected: browser.isEnabled, cornerRadius: 10, accentColor: DesignTokens.accentMint)
                             }
-                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                             .accessibilityLabel("\(browser.displayName) hostname tracking")
                             .accessibilityAddTraits(browser.isEnabled ? .isSelected : [])
                         }
@@ -249,7 +250,7 @@ struct StatsDashboardView: View {
                     Text(score.hasActivity ? "\(score.totalScore)" : "--")
                         .font(.system(size: 36, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(a11y.isReduceMotionEnabled ? .identity : .numericText())
+                        .contentTransition(motionPolicy.shouldReduceMotion ? .identity : .numericText())
                     SettingsPillBadge(text: score.gradeLabel, color: accent)
                 }
             }
@@ -340,7 +341,7 @@ struct StatsDashboardView: View {
                     Capsule(style: .continuous)
                         .fill(LinearGradient(colors: [color.opacity(0.75), color], startPoint: .leading, endPoint: .trailing))
                         .frame(width: hasActivity ? max(6, geo.size.width * ratio) : 0)
-                        .animation(a11y.isReduceMotionEnabled ? nil : MotionTokens.customOpen, value: ratio)
+                        .animation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.customOpen, value: ratio)
                 }
             }
             .frame(height: 7)
@@ -498,7 +499,7 @@ struct StatsDashboardView: View {
                     ForEach(recentScores) { entry in
                         let active = entry.dateKey == selectedDay.dateKey
                         Button {
-                            withAnimation(MotionTokens.settingsGridAndStep) {
+                            withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                 selectedDayKey = entry.dateKey
                             }
                         } label: {
@@ -513,7 +514,7 @@ struct StatsDashboardView: View {
                                 )
                                 .foregroundStyle(active ? DesignTokens.scoreColor(for: entry.totalScore) : .secondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     }
                     Spacer()
                 }
@@ -593,7 +594,7 @@ struct StatsDashboardView: View {
 
     private func animateRing(to target: CGFloat) {
         let clamped = max(0, min(1, target))
-        if a11y.isReduceMotionEnabled {
+        if motionPolicy.shouldReduceMotion {
             ringProgress = clamped
         } else {
             withAnimation(MotionTokens.postureSettle.delay(0.08)) {

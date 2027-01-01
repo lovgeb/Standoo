@@ -97,7 +97,7 @@ public final class NaturalBreakToastController {
 
         let hideToken = UUID()
         token = hideToken
-        let reduceMotion = AccessibilityMotionMonitor.shared.isReduceMotionEnabled
+        let reduceMotion = MotionPolicy.shared.shouldReduceMotion
         let targetFrame = p.frame.offsetBy(dx: reduceMotion ? 0 : 18, dy: 0)
 
         NSAnimationContext.runAnimationGroup({ ctx in

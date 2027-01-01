@@ -522,7 +522,11 @@ public final class MultiDisplayOverlayController {
                 existing.model.isPrimaryScreen = isPrimary
                 existing.panel.allowsKeyFocus = isPrimary
                 if isPrimary {
+                    existing.panel.collectionBehavior.remove(.ignoresCycle)
                     existing.panel.onEscape = { [weak self] in self?.handleEscapePressed() }
+                    OverlayFocusCoordinator.shared.activateAndFocus(panel: existing.panel, setInitialFocus: true)
+                } else {
+                    existing.panel.collectionBehavior.insert(.ignoresCycle)
                 }
             } else {
                 let entry = makeDisplayEntry(

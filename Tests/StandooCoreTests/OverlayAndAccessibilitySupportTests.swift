@@ -143,4 +143,62 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
         XCTAssertEqual(SplitTextureSizing.bandHeight(for: 900), 414.0, accuracy: 0.001)
         XCTAssertEqual(SplitTextureSizing.bandHeight(for: 1440), 460.0, accuracy: 0.001)
     }
+
+    func testMotionPolicyStateCombinesSystemReduceMotionAndPauseAnimations() {
+        XCTAssertFalse(MotionPolicyState(isSystemReduceMotionEnabled: false, pauseAnimations: false).shouldReduceMotion)
+        XCTAssertTrue(MotionPolicyState(isSystemReduceMotionEnabled: true, pauseAnimations: false).shouldReduceMotion)
+        XCTAssertTrue(MotionPolicyState(isSystemReduceMotionEnabled: false, pauseAnimations: true).shouldReduceMotion)
+        XCTAssertTrue(MotionPolicyState(isSystemReduceMotionEnabled: true, pauseAnimations: true).shouldReduceMotion)
+    }
+
+    func testWellnessPlaybackModeSeparatesLiveAutoDismissFromPreviewRest() {
+        XCTAssertEqual(
+            WellnessPlaybackMode.resolve(forPreview: false, shouldReduceMotion: true, autoDismissDuration: 2.6),
+            .staticLiveAutoDismiss(duration: 2.6)
+        )
+        XCTAssertEqual(
+            WellnessPlaybackMode.resolve(forPreview: true, shouldReduceMotion: true, autoDismissDuration: 2.6),
+            .staticPreviewRest
+        )
+        XCTAssertEqual(
+            WellnessPlaybackMode.resolve(forPreview: false, shouldReduceMotion: false, autoDismissDuration: 2.6),
+            .animatedLive
+        )
+        XCTAssertEqual(
+            WellnessPlaybackMode.resolve(forPreview: true, shouldReduceMotion: false, autoDismissDuration: 2.6),
+            .animatedPreview
+        )
+        XCTAssertEqual(
+            WellnessPlaybackMode.resolve(forPreview: false, shouldReduceMotion: true, autoDismissDuration: 0.0),
+            .staticLiveAutoDismiss(duration: 0.5)
+        )
+    }
+
+    func testWellnessAnnouncementFormatterIncludesErgonomicCueAndStateChanges() {
+        let postureAnnouncement = WellnessAnnouncementFormatter.arrivalAnnouncement(
+            title: "Posture",
+            message: "Lift your crown",
+            ergonomicCue: "Relax shoulders and lengthen spine"
+        )
+        XCTAssertTrue(postureAnnouncement.contains("Posture"))
+        XCTAssertTrue(postureAnnouncement.contains("Lift your crown"))
+        XCTAssertTrue(postureAnnouncement.contains("Relax shoulders and lengthen spine"))
+
+        XCTAssertEqual(
+            WellnessAnnouncementFormatter.arrivalAnnouncement(title: "Blink", message: nil, ergonomicCue: nil),
+            "Blink"
+        )
+
+        let standUpDone = WellnessAnnouncementFormatter.standUpCheckedOffAnnouncement(title: "Stand-Up")
+        XCTAssertTrue(standUpDone.lowercased().contains("checked off"))
+
+        let folded = WellnessAnnouncementFormatter.customReminderStateAnnouncement(title: "Drink Water", isFolded: true)
+        let expanded = WellnessAnnouncementFormatter.customReminderStateAnnouncement(title: "Drink Water", isFolded: false)
+        XCTAssertNotEqual(folded, expanded)
+        XCTAssertTrue(folded.contains("Drink Water"))
+        XCTAssertTrue(expanded.contains("Drink Water"))
+
+        let customDone = WellnessAnnouncementFormatter.customReminderCheckedOffAnnouncement(title: "Drink Water")
+        XCTAssertTrue(customDone.lowercased().contains("checked off"))
+    }
 }

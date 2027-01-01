@@ -34,13 +34,13 @@ struct PlannedBreaksSettingsView: View {
                     Text("Add Planned Break")
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
+                .foregroundStyle(DesignTokens.ctaInk)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.24), radius: 7, x: 0, y: 3)
+                        .fill(DesignTokens.ctaTeal)
+                        .shadow(color: DesignTokens.ctaTeal.opacity(0.28), radius: 7, x: 0, y: 3)
                 )
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
@@ -150,7 +150,7 @@ struct PlannedBreaksSettingsView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
 
             HiddenLabelToggle("Enable \(item.name)", isOn: binding.isEnabled)
                 .toggleStyle(.switch)
@@ -288,7 +288,7 @@ private struct PlannedBreakEditorSheet: View {
                 } label: {
                     Image(systemName: "minus").font(.system(size: 9.5, weight: .bold)).frame(width: 20, height: 22)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                 .accessibilityLabel("Decrease \(label)")
                 Spacer()
                 Text(format(value.wrappedValue))
@@ -300,7 +300,7 @@ private struct PlannedBreakEditorSheet: View {
                 } label: {
                     Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).frame(width: 20, height: 22)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                 .accessibilityLabel("Increase \(label)")
             }
             .padding(.horizontal, 6)

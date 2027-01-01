@@ -330,7 +330,14 @@ struct QuickLookPopoverView: View {
                         .foregroundStyle(scoreTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(Capsule(style: .continuous).fill(scoreTint.opacity(0.14)))
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.85))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(scoreTint.opacity(0.45), lineWidth: 0.75)
+                        )
                 }
                 HStack(spacing: 6) {
                     HStack(spacing: 3.5) {
@@ -499,22 +506,36 @@ struct QuickLookPopoverView: View {
                         Text("Start Break")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     }
-                    .foregroundStyle(Color.black.opacity(0.88))
+                    .foregroundStyle(DesignTokens.ctaInk)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8.5)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [DesignTokens.accentMint, DesignTokens.accentTeal],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                            .fill(DesignTokens.ctaTeal)
                     )
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .accessibilityLabel("Start break now")
+
+                Button {
+                    coordinator.startLongBreakNow()
+                    coordinator.closeQuickLook()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(DesignTokens.accentAmber)
+                            .decorativeAccessibilityHidden()
+                        Text("Long")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8.5)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
+                }
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
+                .accessibilityLabel("Start Long Break")
 
                 Button {
                     coordinator.startStandBreakNow()
@@ -528,10 +549,10 @@ struct QuickLookPopoverView: View {
                         Text("Stand")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .accessibilityLabel("Start stand-up break")
@@ -575,10 +596,10 @@ struct QuickLookPopoverView: View {
                             Text("Resume")
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         }
-                        .foregroundStyle(Color.black.opacity(0.86))
+                        .foregroundStyle(DesignTokens.ctaInk)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.accentMint))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.ctaTeal))
                     }
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     .accessibilityLabel("Resume Standoo")

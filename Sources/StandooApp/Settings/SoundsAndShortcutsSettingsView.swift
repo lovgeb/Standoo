@@ -237,7 +237,7 @@ struct SoundsAndShortcutsSettingsView: View {
                         )
                         .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 2, x: 0, y: 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                 .help(isRecording ? "Press a modifier + key chord, or Esc to cancel" : "Click to record a new shortcut")
                 .accessibilityLabel("\(slot.displayName) shortcut: \(pillTitle(binding: binding, isRecording: isRecording))")
 

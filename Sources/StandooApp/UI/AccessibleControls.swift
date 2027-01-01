@@ -340,7 +340,7 @@ struct AccessibleIconPicker: View {
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .strokeBorder(
-                                                isSelected ? DesignTokens.textTeal : DesignTokens.controlTrack.opacity(0.45),
+                                                isSelected ? DesignTokens.textTeal : DesignTokens.controlTrack,
                                                 lineWidth: isSelected ? 2 : 1
                                             )
                                     )

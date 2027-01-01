@@ -8,7 +8,8 @@ struct OnboardingView: View {
     @ObservedObject var permissions: SystemPermissionsManager
     let onFinish: () -> Void
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
+    @AccessibilityFocusState private var isStepHeadingFocused: Bool
     @State private var step: Int = 0
     @State private var stepAppeared: Bool = false
     @State private var logoHovered: Bool = false
@@ -36,7 +37,7 @@ struct OnboardingView: View {
     var body: some View {
         ZStack {
             // Full-bleed LookAway onboardingPS 4-octave FBM/tanh/TPDF atmospheric Metal shader
-            OnboardingAtmosphericMetalView(palette: .blended, isAnimating: true)
+            OnboardingAtmosphericMetalView(palette: .blended, isAnimating: !motionPolicy.shouldReduceMotion)
                 .ignoresSafeArea()
 
             // Subtle dark vignette for crisp foreground legibility
@@ -72,7 +73,7 @@ struct OnboardingView: View {
                     stepContent
                         .id(step)
                         .transition(
-                            a11y.isReduceMotionEnabled
+                            motionPolicy.shouldReduceMotion
                                 ? .opacity
                                 : .asymmetric(
                                     insertion: .opacity.combined(with: .offset(x: 26)).combined(with: .scale(scale: 0.98)),
@@ -83,7 +84,7 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 40)
                 .animation(
-                    a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.22) : MotionTokens.onboardingWelcomeButton,
+                    motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeButton,
                     value: step
                 )
 
@@ -97,12 +98,14 @@ struct OnboardingView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             stepAppeared = true
+            isStepHeadingFocused = true
             permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
         }
         .onChange(of: step) { _, _ in
             stepAppeared = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 stepAppeared = true
+                isStepHeadingFocused = true
             }
         }
     }
@@ -133,7 +136,7 @@ struct OnboardingView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(step + 1) of \(totalSteps)")
             .animation(
-                a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep,
+                motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep,
                 value: step
             )
         }
@@ -223,14 +226,15 @@ struct OnboardingView: View {
                     )
                     Text("gently.")
                         .font(DesignTokens.Typography.editorialItalic)
-                        .foregroundStyle(DesignTokens.accentMint)
+                        .foregroundStyle(DesignTokens.overlayMint)
                         .opacity(stepAppeared ? 1.0 : 0.0)
                         .offset(y: stepAppeared ? 0 : 12)
                         .animation(
-                            a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo.delay(0.18),
+                            motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeLogo.delay(0.18),
                             value: stepAppeared
                         )
                 }
+                .accessibilityFocused($isStepHeadingFocused)
 
                 Text("Built around the 20-20-20 eye rule and mindful stand-up resets — with peripheral glass cues that never steal your flow.")
                     .font(.system(size: 14.5))
@@ -261,6 +265,7 @@ struct OnboardingView: View {
                     isShown: stepAppeared,
                     staggerStep: 0.025
                 )
+                .accessibilityFocused($isStepHeadingFocused)
                 Text("You can fine-tune every interval and stand-up cadence later in Settings.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
@@ -270,7 +275,7 @@ struct OnboardingView: View {
                 ForEach([BreakPreset.standooErgonomic, .balanced, .deepFocus, .eyeCare]) { preset in
                     let selected = coordinator.settings.preset == preset
                     Button {
-                        withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
+                        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                             var copy = coordinator.settings
                             preset.apply(to: &copy)
                             coordinator.settings = copy
@@ -310,7 +315,7 @@ struct OnboardingView: View {
                                 .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.5 : 1)
                         )
                     }
-                    .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                    .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                 }
             }
             .frame(maxWidth: 660)
@@ -329,7 +334,8 @@ struct OnboardingView: View {
                     isShown: stepAppeared,
                     staggerStep: 0.025
                 )
-                Text("Click any card to focus it, toggle it on or off, and hear its phase-locked cue.")
+                .accessibilityFocused($isStepHeadingFocused)
+                Text("Select any card to focus it, toggle it on or off, and hear its phase-locked cue.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
             }
@@ -339,13 +345,13 @@ struct OnboardingView: View {
                     index: 0,
                     title: "Blink",
                     subtitle: "Refresh tired eyes gently",
-                    accent: Color(red: 0.91, green: 0.43, blue: 0.56),
+                    accent: DesignTokens.accentMagenta,
                     isEnabled: $coordinator.settings.wellness.blink.isEnabled,
                     cue: .blink
                 ) {
                     BlinkChoreographyView(
                         forPreview: true,
-                        isPlaying: focusedWellnessDemo == 0,
+                        isPlaying: focusedWellnessDemo == 0 && !motionPolicy.shouldReduceMotion,
                         scale: 0.85,
                         playsAudio: false
                     )
@@ -361,7 +367,7 @@ struct OnboardingView: View {
                 ) {
                     PostureChoreographyView(
                         forPreview: true,
-                        isPlaying: focusedWellnessDemo == 1,
+                        isPlaying: focusedWellnessDemo == 1 && !motionPolicy.shouldReduceMotion,
                         scale: 0.68,
                         playsAudio: false
                     )
@@ -377,7 +383,7 @@ struct OnboardingView: View {
                 ) {
                     StandUpChoreographyView(
                         forPreview: true,
-                        isPlaying: focusedWellnessDemo == 2,
+                        isPlaying: focusedWellnessDemo == 2 && !motionPolicy.shouldReduceMotion,
                         scale: 0.64,
                         showsCheckOff: false,
                         playsAudio: false
@@ -391,7 +397,7 @@ struct OnboardingView: View {
                 ForEach([(0, "Blink"), (1, "Posture"), (2, "Stand-Up")], id: \.0) { idx, label in
                     let active = focusedWellnessDemo == idx
                     Button {
-                        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : MotionTokens.onboardingWelcomeLogo) {
+                        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeLogo) {
                             focusedWellnessDemo = idx
                         }
                         let cue: AcousticCue = idx == 0 ? .blink : (idx == 1 ? .posture : .standUp)
@@ -399,18 +405,19 @@ struct OnboardingView: View {
                     } label: {
                         Text(label)
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(active ? .white : Color.white.opacity(0.68))
+                            .foregroundStyle(active ? .white : Color.white.opacity(0.76))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(active ? Color(red: 0.91, green: 0.43, blue: 0.56).opacity(0.30) : Color.white.opacity(0.08)))
+                            .background(Capsule().fill(active ? DesignTokens.accentMagenta.opacity(0.30) : Color.white.opacity(0.08)))
                             .overlay(
                                 Capsule().strokeBorder(
-                                    active ? Color(red: 0.91, green: 0.43, blue: 0.56) : Color.white.opacity(0.18),
+                                    active ? DesignTokens.accentMagenta : Color.white.opacity(0.18),
                                     lineWidth: active ? 1.5 : 1
                                 )
                             )
                     }
-                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
         }
@@ -432,32 +439,60 @@ struct OnboardingView: View {
         let cardScale: CGFloat = isFocused ? 1.0 : 0.82
 
         return VStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.black.opacity(0.35))
-                stage()
-                    .previewAnimationGate(forPreview: true, forcePlay: isFocused)
-                    .allowsHitTesting(false)
-            }
-            .frame(height: 136)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.white.opacity(0.74))
-                        .lineLimit(1)
+            Button {
+                if !isFocused {
+                    withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeLogo) {
+                        focusedWellnessDemo = index
+                    }
+                    SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
                 }
-                Spacer()
-                HiddenLabelToggle("Enable \(title) reminder", isOn: isEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .tint(accent)
+            } label: {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.black.opacity(0.35))
+                    stage()
+                        .previewAnimationGate(forPreview: true, forcePlay: isFocused && !motionPolicy.shouldReduceMotion)
+                        .allowsHitTesting(false)
+                }
+                .frame(height: 136)
             }
-            .opacity(isFocused ? 1.0 : 0.0)
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 16))
+            .accessibilityLabel("\(title) demo, \(subtitle)")
+            .accessibilityAddTraits(isFocused ? .isSelected : [])
+
+            if isFocused {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.white.opacity(0.74))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    HiddenLabelToggle("Enable \(title) reminder", isOn: isEnabled)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .tint(accent)
+                }
+            } else {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.white.opacity(0.74))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .opacity(0.0)
+                .accessibilityHidden(true)
+            }
         }
         .padding(14)
         .frame(width: 256)
@@ -486,18 +521,10 @@ struct OnboardingView: View {
         .shadow(color: .black.opacity(isFocused ? 0.42 : 0.24), radius: isFocused ? 22 : 12, x: 0, y: 10)
         .scaleEffect(cardScale)
         .offset(x: offsetX)
-        .rotationEffect(.degrees(a11y.isReduceMotionEnabled ? 0 : angleDeg), anchor: .bottom)
+        .rotationEffect(.degrees(motionPolicy.shouldReduceMotion ? 0 : angleDeg), anchor: .bottom)
         .opacity(isFocused ? 1.0 : 0.56)
         .zIndex(isFocused ? 2 : 1)
-        .animation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo, value: focusedWellnessDemo)
-        .onTapGesture {
-            if !isFocused {
-                withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.onboardingWelcomeLogo) {
-                    focusedWellnessDemo = index
-                }
-                SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
-            }
-        }
+        .animation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeLogo, value: focusedWellnessDemo)
     }
 
     // MARK: - Step 3: Break Screen Style Picker with Live Preview
@@ -512,6 +539,7 @@ struct OnboardingView: View {
                     isShown: stepAppeared,
                     staggerStep: 0.025
                 )
+                .accessibilityFocused($isStepHeadingFocused)
                 Text("Switch between full atmospheric shaders and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
@@ -522,12 +550,12 @@ struct OnboardingView: View {
                 let isCover = coordinator.settings.breakScreenStyle == .cover
                 VStack(spacing: 10) {
                     Button {
-                        withAnimation(MotionTokens.settingsGridAndStep) {
+                        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                             coordinator.settings.breakScreenStyle = .cover
                         }
                     } label: {
                         ZStack {
-                            AnimatedBackgroundView(preset: selectedAnimatedPreset, isAnimating: isCover)
+                            AnimatedBackgroundView(preset: selectedAnimatedPreset, isAnimating: isCover && !motionPolicy.shouldReduceMotion)
                             VStack(spacing: 6) {
                                 Circle()
                                     .strokeBorder(Color.white.opacity(0.8), lineWidth: 2)
@@ -541,7 +569,9 @@ struct OnboardingView: View {
                         .frame(height: 152)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
+                    .accessibilityLabel("Cover Screen break style")
+                    .accessibilityAddTraits(isCover ? .isSelected : [])
 
                     HStack {
                         Text("Cover Screen")
@@ -560,7 +590,9 @@ struct OnboardingView: View {
                                         .frame(width: 16, height: 16)
                                         .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
+                                .accessibilityLabel("\(preset.displayName) animated background")
+                                .accessibilityAddTraits(active ? .isSelected : [])
                                 .help(preset.displayName)
                             }
                         }
@@ -577,7 +609,7 @@ struct OnboardingView: View {
                 let isSplit = coordinator.settings.breakScreenStyle == .splitScreen
                 VStack(spacing: 10) {
                     Button {
-                        withAnimation(MotionTokens.settingsGridAndStep) {
+                        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                             coordinator.settings.breakScreenStyle = .splitScreen
                         }
                     } label: {
@@ -597,7 +629,9 @@ struct OnboardingView: View {
                         .frame(height: 152)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
+                    .accessibilityLabel("Split Screen break style")
+                    .accessibilityAddTraits(isSplit ? .isSelected : [])
 
                     HStack {
                         Text("Split Screen")
@@ -616,7 +650,9 @@ struct OnboardingView: View {
                                         .frame(width: 16, height: 16)
                                         .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
+                                .accessibilityLabel("\(tex.displayName) split texture")
+                                .accessibilityAddTraits(active ? .isSelected : [])
                                 .help(tex.displayName)
                             }
                         }
@@ -645,6 +681,7 @@ struct OnboardingView: View {
                     isShown: stepAppeared,
                     staggerStep: 0.025
                 )
+                .accessibilityFocused($isStepHeadingFocused)
                 Text("Everything runs locally on your Mac. Optional permissions unlock extra polish.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
@@ -726,14 +763,14 @@ struct OnboardingView: View {
                 GlassOrbView(
                     size: CGSize(width: 96, height: 96),
                     cornerRadius: 48,
-                    wobbles: !a11y.isReduceMotionEnabled,
+                    wobbles: !motionPolicy.shouldReduceMotion,
                     isExpanded: true,
-                    topGlowColor: DesignTokens.accentMint,
+                    topGlowColor: DesignTokens.overlayMint,
                     bottomGlowColor: DesignTokens.accentTeal,
                     content: {
                         Image(systemName: "checkmark")
                             .font(.system(size: 38, weight: .bold, design: .rounded))
-                            .foregroundStyle(DesignTokens.accentMint)
+                            .foregroundStyle(DesignTokens.overlayMint)
                     }
                 )
             }
@@ -746,6 +783,7 @@ struct OnboardingView: View {
                     isShown: stepAppeared,
                     staggerStep: 0.03
                 )
+                .accessibilityFocused($isStepHeadingFocused)
                 Text("Look for the calm eye icon in your menu bar to check your Screen Score, trigger a quick break, or open Settings anytime.")
                     .font(.system(size: 14))
                     .foregroundStyle(Color.white.opacity(0.76))
@@ -774,7 +812,7 @@ struct OnboardingView: View {
                 .background(Capsule(style: .continuous).fill(Color.white.opacity(0.14)))
                 .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
         }
     }
 
@@ -784,7 +822,7 @@ struct OnboardingView: View {
         HStack {
             if step > 0 {
                 Button {
-                    withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.onboardingWelcomeButton) {
+                    withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeButton) {
                         step -= 1
                     }
                 } label: {
@@ -800,7 +838,7 @@ struct OnboardingView: View {
                     .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
                     .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
-                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             } else {
                 Text("Step 1 of \(totalSteps)")
                     .font(.system(size: 11.5, weight: .medium, design: .rounded))
@@ -815,7 +853,7 @@ struct OnboardingView: View {
                     SoundEngine.shared.playCue(.reminderTicked, volume: 0.65, respectsSyncDelay: false)
                     onFinish()
                 } else {
-                    withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.onboardingWelcomeButton) {
+                    withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeButton) {
                         step += 1
                     }
                     SoundEngine.shared.playCue(.holdOrbTap, volume: 0.45, respectsSyncDelay: false)
@@ -827,16 +865,16 @@ struct OnboardingView: View {
                     Image(systemName: step == totalSteps - 1 ? "checkmark" : "arrow.right")
                         .font(.system(size: 11.5, weight: .bold))
                 }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
+                .foregroundStyle(DesignTokens.ctaInk)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
+                        .fill(DesignTokens.ctaTeal)
                         .shadow(color: DesignTokens.accentMint.opacity(0.32), radius: 12, x: 0, y: 4)
                 )
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             .keyboardShortcut(.defaultAction)
         }
     }
@@ -845,14 +883,14 @@ struct OnboardingView: View {
 
     private func triggerOnboardingLogoEasterEgg() {
         onboardingTrackIndex = (onboardingTrackIndex % 4) + 1
-        withAnimation(MotionTokens.onboardingWelcomeQuick) {
+        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeQuick) {
             riseNoteTrigger &+= 1
         }
         SoundEngine.shared.playOnboardingTrack(
             onboardingTrackIndex,
             volume: 0.8,
             onBeat: { _ in
-                guard !a11y.isReduceMotionEnabled else { return }
+                guard !motionPolicy.shouldReduceMotion else { return }
                 withAnimation(MotionTokens.onboardingWelcomeQuick) {
                     logoBeatPulse = 1.07
                 }
@@ -930,7 +968,7 @@ struct OnboardingView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.white.opacity(0.18)))
-                    .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                    .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
             }
         }
         .padding(12)

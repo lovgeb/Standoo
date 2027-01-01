@@ -31,6 +31,7 @@ struct CustomReminderFoldView: View {
     var onCapsuleWidth: ((CGFloat) -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -130,34 +131,55 @@ struct CustomReminderFoldView: View {
         let checkmarkSize: CGFloat = OpticalCapabilities.supportsNativeLiquidGlass ? 34.0 : 30.0
         let morphCorner = min(size.width, size.height) * 0.5
 
+        let reducedMotion = motionPolicy.shouldReduceMotion
+        let displayTitle = title.isEmpty ? "Wellness Reminder" : title
+        let orbAccessibilityLabel: String = {
+            if isMinimized {
+                return "\(displayTitle) reminder, folded"
+            }
+            return message.isEmpty ? "\(displayTitle) reminder" : "\(displayTitle) reminder. \(message)"
+        }()
+        let orbAccessibilityHint: String = {
+            if isMinimized {
+                return "Activate to expand reminder."
+            }
+            return staysUntilCheckedOff ? "Activate to mark as done." : "Activate to dismiss reminder."
+        }()
+
         ZStack {
             // SoftOpeningMask + Optical Glass capsule
             GlassOrbView(
                 size: size,
                 cornerRadius: morphCorner,
-                wobbles: !a11y.isReduceMotionEnabled && isMinimized && !isTicked,
+                wobbles: !reducedMotion && isMinimized && !isTicked,
                 isExpanded: !isMinimized,
                 isInteractive: true,
-                topGlowColor: isTicked ? DesignTokens.accentMint : DesignTokens.accentOrchid,
+                topGlowColor: isTicked ? DesignTokens.overlayMint : DesignTokens.accentOrchid,
                 bottomGlowColor: isTicked ? DesignTokens.accentTeal : DesignTokens.accentWarmAmber,
                 showAmbientLight: unfoldProgress > 0.05,
                 rippleTrigger: rippleTrigger,
-                onTap: handlePrimaryTap
+                onTap: handlePrimaryTap,
+                accessibilityLabel: orbAccessibilityLabel,
+                accessibilityHint: orbAccessibilityHint
             ) {
                 ZStack {
-                    // GradientFace scale-compensated dark backing (darkened to preserve ≥4.5:1 AA contrast over warm lower aura)
+                    // GradientFace scale-compensated dark backing (WCAG AA >= 4.5:1 over #FFFFFF windows)
                     RoundedRectangle(cornerRadius: morphCorner, style: .continuous)
-                        .fill(Color.black.opacity(colorScheme == .dark ? 0.34 : 0.78))
+                        .fill(
+                            DesignTokens.wellnessScrim(
+                                highContrast: a11y.isIncreaseContrastEnabled || a11y.isReduceTransparencyEnabled
+                            )
+                        )
                         .padding(2)
                         .scaleEffect(faceScale)
                         .opacity(unfoldProgress > 0.02 ? 1.0 : 0.0)
 
                     // Highlight sweep on check-off (`easeOut(0.36, delay: 0.12)`)
-                    if isTicked {
+                    if isTicked && !reducedMotion {
                         LinearGradient(
                             colors: [
                                 .clear,
-                                DesignTokens.accentMint.opacity(0.45),
+                                DesignTokens.overlayMint.opacity(0.45),
                                 .clear
                             ],
                             startPoint: UnitPoint(x: highlightSweep - 0.25, y: 0.0),
@@ -170,16 +192,17 @@ struct CustomReminderFoldView: View {
                     if isTicked {
                         Image(systemName: "checkmark")
                             .font(.system(size: checkmarkSize * min(1.0, scale), weight: .bold, design: .rounded))
-                            .foregroundStyle(DesignTokens.accentMint)
-                            .accessibilityHidden(true)
+                            .foregroundStyle(DesignTokens.overlayMint)
+                            .decorativeAccessibilityHidden()
                             .transition(.scale.combined(with: .opacity))
                     } else if isMinimized {
                         // Docked breathing Hold orb
                         Image(systemName: symbolName)
                             .font(.system(size: 20 * min(1.0, scale), weight: .semibold))
-                            .foregroundStyle(DesignTokens.accentMint)
+                            .foregroundStyle(DesignTokens.overlayMint)
                             .offset(y: companionYOffset)
-                            .scaleEffect(breathingScale)
+                            .scaleEffect(reducedMotion ? 1.0 : breathingScale)
+                            .decorativeAccessibilityHidden()
                             .transition(.opacity.combined(with: .scale(scale: 0.75)))
                     } else {
                         // Expanded banner content
@@ -187,18 +210,19 @@ struct CustomReminderFoldView: View {
                             // SymbolFold
                             ZStack {
                                 Circle()
-                                    .fill(DesignTokens.accentTeal.opacity(0.24))
+                                    .fill(DesignTokens.overlayMint.opacity(0.20))
                                     .frame(width: 36 * scale, height: 36 * scale)
                                 Image(systemName: symbolName)
                                     .font(.system(size: 16 * scale, weight: .semibold))
-                                    .foregroundStyle(DesignTokens.accentMint)
+                                    .foregroundStyle(DesignTokens.overlayMint)
                             }
                             .scaleEffect(max(0.0001, faceScale))
+                            .decorativeAccessibilityHidden()
 
                             // StaggerTextEffect title & secondary subtitle
                             VStack(alignment: .leading, spacing: 2) {
                                 StaggerTextEffect(
-                                    text: title.isEmpty ? "Wellness Reminder" : title,
+                                    text: displayTitle,
                                     font: .system(size: 13.5 * scale, weight: .semibold, design: .rounded),
                                     color: .white,
                                     isShown: showText
@@ -206,13 +230,13 @@ struct CustomReminderFoldView: View {
                                 if !message.isEmpty {
                                     Text(message)
                                         .font(.system(size: 11 * scale))
-                                        .foregroundStyle(Color.white.opacity(0.88))
+                                        .foregroundStyle(Color.white.opacity(0.92))
                                         .lineLimit(2)
                                         .fixedSize(horizontal: false, vertical: true)
                                         .opacity(showText ? 1.0 : 0.0)
-                                        .offset(y: showText ? 0 : 4)
+                                        .offset(y: (reducedMotion || showText) ? 0 : 4)
                                         .animation(
-                                            a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.customSecondaryEaseOut,
+                                            reducedMotion ? .easeOut(duration: 0.2) : MotionTokens.customSecondaryEaseOut,
                                             value: showText
                                         )
                                 }
@@ -221,15 +245,11 @@ struct CustomReminderFoldView: View {
                             Spacer(minLength: 4)
 
                             if staysUntilCheckedOff && compactness < 0.35 {
-                                Button(action: triggerCheckOff) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 20 * scale, weight: .semibold))
-                                        .foregroundStyle(DesignTokens.accentMint)
-                                }
-                                .buttonStyle(PressShrinkButtonStyle())
-                                .opacity(showText ? 1.0 : 0.0)
-                                .help("Check off reminder")
-                                .accessibilityLabel("Check off reminder")
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 20 * scale, weight: .semibold))
+                                    .foregroundStyle(DesignTokens.overlayMint)
+                                    .opacity(showText ? 1.0 : 0.0)
+                                    .decorativeAccessibilityHidden()
                             }
                         }
                         .padding(.horizontal, 16 * scale)
@@ -265,22 +285,27 @@ struct CustomReminderFoldView: View {
                 x: 0,
                 y: 2
             )
-            .optionalMatchedGeometry(id: heroID, in: heroNamespace, enabled: !a11y.isReduceMotionEnabled)
+            .optionalMatchedGeometry(id: heroID, in: heroNamespace, enabled: !reducedMotion)
         }
-        .offset(x: isMinimized ? parkOffsetX : 0, y: exitOffset + hoverOffset + (isSteppedAside ? 18 : 0))
+        .offset(
+            x: isMinimized ? parkOffsetX : 0,
+            y: (reducedMotion ? 0 : (exitOffset + hoverOffset + (isSteppedAside ? 18 : 0)))
+        )
         .opacity(isSteppedAside ? 0.72 : 1.0)
-        .scaleEffect(isSteppedAside ? 0.92 : 1.0)
+        .scaleEffect((!reducedMotion && isSteppedAside) ? 0.92 : 1.0)
         .animation(
-            a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover,
+            reducedMotion ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover,
             value: isSteppedAside
         )
         .onHover { hovering in
             isHoveringLocal = hovering
-            hold?.setPointerOver(hovering)
-            withAnimation(
-                a11y.isReduceMotionEnabled ? .easeOut(duration: 0.18) : MotionTokens.customCompactHover
-            ) {
-                hoverOffset = hovering ? -5.0 : 0.0
+            hold?.setPointerOver(hovering || isHoveringExternal)
+            if !reducedMotion {
+                withAnimation(MotionTokens.customCompactHover) {
+                    hoverOffset = hovering ? -5.0 : 0.0
+                }
+            } else {
+                hoverOffset = 0.0
             }
         }
         .onAppear {
@@ -293,16 +318,16 @@ struct CustomReminderFoldView: View {
         .onChange(of: effectivePlaying) { _, active in
             if active {
                 startIfNeeded()
-            } else {
+            } else if forPreview {
                 sequenceTask?.cancel()
                 sequenceTask = nil
                 applyStaticPreviewRest()
-            }
-        }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
+            } else {
                 startIfNeeded()
             }
+        }
+        .onChange(of: motionPolicy.shouldReduceMotion) { _, _ in
+            startIfNeeded()
         }
     }
 
@@ -318,37 +343,45 @@ struct CustomReminderFoldView: View {
     }
 
     private func expandFromOrb() {
+        let reduced = motionPolicy.shouldReduceMotion
         if playsAudio {
             SoundEngine.shared.playCue(.holdOrbTap, volume: soundVolume, respectsSyncDelay: false)
         }
         hold?.isMinimized = false
-        withAnimation(a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionContainer : MotionTokens.customOpen) {
+        withAnimation(reduced ? MotionTokens.reduceMotionContainer : MotionTokens.customOpen) {
             isMinimized = false
             compactness = 0.0
             breathingScale = 1.0
         }
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : MotionTokens.customSecondaryEaseOut) {
+        withAnimation(reduced ? .easeOut(duration: 0.15) : MotionTokens.customSecondaryEaseOut) {
             showText = true
+        }
+        if !forPreview {
+            AccessibilityAnnouncer.shared.announce(
+                WellnessAnnouncementFormatter.customReminderStateAnnouncement(title: title, isExpanded: true),
+                priority: .medium
+            )
         }
     }
 
     private func foldIntoHoldOrb() {
+        let reduced = motionPolicy.shouldReduceMotion
         if playsAudio && !forPreview {
             SoundEngine.shared.playCue(.customFold, volume: soundVolume, respectsSyncDelay: false)
         }
         hold?.isMinimized = true
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.15) : .easeIn(duration: 0.12)) {
+        withAnimation(reduced ? .easeOut(duration: 0.15) : .easeIn(duration: 0.12)) {
             showText = false
         }
         withAnimation(
-            a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover
+            reduced ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover
         ) {
             compactness = 1.0
             isMinimized = true
         }
 
         // Exact LookAway Reduce Motion branch: skip infinite 2.2s breathing loop!
-        if a11y.isReduceMotionEnabled {
+        if reduced {
             withAnimation(MotionTokens.reduceMotionHold) {
                 breathingScale = 1.0
             }
@@ -357,21 +390,36 @@ struct CustomReminderFoldView: View {
                 breathingScale = 1.08
             }
         }
+        if !forPreview {
+            AccessibilityAnnouncer.shared.announce(
+                WellnessAnnouncementFormatter.customReminderStateAnnouncement(title: title, isExpanded: false),
+                priority: .medium
+            )
+        }
     }
 
     private func triggerCheckOff() {
         guard !isTicked else { return }
+        let reduced = motionPolicy.shouldReduceMotion
         sequenceTask?.cancel()
         if playsAudio {
             SoundEngine.shared.playCue(.reminderTicked, volume: soundVolume, respectsSyncDelay: false)
         }
-        withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.18) : MotionTokens.customTicked) {
+        withAnimation(reduced ? .easeOut(duration: 0.18) : MotionTokens.customTicked) {
             isTicked = true
             showText = false
             compactness = 0.65
         }
-        withAnimation(MotionTokens.customReleaseHighlight) {
-            highlightSweep = 1.35
+        if !reduced {
+            withAnimation(MotionTokens.customReleaseHighlight) {
+                highlightSweep = 1.35
+            }
+        }
+        if !forPreview {
+            AccessibilityAnnouncer.shared.announce(
+                WellnessAnnouncementFormatter.customReminderCheckedOffAnnouncement(title: title),
+                priority: .high
+            )
         }
         hold?.release(ticked: true)
         onCheckOff?()
@@ -396,16 +444,17 @@ struct CustomReminderFoldView: View {
     }
 
     private func performExit() async {
+        let reduced = motionPolicy.shouldReduceMotion
         withAnimation(
-            a11y.isReduceMotionEnabled
-                ? .easeInOut(duration: 0.25)
+            reduced
+                ? .easeInOut(duration: 0.22)
                 : MotionTokens.customExitSymmetricCurve(duration: 0.5)
         ) {
-            exitOffset = -72.0
+            exitOffset = reduced ? 0.0 : -72.0
             unfoldProgress = 0.0
             showText = false
         }
-        try? await Task.sleep(nanoseconds: 520_000_000)
+        try? await Task.sleep(nanoseconds: reduced ? 240_000_000 : 520_000_000)
     }
 
     private func applyStaticPreviewRest() {
@@ -424,32 +473,39 @@ struct CustomReminderFoldView: View {
         exitOffset = 0.0
         breathingScale = 1.0
 
-        if a11y.isReduceMotionEnabled {
+        let playbackMode = WellnessPlaybackMode.resolve(
+            forPreview: forPreview,
+            shouldReduceMotion: motionPolicy.shouldReduceMotion || !effectivePlaying,
+            autoDismissDuration: 3.0
+        )
+
+        switch playbackMode {
+        case .staticPreviewRest:
+            applyStaticPreviewRest()
+            return
+        case .staticLiveAutoDismiss(let duration):
             unfoldProgress = 1.0
             compactness = 0.0
             showText = true
             isMinimized = false
-            if playsAudio && !forPreview {
+            if playsAudio {
                 SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
             }
-            if !staysUntilCheckedOff && !forPreview {
+            if !staysUntilCheckedOff {
                 sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
                     guard !Task.isCancelled else { return }
+                    if isHovered { return }
                     await performExit()
+                    guard !Task.isCancelled else { return }
                     onDismiss?()
                 }
             }
             return
-        }
-
-        if !effectivePlaying {
-            applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
+        case .animatedLive, .animatedPreview:
+            sequenceTask = Task { @MainActor in
+                await runChoreographyLoop()
+            }
         }
     }
 

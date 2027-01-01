@@ -178,7 +178,7 @@ struct SettingsRootView: View {
         let isSelected = coordinator.selectedSettingsTab == tab
         let isHovered = hoveredSidebarTab == tab
         return Button {
-            withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.16) : MotionTokens.settingsGridAndStep) {
+            withAnimation(MotionPolicy.shared.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                 coordinator.selectedSettingsTab = tab
             }
         } label: {
@@ -226,7 +226,7 @@ struct SettingsRootView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in

@@ -16,7 +16,7 @@ struct BlinkChoreographyView: View {
     var soundVolume: Double = 0.65
     var onFinished: (() -> Void)?
 
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -49,7 +49,7 @@ struct BlinkChoreographyView: View {
                 GlassOrbView(
                     size: CGSize(width: baseW, height: baseH),
                     cornerRadius: 30,
-                    wobbles: !a11y.isReduceMotionEnabled && showCapsule,
+                    wobbles: !motionPolicy.shouldReduceMotion && showCapsule,
                     isExpanded: showCapsule,
                     isInteractive: true,
                     topGlowColor: DesignTokens.accentOrchid,
@@ -75,7 +75,7 @@ struct BlinkChoreographyView: View {
                             }
                             .opacity(showSmile ? 0.0 : 1.0)
                             .animation(
-                                a11y.isReduceMotionEnabled ? nil : MotionTokens.blinkEyelidFadeOut,
+                                motionPolicy.shouldReduceMotion ? nil : MotionTokens.blinkEyelidFadeOut,
                                 value: showSmile
                             )
 
@@ -89,13 +89,14 @@ struct BlinkChoreographyView: View {
                                 .scaleEffect(showSmile ? 1.0 : 0.45)
                                 .opacity(showSmile ? 1.0 : 0.0)
                                 .animation(
-                                    a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.blinkSmileBounce,
+                                    motionPolicy.shouldReduceMotion ? nil : MotionTokens.blinkSmileBounce,
                                     value: showSmile
                                 )
                         }
                         .padding(12)
                         .scaleEffect(showFace ? 1.0 : 0.0001)
                         .opacity(showFace ? 1.0 : 0.0)
+                        .decorativeAccessibilityHidden()
                     }
                     }
                 )
@@ -121,7 +122,7 @@ struct BlinkChoreographyView: View {
                 StaggerTextEffect(
                     text: message,
                     font: DesignTokens.Typography.caption,
-                    color: Color.white.opacity(0.92),
+                    color: DesignTokens.frostedChipInk(for: colorScheme),
                     isShown: showFace
                 )
                 .padding(.horizontal, 12)
@@ -132,6 +133,12 @@ struct BlinkChoreographyView: View {
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Blink reminder")
+        .accessibilityValue(
+            (message?.isEmpty == false ? message! : "Blink gently to refresh your eyes")
+        )
+        .accessibilityHidden(forPreview)
         .onAppear {
             startIfNeeded()
         }
@@ -139,8 +146,14 @@ struct BlinkChoreographyView: View {
             sequenceTask?.cancel()
             sequenceTask = nil
         }
+        .onChange(of: isHovered) { _, hovering in
+            if !hovering && isResting {
+                isResting = false
+                triggerExit()
+            }
+        }
         .onChange(of: effectivePlaying) { _, active in
-            if active {
+            if active || !forPreview {
                 startIfNeeded()
             } else {
                 sequenceTask?.cancel()
@@ -148,40 +161,42 @@ struct BlinkChoreographyView: View {
                 applyStaticPreviewRest()
             }
         }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
-                startIfNeeded()
-            }
+        .onChange(of: motionPolicy.shouldReduceMotion) { _, _ in
+            startIfNeeded()
         }
     }
 
     private func startIfNeeded() {
         sequenceTask?.cancel()
-        if a11y.isReduceMotionEnabled {
+        let mode = WellnessPlaybackMode.resolve(
+            forPreview: forPreview,
+            shouldReduceMotion: motionPolicy.shouldReduceMotion || !effectivePlaying,
+            autoDismissDuration: 2.6
+        )
+        switch mode {
+        case .staticLiveAutoDismiss(let duration):
             showCapsule = true
             showFace = true
             blinkEyes = false
             showSmile = true
-            if !forPreview {
-                if playsAudio {
-                    SoundEngine.shared.playCue(.blink, volume: soundVolume, respectsSyncDelay: false)
-                }
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_600_000_000)
-                    guard !Task.isCancelled else { return }
-                    onFinished?()
-                }
+            if playsAudio {
+                SoundEngine.shared.playCue(.blink, volume: soundVolume, respectsSyncDelay: false)
             }
-            return
-        }
-
-        if !effectivePlaying {
+            sequenceTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                if isHovered {
+                    isResting = true
+                    return
+                }
+                onFinished?()
+            }
+        case .staticPreviewRest:
             applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
+        case .animatedLive, .animatedPreview:
+            sequenceTask = Task { @MainActor in
+                await runChoreographyLoop()
+            }
         }
     }
 
@@ -333,6 +348,11 @@ struct BlinkChoreographyView: View {
     }
 
     private func performExit() async {
+        if motionPolicy.shouldReduceMotion {
+            showFace = false
+            showCapsule = false
+            return
+        }
         withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
             showFace = false
         }

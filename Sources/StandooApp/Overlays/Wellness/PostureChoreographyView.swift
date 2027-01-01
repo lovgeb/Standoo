@@ -18,6 +18,7 @@ struct PostureChoreographyView: View {
     var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
 
@@ -78,10 +79,12 @@ struct PostureChoreographyView: View {
                         .padding(.vertical, 24)
                         .scaleEffect(showArrow ? (expandCapsule ? 1.06 : 1.0) : 0.0001)
                         .opacity(showArrow ? 1.0 : 0.0)
+                        .decorativeAccessibilityHidden()
                     }
                     }
                 )
                 .scaleEffect(showCapsule ? 1.0 : 0.0001)
+                .opacity(showCapsule ? 1.0 : 0.0)
                 .shadow(
                     color: .black.opacity(showCapsule ? 0.25 : 0.0),
                     radius: 30,
@@ -91,26 +94,25 @@ struct PostureChoreographyView: View {
             }
             .frame(width: baseSize, height: 146)
             .scaleEffect(scale)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Posture reminder")
+            .accessibilityValue(message ?? "Sit tall and relax your shoulders")
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting {
-                    isResting = false
-                    triggerExit()
-                }
             }
 
             if let message, !message.isEmpty, !forPreview {
                 StaggerTextEffect(
                     text: message,
                     font: DesignTokens.Typography.caption,
-                    color: Color.white.opacity(0.92),
+                    color: DesignTokens.frostedChipInk(for: colorScheme),
                     isShown: showArrow
                 )
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .frostedCaptionChip(showsDropShadow: true)
                 .opacity(showCapsule ? 1.0 : 0.0)
-                .offset(y: showArrow ? 0 : 6)
+                .offset(y: (motionPolicy.shouldReduceMotion || showArrow) ? 0 : 6)
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
@@ -121,50 +123,66 @@ struct PostureChoreographyView: View {
             sequenceTask?.cancel()
             sequenceTask = nil
         }
+        .onChange(of: isHovered) { _, hovering in
+            if !hovering && isResting {
+                isResting = false
+                triggerExit()
+            }
+        }
         .onChange(of: effectivePlaying) { _, active in
             if active {
                 startIfNeeded()
-            } else {
+            } else if forPreview {
                 sequenceTask?.cancel()
                 sequenceTask = nil
                 applyStaticPreviewRest()
-            }
-        }
-        .onChange(of: a11y.isReduceMotionEnabled) { _, _ in
-            if effectivePlaying {
+            } else {
                 startIfNeeded()
             }
+        }
+        .onChange(of: motionPolicy.shouldReduceMotion) { _, _ in
+            startIfNeeded()
         }
     }
 
     private func startIfNeeded() {
         sequenceTask?.cancel()
-        if a11y.isReduceMotionEnabled {
+        let playbackMode = WellnessPlaybackMode.resolve(
+            forPreview: forPreview,
+            shouldReduceMotion: motionPolicy.shouldReduceMotion || !effectivePlaying,
+            autoDismissDuration: 2.6
+        )
+
+        switch playbackMode {
+        case .staticPreviewRest:
+            applyStaticPreviewRest()
+            return
+        case .staticLiveAutoDismiss(let duration):
             showCapsule = true
             showArrow = true
             expandCapsule = false
             moveArrow = true
             openArrow = true
-            if !forPreview {
-                if playsAudio {
-                    SoundEngine.shared.playCue(.posture, volume: soundVolume, respectsSyncDelay: false)
+            isResting = false
+            if playsAudio {
+                SoundEngine.shared.playCue(.posture, volume: soundVolume, respectsSyncDelay: false)
+            }
+            sequenceTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                if isHovered {
+                    isResting = true
+                    return
                 }
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_600_000_000)
-                    guard !Task.isCancelled else { return }
-                    onFinished?()
-                }
+                await performExit()
+                guard !Task.isCancelled else { return }
+                onFinished?()
             }
             return
-        }
-
-        if !effectivePlaying {
-            applyStaticPreviewRest()
-            return
-        }
-
-        sequenceTask = Task { @MainActor in
-            await runChoreographyLoop()
+        case .animatedLive, .animatedPreview:
+            sequenceTask = Task { @MainActor in
+                await runChoreographyLoop()
+            }
         }
     }
 
@@ -259,6 +277,14 @@ struct PostureChoreographyView: View {
     }
 
     private func performExit() async {
+        if motionPolicy.shouldReduceMotion {
+            withAnimation(.easeOut(duration: 0.18)) {
+                showArrow = false
+                showCapsule = false
+            }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            return
+        }
         withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
             showArrow = false
             openArrow = false

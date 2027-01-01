@@ -408,10 +408,10 @@ enum OnboardingAtmospherePalette: Sendable {
 struct OnboardingAtmosphericMetalView: View {
     var palette: OnboardingAtmospherePalette = .blended
     var isAnimating: Bool = true
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
 
     var body: some View {
-        let effectiveAnimating = isAnimating && !a11y.isReduceMotionEnabled
+        let effectiveAnimating = isAnimating && !motionPolicy.shouldReduceMotion
         Group {
             if MetalShaderLibrary.shared.isAvailable {
                 OnboardingMetalRepresentable(
@@ -564,11 +564,11 @@ struct ChromaticRippleView: View {
     var delay: Double = MotionTokens.rippleTriggerDelay
     var duration: Double = MotionTokens.rippleDuration
     var intensity: Double = 1.0
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
 
     var body: some View {
         Group {
-            if a11y.isReduceMotionEnabled || trigger <= 0 {
+            if motionPolicy.shouldReduceMotion || trigger <= 0 {
                 Color.clear
             } else if MetalShaderLibrary.shared.isAvailable {
                 ChromaticRippleMetalRepresentable(
@@ -796,10 +796,10 @@ private struct ChromaticRippleCanvasFallback: View {
 struct AtmosphericGradientMetalView: View {
     let preset: AnimatedBackgroundPreset
     var isAnimating: Bool = true
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
 
     var body: some View {
-        let active = isAnimating && !a11y.isReduceMotionEnabled
+        let active = isAnimating && !motionPolicy.shouldReduceMotion
         if MetalShaderLibrary.shared.isAvailable {
             AtmosphericMetalRepresentable(
                 presetIndex: Self.presetIndex(for: preset),

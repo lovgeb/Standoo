@@ -4,26 +4,26 @@ import SwiftUI
 /// Shared NSPanel subclass supporting configurable keyboard focus, Escape handling,
 /// and key-status callbacks for pausing auto-dismiss timers while focused.
 @MainActor
-final class AccessibleOverlayPanel: NSPanel {
-    var allowsKeyFocus: Bool = false
-    var allowsMainFocus: Bool = false
-    var onEscape: (() -> Void)?
-    var onKeyDown: ((NSEvent) -> Bool)?
-    var onKeyStatusChanged: ((Bool) -> Void)?
+public class AccessibleOverlayPanel: NSPanel {
+    public var allowsKeyFocus: Bool = false
+    public var allowsMainFocus: Bool = false
+    public var onEscape: (() -> Void)?
+    public var onKeyDown: ((NSEvent) -> Bool)?
+    public var onKeyStatusChanged: ((Bool) -> Void)?
 
-    override var canBecomeKey: Bool {
+    public override var canBecomeKey: Bool {
         allowsKeyFocus
     }
 
-    override var canBecomeMain: Bool {
+    public override var canBecomeMain: Bool {
         allowsMainFocus
     }
 
-    override func cancelOperation(_ sender: Any?) {
+    public override func cancelOperation(_ sender: Any?) {
         onEscape?()
     }
 
-    override func keyDown(with event: NSEvent) {
+    public override func keyDown(with event: NSEvent) {
         // Key code 53 is Escape on macOS.
         if event.keyCode == 53, let onEscape = onEscape {
             onEscape()
@@ -35,12 +35,12 @@ final class AccessibleOverlayPanel: NSPanel {
         super.keyDown(with: event)
     }
 
-    override func becomeKey() {
+    public override func becomeKey() {
         super.becomeKey()
         onKeyStatusChanged?(true)
     }
 
-    override func resignKey() {
+    public override func resignKey() {
         super.resignKey()
         onKeyStatusChanged?(false)
     }

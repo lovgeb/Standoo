@@ -223,7 +223,7 @@ struct SmartPauseSettingsView: View {
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .foregroundStyle(DesignTokens.accentTeal)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                     }
                 },
                 content: {
@@ -287,7 +287,7 @@ struct SmartPauseSettingsView: View {
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .foregroundStyle(DesignTokens.accentTeal)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                     }
                 },
                 content: {
@@ -366,7 +366,7 @@ struct SmartPauseSettingsView: View {
                                         .font(.system(size: 12))
                                         .foregroundStyle(.secondary)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                             }
                             .padding(.vertical, 8)
                             .contextMenu {

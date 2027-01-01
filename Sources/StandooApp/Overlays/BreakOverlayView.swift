@@ -10,7 +10,16 @@ struct BreakOverlayView: View {
     let onLockScreen: () -> Void
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
 
+    private enum OverlayControlFocus: Hashable {
+        case primaryAction
+        case holdToSkip
+        case postpone
+        case lockScreen
+    }
+
+    @FocusState private var focusedControl: OverlayControlFocus?
     @State private var breathePhase: Bool = false
     @State private var controlsOpacity: Double = 1.0
     @State private var controlsHideTask: Task<Void, Never>?
@@ -26,18 +35,18 @@ struct BreakOverlayView: View {
     private var accentColor: Color {
         switch session.kind {
         case .standUp: return DesignTokens.accentIndigo
-        case .long: return DesignTokens.accentTeal
-        case .planned: return DesignTokens.accentAmber
-        case .short, .custom: return DesignTokens.accentMint
+        case .long: return DesignTokens.overlayMint
+        case .planned: return DesignTokens.overlayAmber
+        case .short, .custom: return DesignTokens.overlayMint
         }
     }
 
     private var secondaryAccentColor: Color {
         switch session.kind {
         case .standUp: return DesignTokens.accentOrchid
-        case .long: return DesignTokens.accentMint
-        case .planned: return DesignTokens.accentWarmAmber
-        case .short, .custom: return DesignTokens.accentTeal
+        case .long: return DesignTokens.overlayMint
+        case .planned: return DesignTokens.overlayAmber
+        case .short, .custom: return DesignTokens.overlayMint
         }
     }
 
@@ -57,7 +66,13 @@ struct BreakOverlayView: View {
     }
 
     private var shouldAnimateMotion: Bool {
-        !a11y.isReduceMotionEnabled && !settings.pauseAnimations
+        !motionPolicy.shouldReduceMotion && !settings.pauseAnimations
+    }
+
+    private var coverScrimOpacity: Double {
+        (a11y.isIncreaseContrastEnabled || a11y.isReduceTransparencyEnabled)
+            ? SemanticColorCatalog.coverScrimHighContrastOpacity
+            : SemanticColorCatalog.coverScrimOpacity
     }
 
     var body: some View {
@@ -83,6 +98,7 @@ struct BreakOverlayView: View {
             }
         }
         .ignoresSafeArea()
+        .preferredColorScheme(.dark)
         .onAppear {
             if shouldAnimateMotion {
                 withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
@@ -90,6 +106,19 @@ struct BreakOverlayView: View {
                 }
             }
             revealControlsTemporarily(initialDelay: 3.4)
+        }
+        .onChange(of: shouldAnimateMotion) { _, canAnimate in
+            if !canAnimate {
+                breathePhase = false
+            }
+        }
+        .onChange(of: focusedControl) { _, newFocus in
+            if newFocus != nil {
+                controlsHideTask?.cancel()
+                controlsOpacity = 1.0
+            } else {
+                revealControlsTemporarily(initialDelay: 2.5)
+            }
         }
         .onDisappear {
             controlsHideTask?.cancel()
@@ -103,11 +132,18 @@ struct BreakOverlayView: View {
             revealControlsTemporarily(initialDelay: 3.4)
         }
         .onChange(of: model.lockFeedbackPulseCount) { _, _ in
-            withAnimation(.easeOut(duration: 0.14)) {
+            if shouldAnimateMotion {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    lockBadgePulsing = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                    withAnimation(.easeIn(duration: 0.18)) {
+                        lockBadgePulsing = false
+                    }
+                }
+            } else {
                 lockBadgePulsing = true
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-                withAnimation(.easeIn(duration: 0.18)) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                     lockBadgePulsing = false
                 }
             }
@@ -204,7 +240,7 @@ struct BreakOverlayView: View {
                     .resizable()
                     .scaledToFill()
                     .blur(radius: CGFloat(14 + settings.blurIntensity * 34))
-                    .overlay(Color(red: 0.03, green: 0.05, blue: 0.09).opacity(0.42))
+                    .overlay(DesignTokens.overlayScrimBase.opacity(coverScrimOpacity))
             } else {
                 AnimatedBackgroundView(preset: .aurora, isAnimating: shouldAnimateMotion)
             }
@@ -216,7 +252,7 @@ struct BreakOverlayView: View {
                     .resizable()
                     .scaledToFill()
                     .blur(radius: CGFloat(settings.blurIntensity * 22))
-                    .overlay(Color.black.opacity(0.38))
+                    .overlay(DesignTokens.overlayScrimBase.opacity(coverScrimOpacity))
             } else {
                 AnimatedBackgroundView(preset: .oceanDrift, isAnimating: shouldAnimateMotion)
             }
@@ -421,7 +457,7 @@ struct BreakOverlayView: View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .stroke(Color.white.opacity(0.14), lineWidth: 2.5)
+                    .stroke(DesignTokens.overlayRingTrack, lineWidth: 2.5)
                     .frame(width: isCompact ? 110 : 148, height: isCompact ? 110 : 148)
                 Circle()
                     .trim(from: 0, to: CGFloat(session.progress))
@@ -472,11 +508,11 @@ struct BreakOverlayView: View {
                 Text("PREVIEW MODE")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .tracking(1.4)
-                    .foregroundStyle(DesignTokens.accentAmber)
+                    .foregroundStyle(DesignTokens.overlayAmber)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.accentAmber.opacity(0.40), lineWidth: 1))
+                    .background(Capsule(style: .continuous).fill(DesignTokens.overlayScrimBase.opacity(0.75)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.overlayAmber.opacity(0.65), lineWidth: 1))
             } else if session.isTriggeredByURL && session.isCustom {
                 Label("Triggered via URL", systemImage: "link")
                     .font(.system(size: 11, weight: .medium))
@@ -638,7 +674,7 @@ struct BreakOverlayView: View {
             let trackWidth: CGFloat = isCompact ? 260 : 340
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.20))
+                    .fill(DesignTokens.overlayRingTrack)
                     .frame(width: trackWidth, height: 5)
                 Capsule(style: .continuous)
                     .fill(
@@ -673,11 +709,13 @@ struct BreakOverlayView: View {
             HStack(spacing: 8) {
                 if session.isPreview || session.isCustom || session.canEndEarly {
                     pillActionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", isPrimary: true, action: onEndEarly)
+                        .focused($focusedControl, equals: .primaryAction)
                 } else if settings.skipDifficulty == .hardcore {
                     lockBadge(title: "Break Locked", icon: "lock.fill")
                 } else if session.canSkip {
                     if settings.skipDifficulty == .balanced && !model.escapeConfirmArmed {
                         holdToSkipControl
+                            .focused($focusedControl, equals: .holdToSkip)
                     } else {
                         pillActionButton(
                             title: model.escapeConfirmArmed ? "Press Esc Again" : "Skip Break",
@@ -686,15 +724,17 @@ struct BreakOverlayView: View {
                             isPrimary: model.escapeConfirmArmed,
                             action: onSkip
                         )
+                        .focused($focusedControl, equals: .primaryAction)
                     }
                     if model.canPostpone {
                         pillActionButton(title: "+5m", icon: "clock.arrow.circlepath", keyHint: nil, isPrimary: false, action: onPostponeFive)
+                            .focused($focusedControl, equals: .postpone)
                     }
                 } else {
                     HStack(spacing: 8) {
                         ZStack {
                             Circle()
-                                .stroke(Color.white.opacity(0.18), lineWidth: 2)
+                                .stroke(DesignTokens.overlayRingTrack, lineWidth: 2)
                                 .frame(width: 18, height: 18)
                             Circle()
                                 .trim(from: 0, to: CGFloat(unlockProgress))
@@ -706,27 +746,28 @@ struct BreakOverlayView: View {
                         Text("Skip in \(session.skipUnlockRemaining)s")
                             .font(.system(size: 12.5, weight: .medium, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(lockBadgePulsing ? DesignTokens.accentAmber : .white.opacity(0.84))
+                            .foregroundStyle(lockBadgePulsing ? DesignTokens.overlayAmber : .white.opacity(0.92))
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .scaleEffect(lockBadgePulsing ? 1.05 : 1.0)
+                    .scaleEffect(shouldAnimateMotion && lockBadgePulsing ? 1.05 : 1.0)
                 }
 
                 if !session.isPreview {
                     Rectangle()
-                        .fill(Color.white.opacity(0.16))
+                        .fill(Color.white.opacity(0.24))
                         .frame(width: 1, height: 20)
                         .padding(.horizontal, 2)
 
                     Button(action: onLockScreen) {
                         Image(systemName: "lock.display")
                             .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.86))
+                            .foregroundStyle(.white.opacity(0.92))
                             .frame(width: 32, height: 32)
-                            .background(Circle().fill(Color.white.opacity(0.10)))
+                            .background(Circle().fill(Color.white.opacity(0.12)))
                     }
                     .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+                    .focused($focusedControl, equals: .lockScreen)
                     .help("Lock Mac Screen")
                     .accessibilityLabel("Lock Mac Screen")
                 }
@@ -734,13 +775,13 @@ struct BreakOverlayView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .opticalGlassCapsule(.clear, interactive: true, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: false)
-            .opacity(isHoldingSkip || session.isPreview ? 1.0 : controlsOpacity)
-            .animation(.easeInOut(duration: 0.35), value: controlsOpacity)
+            .opacity(isHoldingSkip || session.isPreview || focusedControl != nil ? 1.0 : controlsOpacity)
+            .animation(shouldAnimateMotion ? .easeInOut(duration: 0.35) : nil, value: controlsOpacity)
 
             if model.escapeConfirmArmed {
                 Text("Press Esc again within 1.5s to skip this break")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(DesignTokens.accentAmber)
+                    .foregroundStyle(DesignTokens.overlayAmber)
                     .transition(.opacity)
             }
         }
@@ -751,18 +792,18 @@ struct BreakOverlayView: View {
         Label(title, systemImage: icon)
             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
             .monospacedDigit()
-            .foregroundStyle(lockBadgePulsing ? DesignTokens.accentAmber : .white.opacity(0.86))
+            .foregroundStyle(lockBadgePulsing ? DesignTokens.overlayAmber : .white.opacity(0.92))
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
                 Capsule(style: .continuous)
-                    .fill(lockBadgePulsing ? DesignTokens.accentAmber.opacity(0.22) : Color.clear)
+                    .fill(lockBadgePulsing ? DesignTokens.overlayAmber.opacity(0.22) : Color.clear)
             )
             .overlay(
                 Capsule(style: .continuous)
-                    .strokeBorder(lockBadgePulsing ? DesignTokens.accentAmber.opacity(0.85) : Color.clear, lineWidth: 1.5)
+                    .strokeBorder(lockBadgePulsing ? DesignTokens.overlayAmber.opacity(0.85) : Color.clear, lineWidth: 1.5)
             )
-            .scaleEffect(lockBadgePulsing ? 1.06 : 1.0)
+            .scaleEffect(shouldAnimateMotion && lockBadgePulsing ? 1.06 : 1.0)
     }
 
     private var unlockProgress: Double {
@@ -772,42 +813,45 @@ struct BreakOverlayView: View {
     }
 
     private var holdToSkipControl: some View {
-        HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .stroke(Color.white.opacity(0.22), lineWidth: 2.2)
-                    .frame(width: 20, height: 20)
-                Circle()
-                    .trim(from: 0, to: skipHoldProgress)
-                    .stroke(
-                        LinearGradient(colors: [accentColor, .white], startPoint: .topLeading, endPoint: .bottomTrailing),
-                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
-                    )
-                    .frame(width: 20, height: 20)
-                    .rotationEffect(.degrees(-90))
-                Image(systemName: "forward.fill")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .decorativeAccessibilityHidden()
+        Button(action: onSkip) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .stroke(DesignTokens.overlayRingTrack, lineWidth: 2.2)
+                        .frame(width: 20, height: 20)
+                    Circle()
+                        .trim(from: 0, to: skipHoldProgress)
+                        .stroke(
+                            LinearGradient(colors: [accentColor, .white], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                        )
+                        .frame(width: 20, height: 20)
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .decorativeAccessibilityHidden()
+                }
+                Text(isHoldingSkip ? "Keep holding…" : "Hold to Skip")
+                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.95))
             }
-            Text(isHoldingSkip ? "Keep holding…" : "Hold to Skip")
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.94))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isHoldingSkip ? accentColor.opacity(0.24) : Color.white.opacity(0.14))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isHoldingSkip ? accentColor.opacity(0.65) : Color.white.opacity(0.32), lineWidth: 1)
+            )
+            .scaleEffect(shouldAnimateMotion && isHoldingSkip ? 0.96 : 1.0)
+            .animation(shouldAnimateMotion ? MotionTokens.pressShrink : nil, value: isHoldingSkip)
+            .contentShape(Capsule(style: .continuous))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
-        .background(
-            Capsule(style: .continuous)
-                .fill(isHoldingSkip ? accentColor.opacity(0.24) : Color.white.opacity(0.14))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(isHoldingSkip ? accentColor.opacity(0.60) : Color.white.opacity(0.22), lineWidth: 1)
-        )
-        .scaleEffect(isHoldingSkip ? 0.96 : 1.0)
-        .animation(MotionTokens.pressShrink, value: isHoldingSkip)
-        .contentShape(Capsule(style: .continuous))
-        .gesture(
+        .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
+        .highPriorityGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
                     beginSkipHoldIfNeeded()
@@ -817,10 +861,7 @@ struct BreakOverlayView: View {
                 }
         )
         .accessibilityLabel("Hold to skip break")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction {
-            onSkip()
-        }
+        .accessibilityHint("Press Space or Return to skip break, or press and hold with pointer.")
     }
 
     private func pillActionButton(
@@ -880,11 +921,11 @@ struct BreakOverlayView: View {
     private func revealControlsTemporarily(initialDelay: Double = 3.0) {
         controlsHideTask?.cancel()
         controlsOpacity = 1.0
-        guard !session.isPreview, !isHoldingSkip else { return }
+        guard !session.isPreview, !isHoldingSkip, focusedControl == nil else { return }
         controlsHideTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(initialDelay * 1_000_000_000))
-            guard !Task.isCancelled, !isHoldingSkip else { return }
-            controlsOpacity = 0.62
+            guard !Task.isCancelled, !isHoldingSkip, focusedControl == nil else { return }
+            controlsOpacity = SemanticColorCatalog.dimmedControlsOpacity
         }
     }
 
@@ -916,7 +957,11 @@ struct BreakOverlayView: View {
         skipHoldTask = nil
         isHoldingSkip = false
         guard !didTriggerSkipHold else { return }
-        withAnimation(MotionTokens.customLightBounce) {
+        if shouldAnimateMotion {
+            withAnimation(MotionTokens.customLightBounce) {
+                skipHoldProgress = 0.0
+            }
+        } else {
             skipHoldProgress = 0.0
         }
         revealControlsTemporarily(initialDelay: 2.2)

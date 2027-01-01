@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct BreakScreenSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     @ObservedObject var permissions: SystemPermissionsManager
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var eyeMessagesText: String = ""
     @State private var standMessagesText: String = ""
@@ -29,16 +29,16 @@ struct BreakScreenSettingsView: View {
                     Text("Preview Break (8s)")
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 }
-                .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
+                .foregroundStyle(DesignTokens.ctaInk)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(DesignTokens.softGradient)
-                        .shadow(color: DesignTokens.accentMint.opacity(0.22), radius: 7, x: 0, y: 3)
+                        .fill(DesignTokens.ctaTeal)
+                        .shadow(color: DesignTokens.ctaTeal.opacity(0.28), radius: 7, x: 0, y: 3)
                 )
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
         } content: {
             // Mode selector visual gallery
             SettingsSectionCard(
@@ -158,14 +158,14 @@ struct BreakScreenSettingsView: View {
     private func modeCard(style: BreakScreenStyle) -> some View {
         let isSelected = coordinator.settings.breakScreenStyle == style
         return Button {
-            withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
+            withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                 coordinator.settings.breakScreenStyle = style
             }
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack {
                     if style == .cover {
-                        AnimatedBackgroundView(preset: selectedAnimatedPreset, isAnimating: isSelected)
+                        AnimatedBackgroundView(preset: selectedAnimatedPreset, isAnimating: isSelected && !motionPolicy.shouldReduceMotion)
                             .overlay(Color.black.opacity(0.22))
                         VStack(spacing: 4) {
                             Circle()
@@ -242,7 +242,7 @@ struct BreakScreenSettingsView: View {
             )
             .selectableTile(isSelected: isSelected, cornerRadius: 14, accentColor: DesignTokens.accentTeal)
         }
-        .buttonStyle(.pressShrink(scale: 0.97, reduceMotion: a11y.isReduceMotionEnabled))
+        .buttonStyle(.pressShrink(scale: 0.97, reduceMotion: motionPolicy.shouldReduceMotion))
         .accessibilityLabel("\(style.displayName) presentation mode")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -259,7 +259,7 @@ struct BreakScreenSettingsView: View {
                             preset: preset,
                             isSelected: coordinator.settings.coverBackground == .animated(preset)
                         ) {
-                            withAnimation(MotionTokens.settingsGridAndStep) {
+                            withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                 coordinator.settings.coverBackground = .animated(preset)
                             }
                         }
@@ -340,7 +340,7 @@ struct BreakScreenSettingsView: View {
                     ForEach(SplitTexturePreset.allCases) { texture in
                         let isSelected = coordinator.settings.splitTexture == texture
                         Button {
-                            withAnimation(MotionTokens.settingsGridAndStep) {
+                            withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                 coordinator.settings.splitTexture = texture
                             }
                         } label: {
@@ -373,7 +373,7 @@ struct BreakScreenSettingsView: View {
                             )
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
-                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                         .accessibilityLabel("\(texture.displayName) texture")
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
@@ -448,7 +448,7 @@ struct BreakScreenSettingsView: View {
             )
             .selectableTile(isSelected: isSelected, cornerRadius: 10, accentColor: DesignTokens.accentTeal)
         }
-        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
     }
 
     private func messageEditorCard(
@@ -532,12 +532,12 @@ private struct ShaderThumbnailCard: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
 
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .bottomLeading) {
-                AnimatedBackgroundView(preset: preset, isAnimating: isSelected || previewActive)
+                AnimatedBackgroundView(preset: preset, isAnimating: (isSelected || previewActive) && !motionPolicy.shouldReduceMotion)
                     .frame(height: 82)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
@@ -565,7 +565,7 @@ private struct ShaderThumbnailCard: View {
             }
             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
         }
-        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
         .previewAnimationGate(forPreview: true, forcePlay: isSelected)
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ScreenBreaksSettingsView: View {
     @Bindable var coordinator: AppCoordinator
-    @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -14,7 +14,7 @@ struct ScreenBreaksSettingsView: View {
                     ForEach(BreakPreset.allCases) { preset in
                         let isSelected = coordinator.settings.preset == preset
                         Button {
-                            withAnimation(a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep) {
+                            withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                 var copy = coordinator.settings
                                 preset.apply(to: &copy)
                                 coordinator.settings = copy
@@ -51,7 +51,7 @@ struct ScreenBreaksSettingsView: View {
                             )
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
-                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                     }
                 }
                 .padding(.vertical, 10)
@@ -223,7 +223,7 @@ struct ScreenBreaksSettingsView: View {
                         ForEach(SkipDifficulty.allCases) { diff in
                             let selected = coordinator.settings.skipDifficulty == diff
                             Button {
-                                withAnimation(MotionTokens.settingsGridAndStep) {
+                                withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
                                     coordinator.settings.skipDifficulty = diff
                                 }
                             } label: {
@@ -255,7 +255,7 @@ struct ScreenBreaksSettingsView: View {
                                 )
                                 .selectableTile(isSelected: selected, cornerRadius: 12, accentColor: skipColor(for: diff))
                             }
-                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                         }
                     }
                     .padding(.vertical, 6)
