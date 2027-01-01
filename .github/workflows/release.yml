@@ -19,17 +19,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build & Verify Release Artifacts
-    runs-on: macos-15-intel
-    timeout-minutes: 30
-    env:
-      XCODEGEN_VERSION: "2.49.1"
-      XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
-      XCODEGEN_BIN_SHA256: "d89afcc689615bfd22b84f36c429d873a636884f5c5576db8b1004d2d3c3f663"
+  preflight:
+    name: Static Integrity & ShellCheck (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -42,6 +40,26 @@ jobs:
 
       - name: Run ShellCheck (strict)
         run: shellcheck -x scripts/*.sh
+
+  build:
+    name: Build & Verify Release Artifacts
+    needs: preflight
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      XCODEGEN_VERSION: "2.49.1"
+      XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+      XCODEGEN_BIN_SHA256: "d89afcc689615bfd22b84f36c429d873a636884f5c5576db8b1004d2d3c3f663"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned verification venv (PyYAML)
+        run: |
+          python3 -m venv /tmp/verify-venv
+          /tmp/verify-venv/bin/pip install --quiet --require-hashes -r scripts/requirements-verify.txt
 
       - name: Run SwiftLint (strict)
         run: swiftlint lint --strict
@@ -86,7 +104,7 @@ jobs:
           xcodebuild -version
 
       - name: Cache XcodeGen
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/xcodegen
           key: ${{ runner.os }}-xcodegen-v2-${{ env.XCODEGEN_VERSION }}-${{ env.XCODEGEN_BIN_SHA256 }}
@@ -117,7 +135,7 @@ jobs:
           "${XCODEGEN_BIN}" --version
 
       - name: Cache SwiftPM build directory
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
           key: ${{ runner.os }}-spm-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**') }}
@@ -125,7 +143,7 @@ jobs:
             ${{ runner.os }}-spm-
 
       - name: Cache Xcode DerivedData
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build
           key: ${{ runner.os }}-deriveddata-${{ hashFiles('project.yml', 'Sources/**', 'Resources/**', 'Tests/**') }}
@@ -180,7 +198,7 @@ jobs:
 
       - name: Upload Xcode test diagnostics
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-xcode-test-diagnostics
           path: |
@@ -214,7 +232,11 @@ jobs:
           import sys
 
           cert_path, keychain_path = sys.argv[1], sys.argv[2]
-          cert_password = os.environ["CERT_PASSWORD"].replace("\\", "\\\\").replace('"', '\\"')
+          raw_password = os.environ["CERT_PASSWORD"]
+          if "\r" in raw_password or "\n" in raw_password:
+              print("ERROR: CERT_PASSWORD must not contain newline characters.", file=sys.stderr)
+              sys.exit(1)
+          cert_password = raw_password.replace("\\", "\\\\").replace('"', '\\"')
           print(f'import "{cert_path}" -P "{cert_password}" -A -t cert -f pkcs12 -k "{keychain_path}"')
           PY
           printf 'set-key-partition-list -S apple-tool:,apple: -k "%s" "%s"\n' "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}" | security -i
@@ -303,7 +325,7 @@ jobs:
           (cd dist && shasum -a 256 Standoo.dmg Standoo-macOS.zip > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
 
       - name: Upload release staging bundle
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos-assets
           path: |
@@ -332,7 +354,7 @@ jobs:
       attestations: write
     steps:
       - name: Download release staging bundle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-macos-assets
           path: dist
@@ -342,7 +364,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS.txt)
 
       - name: Generate SLSA build provenance attestations
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/Standoo.dmg
