@@ -6,24 +6,32 @@ DIST_DIR="${ROOT_DIR}/dist"
 APP_DIR="${DIST_DIR}/Standoo.app"
 BUNDLE_ID="com.lovgeb.Standoo"
 
+XCODE_CONFIG="Release"
+SPM_CONFIG="release"
+if [[ "${1:-}" == "--debug" ]]; then
+    XCODE_CONFIG="Debug"
+    SPM_CONFIG="debug"
+    shift
+fi
+
 mkdir -p "${DIST_DIR}"
 rm -rf "${APP_DIR}"
 
 if [[ -d "${ROOT_DIR}/Standoo.xcodeproj" ]] && command -v xcodebuild >/dev/null 2>&1; then
-    echo "Building Standoo with xcodebuild (Release)..."
+    echo "Building Standoo with xcodebuild (${XCODE_CONFIG})..."
     xcodebuild \
         -project "${ROOT_DIR}/Standoo.xcodeproj" \
         -scheme Standoo \
-        -configuration Release \
+        -configuration "${XCODE_CONFIG}" \
         -derivedDataPath "${ROOT_DIR}/build" \
         CODE_SIGNING_ALLOWED=NO \
         build
-    BUILT_APP="${ROOT_DIR}/build/Build/Products/Release/Standoo.app"
+    BUILT_APP="${ROOT_DIR}/build/Build/Products/${XCODE_CONFIG}/Standoo.app"
     cp -R "${BUILT_APP}" "${APP_DIR}"
 else
-    echo "Building Standoo with SwiftPM (release)..."
-    swift build --package-path "${ROOT_DIR}" -c release --product StandooApp
-    BIN_PATH="$(swift build --package-path "${ROOT_DIR}" -c release --show-bin-path)/StandooApp"
+    echo "Building Standoo with SwiftPM (${SPM_CONFIG})..."
+    swift build --package-path "${ROOT_DIR}" -c "${SPM_CONFIG}" --product StandooApp
+    BIN_PATH="$(swift build --package-path "${ROOT_DIR}" -c "${SPM_CONFIG}" --show-bin-path)/StandooApp"
     mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
     cp "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/Standoo"
     chmod +x "${APP_DIR}/Contents/MacOS/Standoo"

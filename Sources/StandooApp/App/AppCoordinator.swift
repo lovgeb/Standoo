@@ -15,7 +15,7 @@ public final class AppCoordinator {
             settingsStore.save(settings)
             engine.settings = settings
             SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
-            if !settings.pauseDuringScreenRecording {
+            if !settings.pauseDuringScreenRecording && !settings.wellness.muteDuringScreenRecording {
                 SoundEngine.shared.setScreenCaptureActive(false)
             }
             if oldValue.hotKeys != settings.hotKeys {
@@ -457,7 +457,8 @@ public final class AppCoordinator {
         }
     }
 
-    /// Handles both core `URLCommandParser` commands and deterministic preview routes for QA verification:
+    /// Handles core `URLCommandParser` commands.
+    /// In `DEBUG` builds, also handles deterministic preview routes for QA verification:
     /// - `standoo://preview-wellness?kind=blink|posture|standup|custom`
     /// - `standoo://hide-wellness`
     /// - `standoo://onboarding`
@@ -834,8 +835,9 @@ public final class AppCoordinator {
                 isMonitoringActive: true,
                 now: now
             )
+            let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
             SoundEngine.shared.setScreenCaptureActive(
-                settings.pauseDuringScreenRecording && wm.screenRecordingBundleID != nil
+                shouldMonitorScreenCapture && wm.screenRecordingBundleID != nil
             )
             let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
             let domain = ActiveUsageTracker.shared.currentDomain(

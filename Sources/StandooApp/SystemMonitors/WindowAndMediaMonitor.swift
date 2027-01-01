@@ -130,9 +130,10 @@ public final class WindowAndMediaMonitor {
             gameBundlePrefixes: Self.gameBundlePrefixes
         )
 
+        let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
         let runningResidentRecorders = Set(Self.residentRecorderBundleIDs.keys).intersection(runningIDs)
         let needsRecorderWindowProbe = isMonitoringActive &&
-            settings.pauseDuringScreenRecording &&
+            shouldMonitorScreenCapture &&
             !runningResidentRecorders.isEmpty
 
         if !needsFullscreenProbe {
@@ -176,7 +177,7 @@ public final class WindowAndMediaMonitor {
         let activeRecorders: Set<String>
         let primaryRecorderBid: String?
         let primaryRecorderName: String?
-        if isMonitoringActive && settings.pauseDuringScreenRecording {
+        if isMonitoringActive && shouldMonitorScreenCapture {
             var rawRecorders: Set<String> = []
             for bid in Self.ephemeralRecorderBundleIDs.keys where runningIDs.contains(bid) {
                 rawRecorders.insert(bid)

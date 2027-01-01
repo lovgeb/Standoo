@@ -157,6 +157,7 @@ public final class ActiveUsageTracker {
             var stdoutData = Data()
             var stderrData = Data()
             var didComplete = false
+            var didCloseHandles = false
             var killWorkItem: DispatchWorkItem?
             let maxBytes = Self.maxOutputBytes
 
@@ -165,9 +166,29 @@ public final class ActiveUsageTracker {
             let errHandle = errPipe.fileHandleForReading
             let errWriteHandle = errPipe.fileHandleForWriting
 
+            func closeReadHandlesOnce() {
+                bufferLock.lock()
+                guard !didCloseHandles else {
+                    bufferLock.unlock()
+                    return
+                }
+                didCloseHandles = true
+                bufferLock.unlock()
+                readHandle.readabilityHandler = nil
+                errHandle.readabilityHandler = nil
+                try? readHandle.close()
+                try? errHandle.close()
+            }
+
             readHandle.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
+                bufferLock.lock()
+                let closed = didCloseHandles
+                bufferLock.unlock()
+                guard !closed else {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else {
                     handle.readabilityHandler = nil
                     return
                 }
@@ -179,8 +200,14 @@ public final class ActiveUsageTracker {
                 bufferLock.unlock()
             }
             errHandle.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
+                bufferLock.lock()
+                let closed = didCloseHandles
+                bufferLock.unlock()
+                guard !closed else {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else {
                     handle.readabilityHandler = nil
                     return
                 }
@@ -201,10 +228,7 @@ public final class ActiveUsageTracker {
                 didComplete = true
                 bufferLock.unlock()
 
-                readHandle.readabilityHandler = nil
-                errHandle.readabilityHandler = nil
-                try? readHandle.close()
-                try? errHandle.close()
+                closeReadHandlesOnce()
                 if let proc {
                     let killWork = self?.terminateWithEscalation(proc)
                     bufferLock.lock()
@@ -224,10 +248,7 @@ public final class ActiveUsageTracker {
                 if didComplete {
                     bufferLock.unlock()
                     pendingKill?.cancel()
-                    readHandle.readabilityHandler = nil
-                    errHandle.readabilityHandler = nil
-                    try? readHandle.close()
-                    try? errHandle.close()
+                    closeReadHandlesOnce()
                     return
                 }
                 didComplete = true
@@ -240,8 +261,7 @@ public final class ActiveUsageTracker {
                 errHandle.readabilityHandler = nil
                 let remainingOut = Self.drainAvailableNonBlocking(from: readHandle, maxBytes: remainingOutBudget)
                 let remainingErr = Self.drainAvailableNonBlocking(from: errHandle, maxBytes: remainingErrBudget)
-                try? readHandle.close()
-                try? errHandle.close()
+                closeReadHandlesOnce()
 
                 bufferLock.lock()
                 if !remainingOut.isEmpty {

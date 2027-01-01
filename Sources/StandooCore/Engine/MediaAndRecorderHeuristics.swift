@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure-Foundation helper for resolving child/helper process IDs back to running parent app bundle IDs,
 /// with caching and dead-PID eviction.
-public final class ProcessBundleResolver {
+public final class ProcessBundleResolver: @unchecked Sendable {
     private let lock = NSLock()
     private var cachedHelperPIDToBundleID: [Int32: String] = [:]
     private let maxCacheEntries: Int

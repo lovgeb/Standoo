@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-public struct WorkspaceAppSnapshot: Equatable {
+public struct WorkspaceAppSnapshot: Equatable, Sendable {
     public let frontmostPID: pid_t?
     public let frontmostBundleID: String?
     public let frontmostAppName: String?
@@ -31,10 +31,10 @@ public final class WorkspaceAppCache {
 
     public private(set) var snapshot: WorkspaceAppSnapshot
 
-    private nonisolated let snapshotLock = NSLock()
-    private nonisolated(unsafe) var _threadSafeSnapshot = WorkspaceAppSnapshot()
+    private nonisolated static let snapshotLock = NSLock()
+    private nonisolated(unsafe) static var _threadSafeSnapshot = WorkspaceAppSnapshot()
 
-    public nonisolated var threadSafeSnapshot: WorkspaceAppSnapshot {
+    public nonisolated static var threadSafeSnapshot: WorkspaceAppSnapshot {
         snapshotLock.lock()
         defer { snapshotLock.unlock() }
         return _threadSafeSnapshot
@@ -171,9 +171,9 @@ public final class WorkspaceAppCache {
             pidToBundleID: pidToBundleID
         )
         snapshot = next
-        snapshotLock.lock()
-        _threadSafeSnapshot = next
-        snapshotLock.unlock()
+        Self.snapshotLock.lock()
+        Self._threadSafeSnapshot = next
+        Self.snapshotLock.unlock()
     }
 
     private func notifyFrontmostChanged() {

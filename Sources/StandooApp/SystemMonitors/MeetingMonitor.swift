@@ -547,11 +547,19 @@ public final class MeetingMonitor: MeetingHardwareBackend {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func queryActiveInputState() -> (
-        activeMicUIDs: [String],
-        activeMicProcessBundleIDs: Set<String>,
-        hasUnattributedMicProcess: Bool
-    ) {
+    private struct ActiveMicInputState {
+        let activeMicUIDs: [String]
+        let activeMicProcessBundleIDs: Set<String>
+        let hasUnattributedMicProcess: Bool
+    }
+
+    private struct ActiveMicProcessAttribution {
+        let hasAnyRunningInput: Bool
+        let bundleIDs: Set<String>
+        let hasUnattributed: Bool
+    }
+
+    private func queryActiveInputState() -> ActiveMicInputState {
         let inputDeviceIDs = allAudioDeviceIDs().filter { deviceHasInputStreams($0) }
 
         if #available(macOS 14.2, *) {
@@ -560,7 +568,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             // and attribute active input processes to their parent bundle IDs.
             let micProcesses = queryActiveInputProcesses()
             guard micProcesses.hasAnyRunningInput else {
-                return ([], [], false)
+                return ActiveMicInputState(activeMicUIDs: [], activeMicProcessBundleIDs: [], hasUnattributedMicProcess: false)
             }
             var activeInputScoped: [String] = []
             var activeGlobalFallback: [String] = []
@@ -573,7 +581,11 @@ public final class MeetingMonitor: MeetingHardwareBackend {
                 }
             }
             let activeUIDs = !activeInputScoped.isEmpty ? activeInputScoped : activeGlobalFallback
-            return (activeUIDs, micProcesses.bundleIDs, micProcesses.hasUnattributed)
+            return ActiveMicInputState(
+                activeMicUIDs: activeUIDs,
+                activeMicProcessBundleIDs: micProcesses.bundleIDs,
+                hasUnattributedMicProcess: micProcesses.hasUnattributed
+            )
         } else {
             var active: [String] = []
             for deviceID in inputDeviceIDs {
@@ -582,7 +594,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
                     active.append(uid)
                 }
             }
-            return (active, [], false)
+            return ActiveMicInputState(activeMicUIDs: active, activeMicProcessBundleIDs: [], hasUnattributedMicProcess: false)
         }
     }
 
@@ -607,11 +619,7 @@ public final class MeetingMonitor: MeetingHardwareBackend {
     }
 
     @available(macOS 14.2, *)
-    private func queryActiveInputProcesses() -> (
-        hasAnyRunningInput: Bool,
-        bundleIDs: Set<String>,
-        hasUnattributed: Bool
-    ) {
+    private func queryActiveInputProcesses() -> ActiveMicProcessAttribution {
         var inputAddr = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyIsRunningInput,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -627,10 +635,10 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             }
         }
         guard !runningProcessIDs.isEmpty else {
-            return (false, [], false)
+            return ActiveMicProcessAttribution(hasAnyRunningInput: false, bundleIDs: [], hasUnattributed: false)
         }
 
-        let workspace = WorkspaceAppCache.shared.threadSafeSnapshot
+        let workspace = WorkspaceAppCache.threadSafeSnapshot
         processResolver.evictDeadPIDs(
             isAlive: { pid in Darwin.kill(pid, 0) == 0 || errno != ESRCH },
             runningBundleIDs: workspace.runningBundleIDs
@@ -679,7 +687,11 @@ public final class MeetingMonitor: MeetingHardwareBackend {
             }
         }
 
-        return (true, resolvedBundles, hasUnattributed)
+        return ActiveMicProcessAttribution(
+            hasAnyRunningInput: true,
+            bundleIDs: resolvedBundles,
+            hasUnattributed: hasUnattributed
+        )
     }
 
     private static func parentPID(for pid: pid_t) -> pid_t? {
