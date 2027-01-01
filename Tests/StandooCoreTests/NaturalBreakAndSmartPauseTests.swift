@@ -271,7 +271,7 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
             hasUnattributedMicProcess: false,
             frontmostAppBundleID: "com.apple.dt.Xcode"
         )
-        XCTAssertTrue(evaluator.evaluate(snapshot: bgExcluded, settings: settings, now: Date()).isEmpty)
+        XCTAssertTrue(evaluator.activeReasons(for: bgExcluded, settings: settings).isEmpty)
 
         // Concurrent excluded + non-excluded mic capture -> MUST pause
         let concurrent = ActivitySnapshot(
@@ -281,7 +281,7 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
             hasUnattributedMicProcess: false,
             frontmostAppBundleID: "com.apple.dt.Xcode"
         )
-        XCTAssertEqual(evaluator.evaluate(snapshot: concurrent, settings: settings, now: Date()), [.meeting])
+        XCTAssertEqual(evaluator.activeReasons(for: concurrent, settings: settings), [.meeting])
 
         // Non-excluded mic capture while excluded app is frontmost -> MUST pause
         let frontExcludedOtherCapturing = ActivitySnapshot(
@@ -291,7 +291,7 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
             hasUnattributedMicProcess: false,
             frontmostAppBundleID: "com.hnc.Discord"
         )
-        XCTAssertEqual(evaluator.evaluate(snapshot: frontExcludedOtherCapturing, settings: settings, now: Date()), [.meeting])
+        XCTAssertEqual(evaluator.activeReasons(for: frontExcludedOtherCapturing, settings: settings), [.meeting])
 
         // Unattributed mic process falls back to frontmost exclusion
         let unattributed = ActivitySnapshot(
@@ -301,7 +301,7 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
             hasUnattributedMicProcess: true,
             frontmostAppBundleID: "com.apple.dt.Xcode"
         )
-        XCTAssertEqual(evaluator.evaluate(snapshot: unattributed, settings: settings, now: Date()), [.meeting])
+        XCTAssertEqual(evaluator.activeReasons(for: unattributed, settings: settings), [.meeting])
 
         // macOS 14.0-14.1 fallback (no process attribution) pauses unless frontmost is excluded
         let legacyFallback = ActivitySnapshot(
@@ -309,7 +309,7 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
             activeMicUIDs: ["BuiltInMic"],
             frontmostAppBundleID: "com.apple.dt.Xcode"
         )
-        XCTAssertEqual(evaluator.evaluate(snapshot: legacyFallback, settings: settings, now: Date()), [.meeting])
+        XCTAssertEqual(evaluator.activeReasons(for: legacyFallback, settings: settings), [.meeting])
     }
 
     func testProcessBundleResolverDwellTrackerAndRecorderOverlayClassifier() {

@@ -631,8 +631,8 @@ final class BreakSchedulerEngineTests: XCTestCase {
         _ = engine.startCustomBreak(seconds: 999_999, message: rawMsg, now: baseDate)
         if case .onBreak(let session) = engine.state {
             XCTAssertEqual(session.totalDuration, URLCommandParser.customBreakSecondsRange.upperBound)
-            XCTAssertEqual(session.customMessage?.count, 140)
-            XCTAssertTrue(session.customMessage?.hasPrefix("Hi") ?? false)
+            XCTAssertEqual(session.subtitle.count, 140)
+            XCTAssertTrue(session.subtitle.hasPrefix("Hi"))
         } else {
             XCTFail("Expected active custom break")
         }
@@ -699,7 +699,11 @@ final class BreakSchedulerEngineTests: XCTestCase {
             now: t,
             snapshot: ActivitySnapshot(idleSeconds: 10, isScreenLocked: true, isVideoPlayingForeground: true)
         )
-        XCTAssertEqual(engine.state, .idleAway)
+        if case .idleAway = engine.state {
+            // Expected hard-away transition
+        } else {
+            XCTFail("Expected .idleAway during hard lock, got \(engine.state)")
+        }
         t = t.addingTimeInterval(360)
         _ = engine.tick(now: t, snapshot: ActivitySnapshot(idleSeconds: 0, isScreenLocked: false))
         XCTAssertEqual(engine.lastNaturalBreakDecision?.action, .restartedSession)
@@ -712,6 +716,10 @@ final class BreakSchedulerEngineTests: XCTestCase {
         }
         t = t.addingTimeInterval(1)
         _ = engine.tick(now: t, snapshot: ActivitySnapshot(idleSeconds: 65, isInCalendarMeeting: true))
-        XCTAssertEqual(engine.state, .idleAway)
+        if case .idleAway = engine.state {
+            // Expected away transition during non-presence Smart Pause
+        } else {
+            XCTFail("Expected .idleAway during calendar idle, got \(engine.state)")
+        }
     }
 }

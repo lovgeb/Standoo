@@ -182,7 +182,7 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
             )
         }
         XCTAssertFalse(engine.isOnBreak)
-        XCTAssertEqual(engine.plannedBreakScheduler.currentDeferredBreak?.item.id, lunch.id)
+        XCTAssertEqual(engine.plannedBreakScheduler.currentDeferredBreak?.plannedBreak.id, lunch.id)
 
         // Video ends -> cooldown clears -> deferred planned break starts
         for _ in 0..<12 {
