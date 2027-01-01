@@ -8,10 +8,10 @@ final class BreakOverlayPerformanceTests: XCTestCase {
 
     // MARK: - Split BreakOverlay Observation & Guarded Sync Tests
 
-    private final class MockBackdropToken {}
+    final class MockBackdropToken {}
 
     @Observable
-    private final class MockSplitBreakOverlayModel {
+    final class MockSplitBreakOverlayModel {
         var sessionID: UUID
         var kind: BreakKind
         var title: String
