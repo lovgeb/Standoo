@@ -370,4 +370,48 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
             excludedBundleIDs: ["com.obsproject.obs-studio"]
         ))
     }
+
+    func testEffectiveRestartThresholdHonorsLongBreakOverride() {
+        var settings = AppSettings.default
+        settings.naturalBreakRestartThresholdSeconds = 180
+        settings.longBreakEnabled = true
+        settings.longBreakSeconds = 300
+
+        XCTAssertEqual(NaturalBreakClassifier.effectiveRestartThresholdSeconds(for: settings), 600)
+
+        settings.longBreakEnabled = false
+        XCTAssertEqual(NaturalBreakClassifier.effectiveRestartThresholdSeconds(for: settings), 180)
+
+        settings.longBreakEnabled = true
+        settings.longBreakSeconds = 60
+        XCTAssertEqual(NaturalBreakClassifier.effectiveRestartThresholdSeconds(for: settings), 180)
+    }
+
+    func testNormalizeIdleThresholdsMaintainsMonotonicOrdering() {
+        var settings = AppSettings.default
+        settings.idlePauseThresholdSeconds = 120
+        settings.naturalBreakIdleThresholdSeconds = 180
+        settings.naturalBreakRestartThresholdSeconds = 240
+
+        // Raising idle pause to 300 pushes natural break and restart thresholds up to 300
+        settings.idlePauseThresholdSeconds = 300
+        NaturalBreakClassifier.normalizeIdleThresholds(in: &settings, edited: .idlePause)
+        XCTAssertEqual(settings.idlePauseThresholdSeconds, 300)
+        XCTAssertEqual(settings.naturalBreakIdleThresholdSeconds, 300)
+        XCTAssertEqual(settings.naturalBreakRestartThresholdSeconds, 300)
+
+        // Lowering natural break below idle pause pulls idle pause down
+        settings.naturalBreakIdleThresholdSeconds = 120
+        NaturalBreakClassifier.normalizeIdleThresholds(in: &settings, edited: .naturalBreak)
+        XCTAssertEqual(settings.idlePauseThresholdSeconds, 120)
+        XCTAssertEqual(settings.naturalBreakIdleThresholdSeconds, 120)
+        XCTAssertEqual(settings.naturalBreakRestartThresholdSeconds, 300)
+
+        // Lowering restart to 120 (min bound) keeps monotonic ordering and clamps out-of-range input
+        settings.naturalBreakRestartThresholdSeconds = 90
+        NaturalBreakClassifier.normalizeIdleThresholds(in: &settings, edited: .restart)
+        XCTAssertEqual(settings.idlePauseThresholdSeconds, 120)
+        XCTAssertEqual(settings.naturalBreakIdleThresholdSeconds, 120)
+        XCTAssertEqual(settings.naturalBreakRestartThresholdSeconds, 120)
+    }
 }

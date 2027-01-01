@@ -474,10 +474,12 @@ public struct DaySchedule: Codable, Equatable, Identifiable {
         }
     }
 
+    public var isAllDay: Bool {
+        (startHour * 60 + startMinute) == (endHour * 60 + endMinute)
+    }
+
     public var isOvernight: Bool {
-        let startTotal = startHour * 60 + startMinute
-        let endTotal = endHour * 60 + endMinute
-        return endTotal <= startTotal
+        (endHour * 60 + endMinute) < (startHour * 60 + startMinute)
     }
 
     public init(weekday: Int, isEnabled: Bool, startHour: Int, startMinute: Int, endHour: Int, endMinute: Int) {
@@ -577,6 +579,7 @@ public struct WellnessConfig: Codable, Equatable {
     public var displayDurationSeconds: Int
     public var muteDuringScreenRecording: Bool
     public var preBreakAvoidanceSeconds: Int
+    public var soundVolume: Double
 
     public init(
         blink: BuiltInWellnessConfig,
@@ -589,7 +592,8 @@ public struct WellnessConfig: Codable, Equatable {
         autoDismissEnabled: Bool = true,
         displayDurationSeconds: Int = 6,
         muteDuringScreenRecording: Bool = true,
-        preBreakAvoidanceSeconds: Int = 8
+        preBreakAvoidanceSeconds: Int = 8,
+        soundVolume: Double = 0.65
     ) {
         self.blink = blink
         self.posture = posture
@@ -602,20 +606,13 @@ public struct WellnessConfig: Codable, Equatable {
         self.displayDurationSeconds = max(1, displayDurationSeconds)
         self.muteDuringScreenRecording = muteDuringScreenRecording
         self.preBreakAvoidanceSeconds = max(0, preBreakAvoidanceSeconds)
+        self.soundVolume = min(1.0, max(0.0, soundVolume))
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case blink
-        case posture
-        case standUp
-        case customReminders
-        case resetTimersAfterBreak
-        case combineDueReminders
-        case rippleScreenOnReminder
-        case autoDismissEnabled
-        case displayDurationSeconds
-        case muteDuringScreenRecording
-        case preBreakAvoidanceSeconds
+    enum CodingKeys: String, CodingKey {
+        case blink, posture, standUp, customReminders, resetTimersAfterBreak, combineDueReminders
+        case rippleScreenOnReminder, autoDismissEnabled, displayDurationSeconds
+        case muteDuringScreenRecording, preBreakAvoidanceSeconds, soundVolume
     }
 
     public init(from decoder: Decoder) throws {
@@ -632,6 +629,8 @@ public struct WellnessConfig: Codable, Equatable {
         self.displayDurationSeconds = max(1, try c.decodeIfPresent(Int.self, forKey: .displayDurationSeconds) ?? d.displayDurationSeconds)
         self.muteDuringScreenRecording = try c.decodeIfPresent(Bool.self, forKey: .muteDuringScreenRecording) ?? d.muteDuringScreenRecording
         self.preBreakAvoidanceSeconds = max(0, try c.decodeIfPresent(Int.self, forKey: .preBreakAvoidanceSeconds) ?? d.preBreakAvoidanceSeconds)
+        let rawVolume = try c.decodeIfPresent(Double.self, forKey: .soundVolume) ?? d.soundVolume
+        self.soundVolume = min(1.0, max(0.0, rawVolume))
     }
 
     public static let `default` = WellnessConfig(
@@ -820,6 +819,10 @@ public struct AppSettings: Codable, Equatable {
     public var enableURLSchemeControl: Bool
     public var confirmPrivilegedURLActions: Bool
 
+    // Updates
+    public var automaticallyCheckForUpdates: Bool
+    public var lastUpdateCheckTimestamp: TimeInterval?
+
     public init(
         schemaVersion: Int = AppSettings.currentSchemaVersion,
         hasCompletedOnboarding: Bool,
@@ -891,7 +894,9 @@ public struct AppSettings: Codable, Equatable {
         automations: [AutomationRule],
         hotKeys: HotKeysConfig,
         enableURLSchemeControl: Bool = false,
-        confirmPrivilegedURLActions: Bool = true
+        confirmPrivilegedURLActions: Bool = true,
+        automaticallyCheckForUpdates: Bool = false,
+        lastUpdateCheckTimestamp: TimeInterval? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.hasCompletedOnboarding = hasCompletedOnboarding
@@ -964,6 +969,8 @@ public struct AppSettings: Codable, Equatable {
         self.hotKeys = hotKeys
         self.enableURLSchemeControl = enableURLSchemeControl
         self.confirmPrivilegedURLActions = confirmPrivilegedURLActions
+        self.automaticallyCheckForUpdates = automaticallyCheckForUpdates
+        self.lastUpdateCheckTimestamp = lastUpdateCheckTimestamp
     }
 
     enum CodingKeys: String, CodingKey {
@@ -986,6 +993,7 @@ public struct AppSettings: Codable, Equatable {
         case breakStartSound, breakEndSound, preBreakSound, soundVolume
         case trackAppUsage, browserTracking
         case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions
+        case automaticallyCheckForUpdates, lastUpdateCheckTimestamp
     }
 
     public static let `default` = AppSettings(
@@ -1160,14 +1168,18 @@ extension AppSettings {
         self.customBreakMessages = try container.decodeIfPresent([String].self, forKey: .customBreakMessages) ?? d.customBreakMessages
         self.standBreakMessages = try container.decodeIfPresent([String].self, forKey: .standBreakMessages) ?? d.standBreakMessages
 
-        // Wellness Reminders
-        self.wellness = try container.decodeIfPresent(WellnessConfig.self, forKey: .wellness) ?? d.wellness
-
-        // Sounds
+        // Sounds & Wellness Reminders (seed legacy wellness.soundVolume from global soundVolume when absent)
         self.breakStartSound = try container.decodeIfPresent(SoundChoice.self, forKey: .breakStartSound) ?? d.breakStartSound
         self.breakEndSound = try container.decodeIfPresent(SoundChoice.self, forKey: .breakEndSound) ?? d.breakEndSound
         self.preBreakSound = try container.decodeIfPresent(SoundChoice.self, forKey: .preBreakSound) ?? d.preBreakSound
         self.soundVolume = try container.decodeIfPresent(Double.self, forKey: .soundVolume) ?? d.soundVolume
+        var decodedWellness = try container.decodeIfPresent(WellnessConfig.self, forKey: .wellness) ?? d.wellness
+        if container.contains(.wellness),
+           let wellnessContainer = try? container.nestedContainer(keyedBy: WellnessConfig.CodingKeys.self, forKey: .wellness),
+           !wellnessContainer.contains(.soundVolume) {
+            decodedWellness.soundVolume = min(1.0, max(0.0, self.soundVolume))
+        }
+        self.wellness = decodedWellness
 
         // Stats & Browsers
         self.trackAppUsage = try container.decodeIfPresent(Bool.self, forKey: .trackAppUsage) ?? d.trackAppUsage
@@ -1178,5 +1190,7 @@ extension AppSettings {
         self.hotKeys = try container.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
         self.enableURLSchemeControl = try container.decodeIfPresent(Bool.self, forKey: .enableURLSchemeControl) ?? d.enableURLSchemeControl
         self.confirmPrivilegedURLActions = try container.decodeIfPresent(Bool.self, forKey: .confirmPrivilegedURLActions) ?? d.confirmPrivilegedURLActions
+        self.automaticallyCheckForUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyCheckForUpdates) ?? d.automaticallyCheckForUpdates
+        self.lastUpdateCheckTimestamp = try container.decodeIfPresent(TimeInterval.self, forKey: .lastUpdateCheckTimestamp)
     }
 }

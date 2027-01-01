@@ -44,4 +44,57 @@ final class AppSettingsMigrationTests: XCTestCase {
 
         XCTAssertTrue(decoded.pauseAnimations)
     }
+
+    func testWellnessSoundVolumeRoundTripsIndependentlyAndSeedsFromLegacySoundVolume() throws {
+        var settings = AppSettings.default
+        settings.soundVolume = 0.25
+        settings.wellness.soundVolume = 0.85
+
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        XCTAssertEqual(decoded.soundVolume, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(decoded.wellness.soundVolume, 0.85, accuracy: 0.0001)
+
+        // Simulate legacy JSON where wellness.soundVolume did not exist yet
+        var jsonObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        )
+        var wellnessDict = try XCTUnwrap(jsonObject["wellness"] as? [String: Any])
+        wellnessDict.removeValue(forKey: "soundVolume")
+        jsonObject["wellness"] = wellnessDict
+        jsonObject["soundVolume"] = 0.42
+
+        let legacyData = try JSONSerialization.data(withJSONObject: jsonObject)
+        let legacyDecoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+        XCTAssertEqual(legacyDecoded.soundVolume, 0.42, accuracy: 0.0001)
+        XCTAssertEqual(legacyDecoded.wellness.soundVolume, 0.42, accuracy: 0.0001)
+    }
+
+    func testBreakPresetMatchingAndCustomReconciliation() {
+        for preset in BreakPreset.namedPresets {
+            var settings = AppSettings.default
+            preset.apply(to: &settings)
+            XCTAssertEqual(settings.preset, preset)
+            XCTAssertEqual(BreakPreset.matching(settings), preset)
+            XCTAssertEqual(settings.matchedPreset, preset)
+        }
+
+        // Modifying any interval field makes matching return .custom
+        var customSettings = AppSettings.default
+        BreakPreset.wellness.apply(to: &customSettings)
+        XCTAssertEqual(BreakPreset.matching(customSettings), .wellness)
+        customSettings.workIntervalMinutes += 5
+        XCTAssertEqual(BreakPreset.matching(customSettings), .custom)
+
+        // Restoring the interval field matches .wellness again
+        customSettings.workIntervalMinutes -= 5
+        XCTAssertEqual(BreakPreset.matching(customSettings), .wellness)
+    }
+
+    func testDefaultSettingsStartWithOnboardingIncompleteAndAutoUpdatesDisabled() {
+        let defaults = AppSettings.default
+        XCTAssertFalse(defaults.hasCompletedOnboarding)
+        XCTAssertFalse(defaults.automaticallyCheckForUpdates)
+        XCTAssertNil(defaults.lastUpdateCheckTimestamp)
+    }
 }

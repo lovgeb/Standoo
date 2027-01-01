@@ -49,6 +49,25 @@ struct StandooApp: App {
                     }
                 }
                 .keyboardShortcut(",", modifiers: .command)
+
+                Button("Check for Updates…") {
+                    Task { @MainActor in
+                        AppCoordinator.shared.checkForUpdates(userInitiated: true)
+                    }
+                }
+            }
+            CommandGroup(replacing: .help) {
+                Button("Export Diagnostics…") {
+                    Task { @MainActor in
+                        AppCoordinator.shared.exportDiagnostics()
+                    }
+                }
+
+                Button("Send Feedback…") {
+                    Task { @MainActor in
+                        AppCoordinator.shared.openFeedbackPage()
+                    }
+                }
             }
             CommandGroup(replacing: .appTermination) {
                 Button("Quit Standoo") {

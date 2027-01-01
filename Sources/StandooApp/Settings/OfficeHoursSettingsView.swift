@@ -74,7 +74,9 @@ struct OfficeHoursSettingsView: View {
                         .foregroundStyle(.secondary)
                         .decorativeAccessibilityHidden()
                     timePicker(dayName: day.weekdayName, boundary: "end", hour: schedule.endHour, minute: schedule.endMinute)
-                    if day.isOvernight {
+                    if day.isAllDay {
+                        SettingsPillBadge(text: "All Day", color: DesignTokens.textMint, icon: "sun.max.fill")
+                    } else if day.isOvernight {
                         SettingsPillBadge(text: "Overnight", color: DesignTokens.textIndigo, icon: "moon.stars.fill")
                     }
                 } else {
@@ -102,7 +104,11 @@ struct OfficeHoursSettingsView: View {
                 Capsule(style: .continuous)
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06))
 
-                if day.isOvernight {
+                if day.isAllDay {
+                    Capsule(style: .continuous)
+                        .fill(DesignTokens.softGradient)
+                        .frame(width: geo.size.width)
+                } else if day.isOvernight {
                     Capsule(style: .continuous)
                         .fill(DesignTokens.accentIndigo.opacity(0.65))
                         .frame(width: max(4, geo.size.width * endFrac))

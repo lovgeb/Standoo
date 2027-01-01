@@ -472,7 +472,7 @@ struct StatsDashboardView: View {
                                 .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
                                 .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
                         .disabled(!canPageBackward)
                         .opacity(canPageBackward ? 1.0 : 0.4)
 
@@ -490,7 +490,7 @@ struct StatsDashboardView: View {
                                 .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
                                 .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
                         .disabled(weekOffset >= 0)
                         .opacity(weekOffset < 0 ? 1.0 : 0.4)
 

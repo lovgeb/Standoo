@@ -23,12 +23,13 @@ struct GeneralSettingsView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(DesignTokens.accentAmber)
                                 .decorativeAccessibilityHidden()
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Previous settings.json was corrupted and reset to defaults")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Previous settings couldn't be read and were reset to defaults")
                                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                Text("Backup saved to \(backupURL.lastPathComponent).")
+                                Text("Standoo saved a backup copy of your previous settings.")
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(.secondary)
+                                TechnicalDetailsDisclosure("Backup file: \(backupURL.lastPathComponent)")
                             }
                         }
                         HStack(spacing: 8) {
@@ -161,7 +162,7 @@ struct GeneralSettingsView: View {
                 SettingsRowDivider()
                 SettingsRow(
                     title: "Welcome Walkthrough",
-                    subtitle: "Revisit Standoo's atmospheric setup & live wellness demos.",
+                    subtitle: "Revisit Standoo's quick setup and preset picker.",
                     icon: "sparkles",
                     iconColor: DesignTokens.accentOrchid
                 ) {
@@ -275,10 +276,16 @@ struct GeneralSettingsView: View {
                         let summary = deniedNames.isEmpty
                             ? permissions.deniedAutomationBundleIDs.sorted().joined(separator: ", ")
                             : deniedNames.joined(separator: ", ")
-                        Text("Blocked by macOS Automation (TCC -1743): \(summary). Enable Standoo in Privacy & Security → Automation, then click Retry.")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(
+                                "Blocked by macOS Automation permission: \(summary). "
+                                    + "Enable Standoo in System Settings → Privacy & Security → Automation, then click Retry."
+                            )
                             .font(.caption)
                             .foregroundStyle(DesignTokens.accentAmber)
-                            .padding(.bottom, 8)
+                            TechnicalDetailsDisclosure("System permission error: TCC -1743")
+                        }
+                        .padding(.bottom, 8)
                     }
                 }
             })
@@ -300,6 +307,45 @@ struct GeneralSettingsView: View {
                     .padding(.vertical, 6)
                     .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
                 }
+
+                SettingsRowDivider()
+
+                SettingsRow(
+                    title: "Settings Backup & Reset",
+                    subtitle: "Export a copy of your preferences, import a backup, or restore defaults.",
+                    icon: "externaldrive.badge.checkmark",
+                    iconColor: DesignTokens.accentTeal
+                ) {
+                    HStack(spacing: 8) {
+                        Button("Export…") {
+                            coordinator.exportSettingsInteractive()
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+
+                        Button("Import…") {
+                            coordinator.importSettingsInteractive()
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+
+                        Button("Reset…", role: .destructive) {
+                            coordinator.resetSettingsToDefaultsInteractive()
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DesignTokens.accentCoral)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(DesignTokens.accentCoral.opacity(0.14)))
+                    }
+                }
             }
 
             // About
@@ -318,7 +364,7 @@ struct GeneralSettingsView: View {
                         HStack(spacing: 8) {
                             Text("Standoo")
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
-                            SettingsPillBadge(text: "v1.0.0", color: DesignTokens.accentTeal)
+                            SettingsPillBadge(text: coordinator.updater.formattedVersionBadge, color: DesignTokens.accentTeal)
                         }
                         Text("Native macOS 14.0+ · 20-20-20 Eye Care & Stand-Up Wellness")
                             .font(.system(size: 12))
@@ -327,6 +373,75 @@ struct GeneralSettingsView: View {
                     Spacer()
                 }
                 .padding(.vertical, 10)
+
+                SettingsRowDivider()
+
+                SettingsToggleRow(
+                    title: "Automatically check for updates",
+                    subtitle: "Checks GitHub Releases at most once every 24 hours.",
+                    icon: "arrow.triangle.2.circlepath",
+                    iconColor: DesignTokens.accentMint,
+                    isOn: $coordinator.settings.automaticallyCheckForUpdates
+                )
+
+                SettingsRowDivider()
+
+                SettingsRow(
+                    title: "Software Updates",
+                    subtitle: coordinator.updater.statusSummaryText,
+                    icon: "arrow.down.circle",
+                    iconColor: DesignTokens.accentTeal
+                ) {
+                    HStack(spacing: 8) {
+                        if let version = coordinator.updater.availableUpdateVersion {
+                            SettingsPrimaryActionButton(
+                                title: "Download v\(version.description)",
+                                icon: "arrow.down",
+                                size: .compact
+                            ) {
+                                coordinator.updater.openAvailableUpdate()
+                            }
+                        }
+                        Button(coordinator.updater.isChecking ? "Checking…" : "Check for Updates") {
+                            coordinator.checkForUpdates(userInitiated: true)
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .disabled(coordinator.updater.isChecking)
+                    }
+                }
+
+                SettingsRowDivider()
+
+                SettingsRow(
+                    title: "Support & Diagnostics",
+                    subtitle: "Export a privacy-redacted report or open the feedback page.",
+                    icon: "stethoscope",
+                    iconColor: DesignTokens.accentIndigo
+                ) {
+                    HStack(spacing: 8) {
+                        Button("Export Diagnostics…") {
+                            coordinator.exportDiagnostics()
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+
+                        Button("Send Feedback…") {
+                            coordinator.openFeedbackPage()
+                        }
+                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    }
+                }
             }
         }
         .onAppear {

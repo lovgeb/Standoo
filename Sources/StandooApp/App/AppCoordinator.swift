@@ -12,6 +12,13 @@ public final class AppCoordinator {
 
     public var settings: AppSettings {
         didSet {
+            guard !isReconcilingPreset else { return }
+            let matched = BreakPreset.matching(settings)
+            if settings.preset != matched {
+                isReconcilingPreset = true
+                settings.preset = matched
+                isReconcilingPreset = false
+            }
             settingsStore.save(settings)
             engine.settings = settings
             MotionPolicy.shared.pauseAnimations = settings.pauseAnimations
@@ -39,6 +46,7 @@ public final class AppCoordinator {
     }
 
     @ObservationIgnored public let permissions = SystemPermissionsManager()
+    @ObservationIgnored public let updater = UpdateController()
 
     public var selectedSettingsTab: SettingsTab = .screenBreaks
     public private(set) var engineState: EngineState = .running
@@ -59,7 +67,7 @@ public final class AppCoordinator {
     public var settingsSaveErrorMessage: String?
     public private(set) var cachedRecentStats: [DailyStats] = []
 
-    @ObservationIgnored private let settingsStore = SettingsStore()
+    @ObservationIgnored internal let settingsStore = SettingsStore()
     @ObservationIgnored private let statsStore = StatsStore()
     @ObservationIgnored private let engine: BreakSchedulerEngine
     @ObservationIgnored private let overlayController = MultiDisplayOverlayController()
@@ -75,6 +83,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var statsDirtyTicks: Int = 0
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var hasShownCorruptSettingsAlert = false
+    @ObservationIgnored private var isReconcilingPreset = false
     @ObservationIgnored private var lastURLCommandDate: Date?
     @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
     @ObservationIgnored private var previewBreakStyleOverride: BreakScreenStyle?
@@ -118,7 +127,6 @@ public final class AppCoordinator {
         permissions.bind { [weak self] in
             self?.settings.browserTracking ?? []
         }
-        statusBarController = StatusBarController(coordinator: self)
         settingsWindowController = SettingsWindowController(coordinator: self)
         registerHotKeys()
 
@@ -136,16 +144,22 @@ public final class AppCoordinator {
         if !settings.hasCompletedOnboarding {
             settingsWindowController?.showOnboarding()
         } else {
+            statusBarController = StatusBarController(coordinator: self)
             startTickLoop()
         }
 
         syncPublishedState()
         presentCorruptSettingsAlertIfNeeded()
+        performAutomaticUpdateCheckIfNeeded()
     }
 
     public func completeOnboarding() {
+        SoundEngine.shared.stopAll()
         if !settings.hasCompletedOnboarding {
             settings.hasCompletedOnboarding = true
+        }
+        if statusBarController == nil {
+            statusBarController = StatusBarController(coordinator: self)
         }
         previewTimer?.invalidate()
         previewTimer = nil
@@ -284,7 +298,7 @@ public final class AppCoordinator {
         wellnessOverlayController.show(
             reminders: [due],
             config: settings.wellness,
-            soundVolume: settings.soundVolume,
+            soundVolume: settings.wellness.soundVolume,
             playsAudio: due.sound != .none,
             pauseAnimations: settings.pauseAnimations
         )
@@ -295,7 +309,7 @@ public final class AppCoordinator {
         wellnessOverlayController.show(
             reminders: [due],
             config: settings.wellness,
-            soundVolume: settings.soundVolume,
+            soundVolume: settings.wellness.soundVolume,
             playsAudio: custom.sound != .none,
             pauseAnimations: settings.pauseAnimations
         )
@@ -422,9 +436,9 @@ public final class AppCoordinator {
         DispatchQueue.main.async {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Standoo Reset Corrupted Settings"
+            alert.messageText = "Settings Reset to Defaults"
             alert.informativeText =
-                "Your previous settings.json could not be read, so Standoo backed it up to \(backupURL.lastPathComponent) and loaded default settings."
+                "Your previous settings file couldn't be read, so Standoo saved a backup copy and restored the default settings."
             alert.addButton(withTitle: "Reveal Backup in Finder")
             alert.addButton(withTitle: "OK")
             if alert.runModal() == .alertFirstButtonReturn {
@@ -901,7 +915,7 @@ public final class AppCoordinator {
                 wellnessOverlayController.show(
                     reminders: reminders,
                     config: settings.wellness,
-                    soundVolume: settings.soundVolume,
+                    soundVolume: settings.wellness.soundVolume,
                     playsAudio: true,
                     pauseAnimations: settings.pauseAnimations
                 )
@@ -921,7 +935,10 @@ public final class AppCoordinator {
         }
     }
 
-    private func syncPublishedState() {
+}
+
+extension AppCoordinator {
+    internal func syncPublishedState() {
         let now = Date()
 
         let newEngineState = engine.state

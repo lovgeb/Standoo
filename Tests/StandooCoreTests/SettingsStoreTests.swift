@@ -31,4 +31,88 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(loaded.workIntervalMinutes, 35)
         XCTAssertEqual(loaded.shortBreakSeconds, 45)
     }
+
+    func testExportAndImportSettingsCreatesBackupAndPersists() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("standoo-export-import-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+        var initial = AppSettings.default
+        initial.workIntervalMinutes = 25
+        _ = store.saveSync(initial)
+
+        var exported = AppSettings.default
+        exported.workIntervalMinutes = 40
+        exported.shortBreakSeconds = 45
+        exported.wellness.soundVolume = 0.8
+        let exportURL = tempDir.appendingPathComponent("backup-export.json")
+        try store.exportSettings(exported, to: exportURL)
+
+        let result = try store.importSettings(from: exportURL, now: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(result.settings.workIntervalMinutes, 40)
+        XCTAssertEqual(result.settings.shortBreakSeconds, 45)
+        XCTAssertEqual(result.settings.wellness.soundVolume, 0.8, accuracy: 0.0001)
+        let backupURL = try XCTUnwrap(result.backupURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+        XCTAssertEqual(store.load().workIntervalMinutes, 40)
+    }
+
+    func testImportRejectsInvalidPayloadsWithoutMutatingExistingSettings() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("standoo-import-invalid-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+        var initial = AppSettings.default
+        initial.workIntervalMinutes = 33
+        _ = store.saveSync(initial)
+
+        // 1. Invalid JSON
+        let badJSON = tempDir.appendingPathComponent("bad.json")
+        try Data("not json".utf8).write(to: badJSON)
+        XCTAssertThrowsError(try store.importSettings(from: badJSON)) { error in
+            XCTAssertEqual(error as? SettingsImportError, .invalidJSONStructure)
+        }
+
+        // 2. Unsupported future schemaVersion
+        let futureURL = tempDir.appendingPathComponent("future.json")
+        let futureData = try JSONSerialization.data(withJSONObject: ["schemaVersion": AppSettings.currentSchemaVersion + 10])
+        try futureData.write(to: futureURL)
+        XCTAssertThrowsError(try store.importSettings(from: futureURL)) { error in
+            XCTAssertEqual(error as? SettingsImportError, .unsupportedSchemaVersion(AppSettings.currentSchemaVersion + 10))
+        }
+
+        // 3. Invalid break intervals (0 minutes)
+        var invalidValues = AppSettings.default
+        invalidValues.workIntervalMinutes = 0
+        let invalidURL = tempDir.appendingPathComponent("invalid-values.json")
+        try store.exportSettings(invalidValues, to: invalidURL)
+        XCTAssertThrowsError(try store.importSettings(from: invalidURL)) { error in
+            XCTAssertEqual(error as? SettingsImportError, .invalidSettingsValues)
+        }
+
+        // Existing settings remain untouched
+        XCTAssertEqual(store.load().workIntervalMinutes, 33)
+    }
+
+    func testResetToDefaultsCreatesBackupAndResetsSettings() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("standoo-reset-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+        var custom = AppSettings.default
+        custom.workIntervalMinutes = 55
+        _ = store.saveSync(custom)
+
+        let result = try store.resetToDefaults(now: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(result.settings, AppSettings.default)
+        XCTAssertEqual(store.load(), AppSettings.default)
+        let backupURL = try XCTUnwrap(result.backupURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+    }
 }

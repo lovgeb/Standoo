@@ -16,6 +16,8 @@ struct OnboardingView: View {
     @State private var logoBeatPulse: CGFloat = 1.0
     @State private var onboardingTrackIndex: Int = 0
     @State private var riseNoteTrigger: Int = 0
+    @State private var isLogoAudioMuted: Bool = false
+    @State private var isPlayingLogoAudio: Bool = false
     @State private var focusedWellnessDemo: Int = 0 // 0=Blink, 1=Posture, 2=Stand-Up
 
     private let totalSteps = 6
@@ -101,12 +103,20 @@ struct OnboardingView: View {
             isStepHeadingFocused = true
             permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
         }
-        .onChange(of: step) { _, _ in
+        .onChange(of: step) { _, newStep in
+            if newStep != 0 {
+                SoundEngine.shared.stopAll()
+                isPlayingLogoAudio = false
+            }
             stepAppeared = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 stepAppeared = true
                 isStepHeadingFocused = true
             }
+        }
+        .onDisappear {
+            SoundEngine.shared.stopAll()
+            isPlayingLogoAudio = false
         }
     }
 
@@ -207,12 +217,30 @@ struct OnboardingView: View {
             .contentShape(Circle())
             .onHover { hovering in
                 logoHovered = hovering
-                if hovering {
-                    triggerOnboardingLogoEasterEgg()
-                }
             }
             .onTapGesture {
                 triggerOnboardingLogoEasterEgg()
+            }
+            .accessibilityLabel("Play welcome chime")
+            .accessibilityAddTraits(.isButton)
+
+            if isPlayingLogoAudio || isLogoAudioMuted {
+                Button {
+                    isLogoAudioMuted.toggle()
+                    if isLogoAudioMuted {
+                        SoundEngine.shared.stopAll()
+                        isPlayingLogoAudio = false
+                    }
+                } label: {
+                    Label(isLogoAudioMuted ? "Unmute chime" : "Mute chime", systemImage: isLogoAudioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(0.84))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
+                }
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
+                .accessibilityLabel(isLogoAudioMuted ? "Unmute onboarding chime" : "Mute onboarding chime")
             }
 
             VStack(spacing: 10) {
@@ -271,55 +299,64 @@ struct OnboardingView: View {
                     .foregroundStyle(Color.white.opacity(0.72))
             }
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                ForEach([BreakPreset.standooErgonomic, .balanced, .deepFocus, .eyeCare]) { preset in
-                    let selected = coordinator.settings.preset == preset
-                    Button {
-                        withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
-                            var copy = coordinator.settings
-                            preset.apply(to: &copy)
-                            coordinator.settings = copy
-                        }
-                        SoundEngine.shared.playCue(.holdOrbTap, volume: 0.55, respectsSyncDelay: false)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(preset.displayName)
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                if preset == .standooErgonomic {
-                                    Text("Recommended")
-                                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                        .foregroundStyle(DesignTokens.accentMint)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(DesignTokens.accentMint.opacity(0.18)))
-                                }
-                                Spacer()
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(selected ? DesignTokens.accentMint : Color.white.opacity(0.32))
-                            }
-                            Text(preset.subtitle)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Color.white.opacity(0.72))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(selected ? DesignTokens.accentTeal.opacity(0.24) : Color.white.opacity(0.08))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.5 : 1)
-                        )
+            VStack(spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach([BreakPreset.standooErgonomic, .balanced, .deepFocus, .eyeCare]) { preset in
+                        onboardingPresetCard(preset)
                     }
-                    .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
                 }
+                onboardingPresetCard(.wellness)
+                    .frame(maxWidth: 324)
             }
             .frame(maxWidth: 660)
         }
+    }
+
+    private func onboardingPresetCard(_ preset: BreakPreset) -> some View {
+        let selected = coordinator.settings.preset == preset
+        return Button {
+            withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.settingsGridAndStep) {
+                var copy = coordinator.settings
+                preset.apply(to: &copy)
+                coordinator.settings = copy
+            }
+            SoundEngine.shared.playCue(.holdOrbTap, volume: 0.45, respectsSyncDelay: false)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(preset.displayName)
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                    if preset == .standooErgonomic {
+                        Text("Recommended")
+                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(DesignTokens.accentMint)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(DesignTokens.accentMint.opacity(0.18)))
+                    }
+                    Spacer()
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(selected ? DesignTokens.accentMint : Color.white.opacity(0.32))
+                }
+                Text(preset.subtitle)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color.white.opacity(0.72))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(16)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(selected ? DesignTokens.accentTeal.opacity(0.24) : Color.white.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Step 2: Live Interactive Wellness Demo (Fanned LookAway Cards)
@@ -702,6 +739,27 @@ extension OnboardingView {
                             set: { coordinator.setLaunchAtLogin($0) }
                         )
                     )
+                    if permissions.launchAtLoginStatus == .requiresApproval {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(DesignTokens.overlayAmber)
+                                .decorativeAccessibilityHidden()
+                            Text("Approval needed in System Settings → Login Items.")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(DesignTokens.overlayAmber)
+                            Spacer()
+                            Button("Open Login Items") {
+                                permissions.openSystemSettings("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.overlayAmber.opacity(0.14)))
+                        .padding(.bottom, 6)
+                    }
                     Divider().overlay(Color.white.opacity(0.10))
                     onboardingToggleRow(
                         title: "Pause during meetings & calls",
@@ -850,10 +908,29 @@ extension OnboardingView {
 
             Spacer()
 
+            if step < totalSteps - 1 {
+                Button {
+                    SoundEngine.shared.stopAll()
+                    isPlayingLogoAudio = false
+                    coordinator.completeOnboarding()
+                    onFinish()
+                } label: {
+                    Text("Start with Defaults")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(0.76))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                }
+                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
+                .accessibilityLabel("Skip setup and start with defaults")
+            }
+
             Button {
                 if step == totalSteps - 1 {
+                    SoundEngine.shared.stopAll()
+                    isPlayingLogoAudio = false
                     coordinator.completeOnboarding()
-                    SoundEngine.shared.playCue(.reminderTicked, volume: 0.65, respectsSyncDelay: false)
+                    SoundEngine.shared.playCue(.reminderTicked, volume: 0.55, respectsSyncDelay: false)
                     onFinish()
                 } else {
                     withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeButton) {
@@ -885,13 +962,15 @@ extension OnboardingView {
     // MARK: - Helpers
 
     private func triggerOnboardingLogoEasterEgg() {
+        guard !isLogoAudioMuted else { return }
         onboardingTrackIndex = (onboardingTrackIndex % 4) + 1
+        isPlayingLogoAudio = true
         withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeQuick) {
             riseNoteTrigger &+= 1
         }
         SoundEngine.shared.playOnboardingTrack(
             onboardingTrackIndex,
-            volume: 0.8,
+            volume: 0.45,
             onBeat: { _ in
                 guard !motionPolicy.shouldReduceMotion else { return }
                 withAnimation(MotionTokens.onboardingWelcomeQuick) {

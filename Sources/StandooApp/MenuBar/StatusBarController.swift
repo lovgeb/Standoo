@@ -231,6 +231,14 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         menu.addItem(makeItem("Stats & Screen Score…", action: #selector(menuOpenStats)))
         menu.addItem(makeItem("Settings…", action: #selector(menuOpenSettings), key: ","))
         menu.addItem(.separator())
+        if let updateVersion = coordinator.updater.availableUpdateVersion {
+            menu.addItem(makeItem("Download Standoo v\(updateVersion.description)…", action: #selector(menuOpenUpdate)))
+        } else {
+            menu.addItem(makeItem("Check for Updates…", action: #selector(menuCheckForUpdates)))
+        }
+        menu.addItem(makeItem("Export Diagnostics…", action: #selector(menuExportDiagnostics)))
+        menu.addItem(makeItem("Send Feedback…", action: #selector(menuSendFeedback)))
+        menu.addItem(.separator())
         menu.addItem(makeItem("Quit Standoo", action: #selector(menuQuit), key: "q"))
 
         if let button = statusItem.button {
@@ -260,5 +268,9 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
     @objc private func menuRestart() { coordinator.restartCycle() }
     @objc private func menuOpenStats() { coordinator.openSettings(tab: .stats) }
     @objc private func menuOpenSettings() { coordinator.openSettings(tab: .screenBreaks) }
+    @objc private func menuCheckForUpdates() { coordinator.checkForUpdates(userInitiated: true) }
+    @objc private func menuOpenUpdate() { coordinator.updater.openAvailableUpdate() }
+    @objc private func menuExportDiagnostics() { coordinator.exportDiagnostics() }
+    @objc private func menuSendFeedback() { coordinator.openFeedbackPage() }
     @objc private func menuQuit() { coordinator.quitApp() }
 }

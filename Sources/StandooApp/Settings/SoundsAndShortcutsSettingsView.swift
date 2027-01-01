@@ -16,7 +16,7 @@ struct SoundsAndShortcutsSettingsView: View {
             // Sound Effects
             SettingsSectionCard(
                 "Sound Effects & Volume",
-                footer: "Standoo synthesizes calm harmonic tones on demand at 48 kHz and powers down the audio engine 2 seconds after playback."
+                footer: "Gentle chimes generated locally on your Mac with minimal battery impact."
             ) {
                 soundPickerRow(
                     title: "Pre-break chime",
@@ -40,8 +40,7 @@ struct SoundsAndShortcutsSettingsView: View {
                 )
                 SettingsRowDivider()
 
-                // LookAway 1/128 (0.0078125) step precision volume slider
-                SettingsRow(title: "Master Volume", subtitle: "Fine-tuned in 1/128 increments.") {
+                SettingsRow(title: "Master Volume", subtitle: "Adjusts volume for break chimes and previews.") {
                     HStack(spacing: 10) {
                         Image(systemName: volumeSymbol)
                             .font(.system(size: 13, weight: .semibold))
@@ -67,8 +66,8 @@ struct SoundsAndShortcutsSettingsView: View {
                 )
             }
 
-            // Phase-Locked Cue Audition Bar
-            SettingsSectionCard("Audition Wellness Acoustic Cues") {
+            // Wellness Cue Preview Bar
+            SettingsSectionCard("Preview Wellness Sounds") {
                 HStack(spacing: 10) {
                     cueButton(label: "Blink", icon: "eye", color: Color(red: 0.91, green: 0.43, blue: 0.56), cue: .blink)
                     cueButton(label: "Posture", icon: "figure.seated.side", color: DesignTokens.accentOrchid, cue: .posture)
@@ -146,7 +145,7 @@ struct SoundsAndShortcutsSettingsView: View {
 
     private func cueButton(label: String, icon: String, color: Color, cue: AcousticCue) -> some View {
         Button {
-            SoundEngine.shared.playCue(cue, volume: coordinator.settings.soundVolume, respectsSyncDelay: false)
+            SoundEngine.shared.playCue(cue, volume: coordinator.settings.wellness.soundVolume, respectsSyncDelay: false)
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: icon)
@@ -198,11 +197,11 @@ struct SoundsAndShortcutsSettingsView: View {
                 HStack(spacing: 6) {
                     Text(slot.displayName)
                         .font(.system(size: 13, weight: .medium))
-                    if case .conflict(let osStatus) = status {
+                    if case .conflict = status {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(DesignTokens.accentAmber)
-                            .help("Global shortcut conflict (OSStatus \(osStatus)). This chord is already claimed by macOS or another app.")
+                            .help("Shortcut conflict: already claimed by macOS or another app.")
                     }
                 }
 
@@ -276,10 +275,13 @@ struct SoundsAndShortcutsSettingsView: View {
                 InlineValidationMessage(message: validationError)
                     .padding(.leading, 36)
             } else if case .conflict(let osStatus) = status {
-                Text("Could not register shortcut (OSStatus \(osStatus)) — already in use by macOS or another app. Click the shortcut to record a different chord.")
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.accentAmber)
-                    .padding(.leading, 36)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Shortcut couldn't be registered because it's already in use by macOS or another app. Click the shortcut to record a different one.")
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.accentAmber)
+                    TechnicalDetailsDisclosure("System registration error code: OSStatus \(osStatus)")
+                }
+                .padding(.leading, 36)
             }
         }
         .padding(.vertical, 9)
