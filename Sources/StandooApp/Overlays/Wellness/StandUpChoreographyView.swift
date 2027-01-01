@@ -65,7 +65,11 @@ struct StandUpChoreographyView: View {
             GlassOrbView(
                 size: CGSize(width: baseSize, height: baseSize),
                 cornerRadius: baseSize * 0.5,
-                wobbles: !effectiveReduceMotion && showOrb,
+                wobbles: WellnessOrbWobblePolicy.shouldWobbleChoreographyOrb(
+                    reduceMotion: effectiveReduceMotion,
+                    isVisible: showOrb,
+                    isPlaying: effectivePlaying
+                ),
                 isExpanded: showOrb,
                 isInteractive: showsCheckOff,
                 topGlowColor: DesignTokens.accentWarmAmber,

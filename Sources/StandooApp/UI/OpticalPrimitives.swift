@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import QuartzCore
+import StandooCore
 import SwiftUI
 
 // MARK: - Optical Glass Style & Dual-Era Capability Gate
@@ -372,116 +373,139 @@ struct GlassOrbView<Content: View>: View {
         let baseMin = min(size.width, size.height)
         let baseRadius = cornerRadius ?? (baseMin * 0.5)
 
-        TimelineView(.animation(minimumInterval: shouldWobble ? 1.0 / 30.0 : 60.0, paused: !shouldWobble)) { timeline in
-            let wobbleDelta = shouldWobble ? sampleWobble(at: timeline.date.timeIntervalSinceReferenceDate) : .zero
-            let effectiveW = max(12, size.width + wobbleDelta.width)
-            let effectiveH = max(12, size.height + wobbleDelta.height)
-            let axisDelta = axisCornerDelta(baseSize: size, wobble: wobbleDelta)
-            let effectiveRadius = max(4, baseRadius - (shouldWobble ? MotionTokens.wobbleCornerInsetBaseline : 0) + axisDelta * 0.5)
-            let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
-            let hoverScale: CGFloat = (!reducedMotion && isHovered) ? 1.03 : 1.0
-
-            let orbVisual = ZStack {
-                if rippleTrigger > 0 && !reducedMotion {
-                    ChromaticRippleView(
-                        trigger: rippleTrigger,
-                        cornerRadius: effectiveRadius
-                    )
-                    .frame(width: effectiveW + 96, height: effectiveH + 96)
-                }
-
-                if showAmbientLight && !a11y.isReduceTransparencyEnabled {
-                    GlassOrbLightView(
-                        topColor: topGlowColor,
-                        bottomColor: bottomGlowColor,
-                        isConverged: !isExpanded
-                    )
-                    .frame(width: effectiveW * 0.92, height: effectiveH * 0.84)
-                }
-
-                // Companion morphing aperture orb (if companionProgress > 0)
-                if companionProgress > 0.001 {
-                    let s = (0.45 * companionProgress + 0.55) * effectiveH
-                    let tx = (effectiveW * 0.5) + companionProgress * (effectiveH * 0.5 + 16.0)
-                    Circle()
-                        .fill(Color.clear)
-                        .frame(width: s, height: s)
-                        .opticalGlassCapsule(.clear, showsSpecularRim: true, showsDropShadow: true)
-                        .offset(x: tx - effectiveW * 0.5 + s * 0.5)
-                }
-
-                content()
-                    .frame(width: effectiveW, height: effectiveH)
-                    .modifier(
-                        OpticalGlassModifier(
-                            variant: .regular,
-                            shape: shape,
-                            interactive: isInteractive,
-                            showsSpecularRim: false,
-                            showsDropShadow: false,
-                            showsAmbientGlow: true
-                        )
-                    )
-                    // Luminous LookAway capsule inner rim & specular highlight (radius 2.0, y: 1.0)
-                    .overlay(
-                        shape
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: colorScheme == .dark
-                                        ? [Color.white.opacity(0.42), Color.white.opacity(0.08), Color.white.opacity(0.22)]
-                                        : [Color.white.opacity(0.85), Color.black.opacity(0.10), Color.white.opacity(0.40)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.0
-                            )
-                            .allowsHitTesting(false)
-                    )
-                    // Dual directional rim caustic sheen
-                    .overlay(
-                        shape
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(colorScheme == .dark ? 0.14 : 0.30),
-                                        .clear,
-                                        Color.white.opacity(colorScheme == .dark ? 0.05 : 0.10)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .allowsHitTesting(false)
-                    )
-                    // LookAway unified capsule drop shadow (radius 8, y: 2)
-                    .shadow(
-                        color: .black.opacity(colorScheme == .dark ? 0.40 : 0.15),
-                        radius: 8,
-                        x: 0,
-                        y: 2
-                    )
+        if shouldWobble {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
+                orbBody(
+                    wobbleDelta: sampleWobble(at: timeline.date.timeIntervalSinceReferenceDate),
+                    shouldWobble: true,
+                    reducedMotion: reducedMotion,
+                    baseRadius: baseRadius
+                )
             }
-            .frame(width: size.width, height: size.height)
-            .scaleEffect(hoverScale)
-            .animation(
-                reducedMotion ? nil : MotionTokens.customCompactHover,
-                value: isHovered
+        } else {
+            orbBody(
+                wobbleDelta: .zero,
+                shouldWobble: false,
+                reducedMotion: reducedMotion,
+                baseRadius: baseRadius
             )
-            .onHover { hovering in
-                guard isInteractive else { return }
-                isHovered = hovering
+        }
+    }
+
+    @ViewBuilder
+    private func orbBody(
+        wobbleDelta: CGSize,
+        shouldWobble: Bool,
+        reducedMotion: Bool,
+        baseRadius: CGFloat
+    ) -> some View {
+        let effectiveW = max(12, size.width + wobbleDelta.width)
+        let effectiveH = max(12, size.height + wobbleDelta.height)
+        let axisDelta = axisCornerDelta(baseSize: size, wobble: wobbleDelta)
+        let effectiveRadius = max(4, baseRadius - (shouldWobble ? MotionTokens.wobbleCornerInsetBaseline : 0) + axisDelta * 0.5)
+        let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
+        let hoverScale: CGFloat = (!reducedMotion && isHovered) ? 1.03 : 1.0
+
+        let orbVisual = ZStack {
+            if rippleTrigger > 0 && !reducedMotion {
+                ChromaticRippleView(
+                    trigger: rippleTrigger,
+                    cornerRadius: effectiveRadius
+                )
+                .frame(width: effectiveW + 96, height: effectiveH + 96)
             }
 
-            if isInteractive, let tapAction = onTap {
-                Button(action: tapAction) {
-                    orbVisual
-                }
-                .buttonStyle(AccessibleOverlayButtonStyle(shape: shape))
-                .accessibilityLabel(accessibilityLabelText ?? "Reminder action")
-                .accessibilityHint(accessibilityHintText ?? "Activate to complete or toggle reminder.")
-            } else {
+            if showAmbientLight && !a11y.isReduceTransparencyEnabled {
+                GlassOrbLightView(
+                    topColor: topGlowColor,
+                    bottomColor: bottomGlowColor,
+                    isConverged: !isExpanded
+                )
+                .frame(width: effectiveW * 0.92, height: effectiveH * 0.84)
+            }
+
+            // Companion morphing aperture orb (if companionProgress > 0)
+            if companionProgress > 0.001 {
+                let s = (0.45 * companionProgress + 0.55) * effectiveH
+                let tx = (effectiveW * 0.5) + companionProgress * (effectiveH * 0.5 + 16.0)
+                Circle()
+                    .fill(Color.clear)
+                    .frame(width: s, height: s)
+                    .opticalGlassCapsule(.clear, showsSpecularRim: true, showsDropShadow: true)
+                    .offset(x: tx - effectiveW * 0.5 + s * 0.5)
+            }
+
+            content()
+                .frame(width: effectiveW, height: effectiveH)
+                .modifier(
+                    OpticalGlassModifier(
+                        variant: .regular,
+                        shape: shape,
+                        interactive: isInteractive,
+                        showsSpecularRim: false,
+                        showsDropShadow: false,
+                        showsAmbientGlow: true
+                    )
+                )
+                // Luminous LookAway capsule inner rim & specular highlight (radius 2.0, y: 1.0)
+                .overlay(
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.42), Color.white.opacity(0.08), Color.white.opacity(0.22)]
+                                    : [Color.white.opacity(0.85), Color.black.opacity(0.10), Color.white.opacity(0.40)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.0
+                        )
+                        .allowsHitTesting(false)
+                )
+                // Dual directional rim caustic sheen
+                .overlay(
+                    shape
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(colorScheme == .dark ? 0.14 : 0.30),
+                                    .clear,
+                                    Color.white.opacity(colorScheme == .dark ? 0.05 : 0.10)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .allowsHitTesting(false)
+                )
+                // LookAway unified capsule drop shadow (radius 8, y: 2)
+                .shadow(
+                    color: .black.opacity(colorScheme == .dark ? 0.40 : 0.15),
+                    radius: 8,
+                    x: 0,
+                    y: 2
+                )
+        }
+        .frame(width: size.width, height: size.height)
+        .scaleEffect(hoverScale)
+        .animation(
+            reducedMotion ? nil : MotionTokens.customCompactHover,
+            value: isHovered
+        )
+        .onHover { hovering in
+            guard isInteractive else { return }
+            isHovered = hovering
+        }
+
+        if isInteractive, let tapAction = onTap {
+            Button(action: tapAction) {
                 orbVisual
             }
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: shape))
+            .accessibilityLabel(accessibilityLabelText ?? "Reminder action")
+            .accessibilityHint(accessibilityHintText ?? "Activate to complete or toggle reminder.")
+        } else {
+            orbVisual
         }
     }
 
@@ -569,6 +593,8 @@ struct MomentLight: Identifiable, Sendable, Equatable {
 /// alpha(x,y) = (1 - min(S, 1)^(1/6)) * maxOpacity
 /// Computed on a 1/12 downsampled grid for crisp, featherweight 60fps rendering.
 struct MomentBackdropView: View {
+    private static let maskCache = MomentBackdropMaskCache<CGImage>(capacity: 16)
+
     var lights: [MomentLight]
     var maxOpacity: Double = 0.75
     var isVisible: Bool = true
@@ -576,29 +602,53 @@ struct MomentBackdropView: View {
 
     private let motionPolicy = MotionPolicy.shared
     @State private var shownAmbient: Bool = false
+    @State private var renderedMask: CGImage?
+    @State private var renderedMaskKey: MomentBackdropMaskKey?
 
     var body: some View {
         GeometryReader { geo in
+            let maskKey = makeMaskKey(for: geo.size)
+            let cachedImage = maskKey.flatMap { Self.maskCache.value(forKey: $0) }
+            let displayImage = cachedImage ?? renderedMask
+
             ZStack {
                 Color.black.opacity(shownAmbient ? ambientDimOpacity : 0.0)
 
-                if isVisible && !lights.isEmpty {
-                    if let cgImage = Self.renderL6Mask(
-                        size: geo.size,
-                        lights: lights,
-                        maxOpacity: maxOpacity
-                    ) {
-                        Image(decorative: cgImage, scale: 1.0)
-                            .resizable(resizingMode: .stretch)
-                            .interpolation(.high)
-                            .transition(.opacity)
-                    }
+                if isVisible, !lights.isEmpty, let cgImage = displayImage {
+                    Image(decorative: cgImage, scale: 1.0)
+                        .resizable(resizingMode: .stretch)
+                        .interpolation(.high)
+                        .transition(.opacity)
                 }
             }
             .animation(
                 motionPolicy.shouldReduceMotion ? .easeInOut(duration: 0.25) : MotionTokens.momentBackdropFade,
                 value: isVisible
             )
+            .task(id: maskKey) {
+                guard let key = maskKey else { return }
+                if let hit = Self.maskCache.value(forKey: key) {
+                    if renderedMaskKey != key {
+                        renderedMask = hit
+                        renderedMaskKey = key
+                    }
+                    return
+                }
+                let targetSize = geo.size
+                let targetLights = lights
+                let targetMaxOpacity = maxOpacity
+                let image = await Task.detached(priority: .userInitiated) {
+                    Self.renderL6Mask(
+                        size: targetSize,
+                        lights: targetLights,
+                        maxOpacity: targetMaxOpacity
+                    )
+                }.value
+                guard !Task.isCancelled, let image else { return }
+                Self.maskCache.insert(image, forKey: key)
+                renderedMask = image
+                renderedMaskKey = key
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -616,6 +666,24 @@ struct MomentBackdropView: View {
                 }
             }
         }
+    }
+
+    private func makeMaskKey(for size: CGSize) -> MomentBackdropMaskKey? {
+        guard isVisible, !lights.isEmpty else { return nil }
+        let quantizedLights = lights.map { light in
+            QuantizedMomentLight(
+                x: Double(light.position.x),
+                y: Double(light.position.y),
+                radius: Double(light.radius),
+                weight: Double(light.weight)
+            )
+        }
+        return MomentBackdropMaskKey(
+            width: Double(size.width),
+            height: Double(size.height),
+            maxOpacity: maxOpacity,
+            lights: quantizedLights
+        )
     }
 
     static func renderL6Mask(

@@ -163,7 +163,13 @@ struct CustomReminderFoldView: View {
             GlassOrbView(
                 size: size,
                 cornerRadius: morphCorner,
-                wobbles: !effectiveReduceMotion && isMinimized && !isTicked,
+                wobbles: WellnessOrbWobblePolicy.shouldWobbleCustomDockedOrb(
+                    reduceMotion: effectiveReduceMotion,
+                    isMinimized: isMinimized,
+                    isTicked: isTicked,
+                    isHovered: isHovered,
+                    isPlaying: effectivePlaying
+                ),
                 isExpanded: !isMinimized,
                 isInteractive: true,
                 topGlowColor: isTicked ? DesignTokens.overlayMint : DesignTokens.accentOrchid,

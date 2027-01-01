@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Orchestrates LookAway-grade full-screen passthrough wellness overlays on the active display:
 /// - Single active-display `FullScreenPassthroughWindow` (level 999, Space & display-change tracking)
-/// - 60 Hz weak-lock `PointerHitTestCoordinator` toggling `ignoresMouseEvents` only over tight orb/card bounds
+/// - Event-driven weak-lock `PointerHitTestCoordinator` toggling `ignoresMouseEvents` only over tight orb/card bounds
 /// - `MomentPlacementEngine` dual-round autoscale & 24 pt horizontal collision avoidance
 /// - `MomentBackdropView` L6 smooth-max radial dimming cutout & `ScreenEdgeGlowView` ripple (auto-clearing when docked)
 /// - Centralized auto-dismiss, hover-pause, Escape dismissal, and two-phase check-off teardown
