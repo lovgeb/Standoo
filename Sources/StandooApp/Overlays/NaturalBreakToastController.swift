@@ -25,7 +25,8 @@ public final class NaturalBreakToastController {
         token = UUID()
         lastPauseAnimations = settings.pauseAnimations
 
-        let duration: TimeInterval? = settings.autoDismissNotifications
+        let duration: TimeInterval? =
+            settings.autoDismissNotifications
             ? TimeInterval(max(3, settings.naturalBreakToastDurationSeconds))
             : nil
 

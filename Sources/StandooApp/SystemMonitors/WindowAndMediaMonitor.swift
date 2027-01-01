@@ -68,7 +68,8 @@ public final class WindowAndMediaMonitor {
     nonisolated public static let recorderBundleIDs: [String: String] = ephemeralRecorderBundleIDs
         .merging(residentRecorderBundleIDs) { current, _ in current }
 
-    nonisolated public static let knownRecorderApps: [(bundleID: String, name: String)] = recorderBundleIDs
+    nonisolated public static let knownRecorderApps: [(bundleID: String, name: String)] =
+        recorderBundleIDs
         .map { (bundleID: $0.key, name: $0.value) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
@@ -101,9 +102,13 @@ public final class WindowAndMediaMonitor {
     }
 
     deinit {
-        notificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         let wsCenter = NSWorkspace.shared.notificationCenter
-        workspaceObservers.forEach { wsCenter.removeObserver($0) }
+        for observer in workspaceObservers {
+            wsCenter.removeObserver(observer)
+        }
     }
 
     public func detectStatus(
@@ -123,12 +128,14 @@ public final class WindowAndMediaMonitor {
             lastWindowProbeDate = .distantPast
         }
 
-        let needsFullscreenProbe = isMonitoringActive && SmartPauseEvaluator.shouldProbeFullscreen(
-            frontmostBundleID: frontBid,
-            settings: settings,
-            browserBundleIDs: Self.browserBundleIDs,
-            gameBundlePrefixes: Self.gameBundlePrefixes
-        )
+        let needsFullscreenProbe =
+            isMonitoringActive
+            && SmartPauseEvaluator.shouldProbeFullscreen(
+                frontmostBundleID: frontBid,
+                settings: settings,
+                browserBundleIDs: Self.browserBundleIDs,
+                gameBundlePrefixes: Self.gameBundlePrefixes
+            )
 
         let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
         let runningResidentRecorders = Set(Self.residentRecorderBundleIDs.keys).intersection(runningIDs)
@@ -143,9 +150,7 @@ public final class WindowAndMediaMonitor {
             cachedActiveResidentRecorders = []
         }
 
-        if (needsFullscreenProbe || needsRecorderWindowProbe) &&
-            !isWindowProbeInFlight &&
-            now.timeIntervalSince(lastWindowProbeDate) >= 2.0 {
+        if (needsFullscreenProbe || needsRecorderWindowProbe) && !isWindowProbeInFlight && now.timeIntervalSince(lastWindowProbeDate) >= 2.0 {
             scheduleWindowProbe(
                 frontPID: frontPID,
                 needsFullscreenProbe: needsFullscreenProbe,
@@ -155,8 +160,7 @@ public final class WindowAndMediaMonitor {
             )
         }
 
-        let hasPotentialMediaApp = !runningIDs.isDisjoint(with: Self.videoBundleIDs) ||
-            !runningIDs.isDisjoint(with: Self.browserBundleIDs)
+        let hasPotentialMediaApp = !runningIDs.isDisjoint(with: Self.videoBundleIDs) || !runningIDs.isDisjoint(with: Self.browserBundleIDs)
         let needsMediaProbe = isMonitoringActive && settings.pauseDuringVideo && hasPotentialMediaApp
 
         if !needsMediaProbe {
@@ -208,9 +212,11 @@ public final class WindowAndMediaMonitor {
         let isVideoPlayingBackground = activeVideoBundles.contains { $0 != frontBid }
 
         // Fullscreen game detection: known game bundle prefixes in fullscreen.
-        let isGame = isFullscreen && (frontBid.map { bid in
-            Self.gameBundlePrefixes.contains { bid.hasPrefix($0) }
-        } ?? false)
+        let isGame =
+            isFullscreen
+            && (frontBid.map { bid in
+                Self.gameBundlePrefixes.contains { bid.hasPrefix($0) }
+            } ?? false)
 
         return WindowMediaStatus(
             frontmostBundleID: frontBid,
@@ -356,9 +362,10 @@ public final class WindowAndMediaMonitor {
 
         for info in windowList {
             guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
-                  let layer = info[kCGWindowLayer as String] as? Int,
-                  let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
-                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
+                let layer = info[kCGWindowLayer as String] as? Int,
+                let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+                let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
+            else {
                 continue
             }
 
@@ -480,7 +487,8 @@ public final class WindowAndMediaMonitor {
         )
         var dataSize: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &listAddress, 0, nil, &dataSize) == noErr,
-              dataSize > 0 else {
+            dataSize > 0
+        else {
             return []
         }
         let count = Int(dataSize) / MemoryLayout<AudioObjectID>.size
@@ -510,7 +518,8 @@ public final class WindowAndMediaMonitor {
             var isRunningOutput: UInt32 = 0
             var runSize = UInt32(MemoryLayout<UInt32>.size)
             guard AudioObjectGetPropertyData(procObj, &outputAddr, 0, nil, &runSize, &isRunningOutput) == noErr,
-                  isRunningOutput != 0 else {
+                isRunningOutput != 0
+            else {
                 continue
             }
 
@@ -521,8 +530,8 @@ public final class WindowAndMediaMonitor {
             var unmanagedBundle: Unmanaged<CFString>?
             var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             let processBundleID: String?
-            if AudioObjectGetPropertyData(procObj, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle) == noErr,
-               let cfStr = unmanagedBundle?.takeRetainedValue() {
+            let hasBundle = AudioObjectGetPropertyData(procObj, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle) == noErr
+            if hasBundle, let cfStr = unmanagedBundle?.takeRetainedValue() {
                 processBundleID = cfStr as String
             } else {
                 processBundleID = nil
@@ -546,14 +555,16 @@ public final class WindowAndMediaMonitor {
     ) -> Set<String> {
         var unmanagedAssertions: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&unmanagedAssertions) == kIOReturnSuccess,
-              let dict = unmanagedAssertions?.takeRetainedValue() as NSDictionary? else {
+            let dict = unmanagedAssertions?.takeRetainedValue() as NSDictionary?
+        else {
             return []
         }
 
         var activeBundles: Set<String> = []
         for (key, value) in dict {
             guard let pidNum = key as? NSNumber,
-                  let assertions = value as? [[String: Any]] else {
+                let assertions = value as? [[String: Any]]
+            else {
                 continue
             }
             let holdsDisplaySleep = assertions.contains { entry in

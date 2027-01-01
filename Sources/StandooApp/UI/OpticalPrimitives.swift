@@ -36,12 +36,12 @@ enum OpticalCapabilities {
 
 enum LookAwayBrandGradient {
     static let stops: [Color] = [
-        Color(red: 0.898, green: 0.420, blue: 0.871), // #E56BDE orchid
-        Color(red: 0.933, green: 0.494, blue: 0.208), // #EE7E35 amber
-        Color(red: 0.980, green: 0.678, blue: 0.341), // warm gold
-        Color(red: 0.190, green: 0.720, blue: 0.690), // Standoo teal
-        Color(red: 0.440, green: 0.890, blue: 0.780), // Standoo mint
-        Color(red: 0.340, green: 0.440, blue: 0.880), // indigo
+        Color(red: 0.898, green: 0.420, blue: 0.871),  // #E56BDE orchid
+        Color(red: 0.933, green: 0.494, blue: 0.208),  // #EE7E35 amber
+        Color(red: 0.980, green: 0.678, blue: 0.341),  // warm gold
+        Color(red: 0.190, green: 0.720, blue: 0.690),  // Standoo teal
+        Color(red: 0.440, green: 0.890, blue: 0.780),  // Standoo mint
+        Color(red: 0.340, green: 0.440, blue: 0.880),  // indigo
         Color(red: 0.894, green: 0.427, blue: 0.902)  // #E46DE6 violet
     ]
 
@@ -288,8 +288,8 @@ extension View {
 // MARK: - GlassOrbLight (LookAway #E46DE6 -> #EE7E35 dual ambient glow)
 
 struct GlassOrbLightView: View {
-    var topColor: Color = Color(red: 0.894, green: 0.427, blue: 0.902)    // #E46DE6
-    var bottomColor: Color = Color(red: 0.933, green: 0.494, blue: 0.208) // #EE7E35
+    var topColor: Color = Color(red: 0.894, green: 0.427, blue: 0.902)  // #E46DE6
+    var bottomColor: Color = Color(red: 0.933, green: 0.494, blue: 0.208)  // #EE7E35
     var isConverged: Bool = false
     var intensity: Double = 1.0
 
@@ -319,8 +319,8 @@ struct GlassOrbView<Content: View>: View {
     var wobbles: Bool = true
     var isExpanded: Bool = true
     var isInteractive: Bool = true
-    var topGlowColor: Color = Color(red: 0.894, green: 0.427, blue: 0.902)    // #E46DE6
-    var bottomGlowColor: Color = Color(red: 0.933, green: 0.494, blue: 0.208) // #EE7E35
+    var topGlowColor: Color = Color(red: 0.894, green: 0.427, blue: 0.902)  // #E46DE6
+    var bottomGlowColor: Color = Color(red: 0.933, green: 0.494, blue: 0.208)  // #EE7E35
     var showAmbientLight: Bool = true
     var rippleTrigger: Int = 0
     var companionProgress: CGFloat = 0.0
@@ -1119,15 +1119,17 @@ private struct SparksEmitterRepresentable: NSViewRepresentable {
 
     private static func makeParticleCGImage(size: Int) -> CGImage? {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: size,
-            height: size,
-            bitsPerComponent: 8,
-            bytesPerRow: size * 4,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
+        guard
+            let ctx = CGContext(
+                data: nil,
+                width: size,
+                height: size,
+                bitsPerComponent: 8,
+                bytesPerRow: size * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
 
         let center = CGPoint(x: CGFloat(size) * 0.5, y: CGFloat(size) * 0.5)
         let grad = CGGradient(

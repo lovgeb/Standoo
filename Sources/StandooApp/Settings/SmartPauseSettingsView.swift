@@ -243,10 +243,10 @@ struct SmartPauseSettingsView: View {
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
-                                Spacer()
-                                HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
-                                    ForEach(DeepFocusTriggerMode.allCases) { mode in
-                                        Text(mode.displayName).tag(mode)
+                                .padding(.vertical, 8)
+                                .contextMenu {
+                                    Button("Delete", role: .destructive) {
+                                        coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
                                     }
                                 }
                                 .frame(width: 196)
@@ -270,30 +270,9 @@ struct SmartPauseSettingsView: View {
                                 }
                             }
                         }
+                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                     }
-
-                    SettingsRowDivider()
-
-                    Button {
-                        pickApp { bundleID, name in
-                            if !coordinator.settings.deepFocusRules.contains(where: { $0.bundleIdentifier == bundleID }) {
-                                coordinator.settings.deepFocusRules.append(
-                                    DeepFocusAppRule(bundleIdentifier: bundleID, appName: name)
-                                )
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundStyle(DesignTokens.accentTeal)
-                            Text("Add Deep Focus App…")
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        }
-                        .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
-                }
-            })
+                })
 
             // Idle & Natural Break Handling
             SettingsSectionCard("Idle & Natural Break Handling") {
@@ -464,8 +443,7 @@ struct SmartPauseSettingsView: View {
         if let known = knownMap[bundleID] {
             return known
         }
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
-           let bundle = Bundle(url: url) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID), let bundle = Bundle(url: url) {
             return bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
@@ -479,11 +457,9 @@ struct SmartPauseSettingsView: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        if panel.runModal() == .OK,
-           let url = panel.url,
-           let bundle = Bundle(url: url),
-           let bid = bundle.bundleIdentifier {
-            let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        if panel.runModal() == .OK, let url = panel.url, let bundle = Bundle(url: url), let bid = bundle.bundleIdentifier {
+            let name =
+                bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
             onPicked(bid, name)

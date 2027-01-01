@@ -284,7 +284,8 @@ struct BreakOverlayView: View {
     private func splitScreenLayout(size: CGSize) -> some View {
         let bandHeight = CGFloat(SplitTextureSizing.bandHeight(for: Double(size.height)))
         let halfShift = model.isSplitOpen ? bandHeight * 0.5 : 0
-        let splitAnimation: Animation = !shouldAnimateMotion
+        let splitAnimation: Animation =
+            !shouldAnimateMotion
             ? MotionTokens.reduceMotionContainer
             : .spring(response: 0.68, dampingFraction: 0.84, blendDuration: 0.0)
 

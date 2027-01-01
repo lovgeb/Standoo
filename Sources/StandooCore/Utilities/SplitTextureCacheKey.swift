@@ -14,7 +14,8 @@ public struct SplitTextureCacheKey: Hashable, Sendable {
         displayScale: Double
     ) {
         guard logicalWidth.isFinite, logicalHeight.isFinite, displayScale.isFinite,
-              logicalWidth > 0, logicalHeight > 0, displayScale > 0 else {
+            logicalWidth > 0, logicalHeight > 0, displayScale > 0
+        else {
             return nil
         }
         self.preset = preset

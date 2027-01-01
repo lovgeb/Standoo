@@ -276,12 +276,11 @@ struct WellnessSettingsView: View {
                                         if item.staysUntilCheckedOff {
                                             SettingsPillBadge(text: "Hold Orb", color: DesignTokens.accentOrchid)
                                         }
+                                        Text("Every \(item.intervalMinutes)m · \(item.position.displayName) · \(item.sound.displayName)")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(.secondary)
                                     }
-                                    Text("Every \(item.intervalMinutes)m · \(item.position.displayName) · \(item.sound.displayName)")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
+                                    Spacer()
 
                                 AccessibleIconButton(
                                     accessibilityLabel: "Preview \(displayTitle)",
@@ -336,8 +335,7 @@ struct WellnessSettingsView: View {
                             }
                         }
                     }
-                }
-            })
+                })
         }
         .onAppear {
             isMessageFieldFocused = false
@@ -347,17 +345,19 @@ struct WellnessSettingsView: View {
                 if case .edit(let item) = mode { return item }
                 return nil
             }()
-            let draft = existing ?? CustomWellnessReminder(
-                title: "Drink Water",
-                message: "Take a slow sip of water to stay hydrated.",
-                symbolName: "drop.fill",
-                intervalMinutes: 45,
-                size: .medium,
-                position: .topCenter,
-                sound: .waterDrop,
-                staysUntilCheckedOff: true,
-                isEnabled: true
-            )
+            let draft =
+                existing
+                ?? CustomWellnessReminder(
+                    title: "Drink Water",
+                    message: "Take a slow sip of water to stay hydrated.",
+                    symbolName: "drop.fill",
+                    intervalMinutes: 45,
+                    size: .medium,
+                    position: .topCenter,
+                    sound: .waterDrop,
+                    staysUntilCheckedOff: true,
+                    isEnabled: true
+                )
             CustomReminderEditorSheet(
                 initial: draft,
                 isNew: existing == nil,
@@ -401,30 +401,30 @@ struct WellnessSettingsView: View {
             },
             stage: {
                 switch tab {
-            case .blink:
-                BlinkChoreographyView(
-                    forPreview: true,
-                    isPlaying: true,
-                    scale: 0.72,
-                    playsAudio: false
-                )
-            case .posture:
-                PostureChoreographyView(
-                    forPreview: true,
-                    isPlaying: true,
-                    scale: 0.56,
-                    playsAudio: false
-                )
-            case .standUp:
-                StandUpChoreographyView(
-                    forPreview: true,
-                    isPlaying: true,
-                    scale: 0.52,
-                    showsCheckOff: false,
-                    playsAudio: false
-                )
-            }
-        })
+                case .blink:
+                    BlinkChoreographyView(
+                        forPreview: true,
+                        isPlaying: true,
+                        scale: 0.72,
+                        playsAudio: false
+                    )
+                case .posture:
+                    PostureChoreographyView(
+                        forPreview: true,
+                        isPlaying: true,
+                        scale: 0.56,
+                        playsAudio: false
+                    )
+                case .standUp:
+                    StandUpChoreographyView(
+                        forPreview: true,
+                        isPlaying: true,
+                        scale: 0.52,
+                        showsCheckOff: false,
+                        playsAudio: false
+                    )
+                }
+            })
     }
 
     private var selectedBuiltInEditor: some View {

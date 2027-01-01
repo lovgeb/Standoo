@@ -95,10 +95,10 @@ struct SoundsAndShortcutsSettingsView: View {
                 },
                 content: {
                     ForEach(Array(HotKeySlot.allCases.enumerated()), id: \.element.id) { idx, slot in
-                    if idx > 0 { SettingsRowDivider() }
-                    hotKeyRow(for: slot)
-                }
-            })
+                        if idx > 0 { SettingsRowDivider() }
+                        hotKeyRow(for: slot)
+                    }
+                })
         }
         .onDisappear {
             stopRecording()
@@ -259,12 +259,15 @@ struct SoundsAndShortcutsSettingsView: View {
                 .minimumHitTarget()
                 .disabled(binding == slot.defaultBinding)
 
-                HiddenLabelToggle("Enable \(slot.displayName)", isOn: Binding(
-                    get: { coordinator.settings.hotKeys[slot].isEnabled },
-                    set: { enabled in
-                        coordinator.settings.hotKeys[slot].isEnabled = enabled
-                    }
-                ))
+                HiddenLabelToggle(
+                    "Enable \(slot.displayName)",
+                    isOn: Binding(
+                        get: { coordinator.settings.hotKeys[slot].isEnabled },
+                        set: { enabled in
+                            coordinator.settings.hotKeys[slot].isEnabled = enabled
+                        }
+                    )
+                )
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .tint(DesignTokens.accentTeal)
@@ -394,7 +397,8 @@ private final class NativeShortcutRecorder {
 private enum CarbonKeyLabelFormatter {
     static func format(keyCode: UInt32, modifiers: UInt32) -> String {
         let modSymbols = ShortcutValidator.modifierSymbols(for: modifiers)
-        let keyLabel = specialKeyLabel(for: keyCode)
+        let keyLabel =
+            specialKeyLabel(for: keyCode)
             ?? translateKeyCode(keyCode)
             ?? "Key\(keyCode)"
         return modSymbols + keyLabel
@@ -402,7 +406,8 @@ private enum CarbonKeyLabelFormatter {
 
     private static func translateKeyCode(_ keyCode: UInt32) -> String? {
         guard let inputSource = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let layoutDataRef = TISGetInputSourceProperty(inputSource, kTISPropertyUnicodeKeyLayoutData) else {
+            let layoutDataRef = TISGetInputSourceProperty(inputSource, kTISPropertyUnicodeKeyLayoutData)
+        else {
             return nil
         }
         let layoutData = unsafeBitCast(layoutDataRef, to: CFData.self)

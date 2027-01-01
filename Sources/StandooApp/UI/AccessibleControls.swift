@@ -50,8 +50,9 @@ struct AccessibleIconButton<LabelContent: View>: View {
         action: @escaping () -> Void,
         @ViewBuilder label: @escaping () -> LabelContent
     ) {
-        assert(!accessibilityLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               "AccessibleIconButton requires a non-empty accessibilityLabel")
+        assert(
+            !accessibilityLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            "AccessibleIconButton requires a non-empty accessibilityLabel")
         self.accessibilityLabel = accessibilityLabel
         self.helpText = help
         self.minHitTarget = minHitTarget
@@ -107,8 +108,9 @@ struct HiddenLabelToggle: View {
     @Binding var isOn: Bool
 
     init(_ label: String, isOn: Binding<Bool>) {
-        assert(!label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               "HiddenLabelToggle requires a non-empty semantic label")
+        assert(
+            !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            "HiddenLabelToggle requires a non-empty semantic label")
         self.label = label
         self._isOn = isOn
     }
@@ -130,8 +132,9 @@ struct HiddenLabelPicker<SelectionValue: Hashable, Content: View>: View {
         selection: Binding<SelectionValue>,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        assert(!label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               "HiddenLabelPicker requires a non-empty semantic label")
+        assert(
+            !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            "HiddenLabelPicker requires a non-empty semantic label")
         self.label = label
         self._selection = selection
         self.content = content
@@ -175,7 +178,7 @@ struct ScopedRowActionButton: View {
 // MARK: - Accessible Step Indicator (WCAG 2.2 SC 1.1.1, SC 1.4.1)
 
 struct AccessibleStepIndicator: View {
-    let currentStep: Int // 1-based
+    let currentStep: Int  // 1-based
     let totalSteps: Int
 
     var body: some View {
@@ -309,7 +312,8 @@ struct AccessibleIconPicker: View {
         case "heart.fill": return "Heart"
         case "sparkles": return "Sparkles"
         default:
-            return symbolName
+            return
+                symbolName
                 .replacingOccurrences(of: ".fill", with: "")
                 .replacingOccurrences(of: ".", with: " ")
                 .capitalized

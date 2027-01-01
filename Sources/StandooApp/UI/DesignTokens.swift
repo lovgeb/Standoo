@@ -18,17 +18,18 @@ enum DesignTokens {
     static let interactiveBorder = controlTrack
 
     /// Adaptive Overnight badge background fill (14% light, 16% dark).
-    static let overnightPillFill = Color(nsColor: NSColor(name: nil) { appearance in
-        let match = appearance.bestMatch(from: [
-            .aqua,
-            .darkAqua,
-            .accessibilityHighContrastAqua,
-            .accessibilityHighContrastDarkAqua
-        ])
-        let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-        let srgb = isDark ? SemanticColorCatalog.overnightPillDarkFill : SemanticColorCatalog.overnightPillLightFill
-        return nsColor(from: srgb)
-    })
+    static let overnightPillFill = Color(
+        nsColor: NSColor(name: nil) { appearance in
+            let match = appearance.bestMatch(from: [
+                .aqua,
+                .darkAqua,
+                .accessibilityHighContrastAqua,
+                .accessibilityHighContrastDarkAqua
+            ])
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            let srgb = isDark ? SemanticColorCatalog.overnightPillDarkFill : SemanticColorCatalog.overnightPillLightFill
+            return nsColor(from: srgb)
+        })
 
     // Overlay scrims and high-contrast overlay colors
     static let overlayScrimBase = color(from: SemanticColorCatalog.overlayScrimBase)
@@ -111,24 +112,25 @@ enum DesignTokens {
     }
 
     static func adaptiveColor(_ adaptive: AdaptiveSRGBColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let match = appearance.bestMatch(from: [
-                .aqua,
-                .darkAqua,
-                .accessibilityHighContrastAqua,
-                .accessibilityHighContrastDarkAqua
-            ])
-            switch match {
-            case .accessibilityHighContrastDarkAqua:
-                return nsColor(from: adaptive.highContrastDark)
-            case .accessibilityHighContrastAqua:
-                return nsColor(from: adaptive.highContrastLight)
-            case .darkAqua:
-                return nsColor(from: adaptive.dark)
-            default:
-                return nsColor(from: adaptive.light)
-            }
-        })
+        Color(
+            nsColor: NSColor(name: nil) { appearance in
+                let match = appearance.bestMatch(from: [
+                    .aqua,
+                    .darkAqua,
+                    .accessibilityHighContrastAqua,
+                    .accessibilityHighContrastDarkAqua
+                ])
+                switch match {
+                case .accessibilityHighContrastDarkAqua:
+                    return nsColor(from: adaptive.highContrastDark)
+                case .accessibilityHighContrastAqua:
+                    return nsColor(from: adaptive.highContrastLight)
+                case .darkAqua:
+                    return nsColor(from: adaptive.dark)
+                default:
+                    return nsColor(from: adaptive.light)
+                }
+            })
     }
 
     private static func nsColor(from srgb: SRGBColor) -> NSColor {
@@ -379,7 +381,8 @@ extension View {
     }
 
     func floatingCardShadow(colorScheme: ColorScheme) -> some View {
-        let opacity = colorScheme == .dark
+        let opacity =
+            colorScheme == .dark
             ? DesignTokens.Elevation.cardShadowOpacity * 1.4
             : DesignTokens.Elevation.cardShadowOpacity * 0.8
         return self.shadow(

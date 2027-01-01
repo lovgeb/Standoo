@@ -30,9 +30,11 @@ public final class SevenDayScoreCache {
         todayScore: Int,
         targetIntervalMinutes: Int
     ) -> [DailyScoreEntry] {
-        if cachedRecentStats != recentStats
+        let needsRebuild =
+            cachedRecentStats != recentStats
             || cachedTodayDateKey != todayDateKey
-            || cachedTargetIntervalMinutes != targetIntervalMinutes {
+            || cachedTargetIntervalMinutes != targetIntervalMinutes
+        if needsRebuild {
             rebuildHistoricalCache(
                 recentStats: recentStats,
                 todayDateKey: todayDateKey,

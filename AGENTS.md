@@ -23,10 +23,10 @@ This repository uses a split CI pipeline (`.github/workflows/build-macos.yml`), 
 
 ## Tool Installation (macOS)
 
-Install the local lint, formatting, and build tools with Homebrew:
+Install the local lint and build tools with Homebrew (`swift format` is bundled with Xcode 16+):
 
 ```bash
-brew install pre-commit swiftlint swift-format shellcheck xcodegen
+brew install pre-commit swiftlint shellcheck xcodegen
 ```
 
 ## Pre-Commit Hooks

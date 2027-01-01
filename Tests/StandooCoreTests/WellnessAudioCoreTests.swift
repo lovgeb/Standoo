@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class WellnessAudioCoreTests: XCTestCase {
@@ -299,43 +300,44 @@ final class WellnessAudioCoreTests: XCTestCase {
     // MARK: - Backward-Compatible Codable Decoding
 
     func testLegacyWellnessConfigDecodingUsesDefaultsForNewFields() throws {
-        let legacyJSON = Data("""
-        {
-          "blink": {
-            "isEnabled": true,
-            "intervalMinutes": 10,
-            "size": "small",
-            "position": "topCenter",
-            "sound": "waterDrop",
-            "message": "Blink now"
-          },
-          "posture": {
-            "isEnabled": false,
-            "intervalMinutes": 30,
-            "size": "large",
-            "position": "bottomRight",
-            "sound": "woodTap",
-            "message": "Sit tall"
-          },
-          "standUp": {
-            "isEnabled": true,
-            "intervalMinutes": 40,
-            "size": "medium",
-            "position": "center",
-            "sound": "softChime",
-            "message": "Stand up"
-          },
-          "customReminders": [
+        let legacyJSON = Data(
+            """
             {
-              "title": "Hydrate"
+              "blink": {
+                "isEnabled": true,
+                "intervalMinutes": 10,
+                "size": "small",
+                "position": "topCenter",
+                "sound": "waterDrop",
+                "message": "Blink now"
+              },
+              "posture": {
+                "isEnabled": false,
+                "intervalMinutes": 30,
+                "size": "large",
+                "position": "bottomRight",
+                "sound": "woodTap",
+                "message": "Sit tall"
+              },
+              "standUp": {
+                "isEnabled": true,
+                "intervalMinutes": 40,
+                "size": "medium",
+                "position": "center",
+                "sound": "softChime",
+                "message": "Stand up"
+              },
+              "customReminders": [
+                {
+                  "title": "Hydrate"
+                }
+              ],
+              "resetTimersAfterBreak": true,
+              "combineDueReminders": false,
+              "rippleScreenOnReminder": false,
+              "displayDurationSeconds": 9
             }
-          ],
-          "resetTimersAfterBreak": true,
-          "combineDueReminders": false,
-          "rippleScreenOnReminder": false,
-          "displayDurationSeconds": 9
-        }
-        """.utf8)
+            """.utf8)
 
         let decoded = try JSONDecoder().decode(WellnessConfig.self, from: legacyJSON)
         XCTAssertEqual(decoded.blink.intervalMinutes, 10)
@@ -356,9 +358,10 @@ final class WellnessAudioCoreTests: XCTestCase {
     }
 
     func testPartialBuiltInWellnessConfigDecoding() throws {
-        let partial = Data("""
-        { "isEnabled": false }
-        """.utf8)
+        let partial = Data(
+            """
+            { "isEnabled": false }
+            """.utf8)
         let decoded = try JSONDecoder().decode(BuiltInWellnessConfig.self, from: partial)
         XCTAssertFalse(decoded.isEnabled)
         XCTAssertEqual(decoded.intervalMinutes, 15)

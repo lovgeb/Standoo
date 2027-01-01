@@ -609,9 +609,9 @@ struct CustomReminderFoldView: View {
     }
 }
 
-private extension View {
+extension View {
     @ViewBuilder
-    func optionalMatchedGeometry(
+    fileprivate func optionalMatchedGeometry(
         id: String?,
         in namespace: Namespace.ID?,
         enabled: Bool

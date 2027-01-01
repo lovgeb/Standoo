@@ -157,7 +157,8 @@ public final class SoundEngine: @unchecked Sendable {
     }
 
     private init() {
-        let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
+        let stereoFormat =
+            AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
             ?? AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false)!
         self.format = stereoFormat
 
@@ -519,7 +520,7 @@ private enum SoundSynthesizer {
         private var state: UInt64 = 0x51A7_D00C_1234_5678
 
         mutating func nextSigned() -> Double {
-            state = state &* 6364136223846793005 &+ 1442695040888963407
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             let shifted = (state >> 33) & 0x7FFF_FFFF
             return (Double(shifted) / Double(0x3FFF_FFFF)) - 1.0
         }
@@ -561,7 +562,8 @@ private enum SoundSynthesizer {
 
     static func addNote(to buffer: AVAudioPCMBuffer, _ spec: NoteSpec, sampleRate: Double) {
         guard let left = buffer.floatChannelData?[0],
-              let right = buffer.floatChannelData?[1] else { return }
+            let right = buffer.floatChannelData?[1]
+        else { return }
 
         let totalFrames = Int(buffer.frameLength)
         let startFrame = max(0, Int(spec.start * sampleRate))
@@ -579,7 +581,8 @@ private enum SoundSynthesizer {
 
         for frame in startFrame..<endFrame {
             let t = Double(frame - startFrame) / sampleRate
-            let attackEnv = spec.attack > 0
+            let attackEnv =
+                spec.attack > 0
                 ? min(1.0, 0.5 - 0.5 * cos(Double.pi * min(1.0, t / spec.attack)))
                 : 1.0
             let framesLeft = endFrame - frame
@@ -642,7 +645,8 @@ private enum SoundSynthesizer {
         pan: Double = 0.0
     ) {
         guard let left = buffer.floatChannelData?[0],
-              let right = buffer.floatChannelData?[1] else { return }
+            let right = buffer.floatChannelData?[1]
+        else { return }
 
         let totalFrames = Int(buffer.frameLength)
         let startFrame = max(0, Int(start * sampleRate))
@@ -673,7 +677,8 @@ private enum SoundSynthesizer {
 
     static func finalizeBuffer(_ buffer: AVAudioPCMBuffer, sampleRate: Double) -> AVAudioPCMBuffer {
         guard let left = buffer.floatChannelData?[0],
-              let right = buffer.floatChannelData?[1] else { return buffer }
+            let right = buffer.floatChannelData?[1]
+        else { return buffer }
 
         let count = Int(buffer.frameLength)
         let fadeOutFrames = min(count, Int(0.012 * sampleRate))
@@ -732,23 +737,32 @@ private enum SoundSynthesizer {
     static func synthesizeCue(_ cue: AcousticCue, format: AVAudioFormat, sampleRate: Double) -> AVAudioPCMBuffer? {
         switch cue {
         case .blink:
-            return render(duration: 0.95, notes: [
-                NoteSpec(start: 0.00, duration: 0.42, frequency: 659.25, amplitude: 0.44, pan: -0.14,
-                         attack: 0.005, decayRate: 11.5, cutoffHz: 2100, detuneHz: 0.25, timbre: .marimba),
-                NoteSpec(start: 0.115, duration: 0.56, frequency: 783.99, amplitude: 0.52, pan: 0.14,
-                         attack: 0.005, decayRate: 9.2, cutoffHz: 2400, detuneHz: 0.30, timbre: .marimba),
-                NoteSpec(start: 0.115, duration: 0.72, frequency: 1046.50, amplitude: 0.14,
-                         attack: 0.012, decayRate: 5.5, cutoffHz: 3200, detuneHz: 0.60, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 0.95,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 0.42, frequency: 659.25, amplitude: 0.44, pan: -0.14,
+                        attack: 0.005, decayRate: 11.5, cutoffHz: 2100, detuneHz: 0.25, timbre: .marimba),
+                    NoteSpec(
+                        start: 0.115, duration: 0.56, frequency: 783.99, amplitude: 0.52, pan: 0.14,
+                        attack: 0.005, decayRate: 9.2, cutoffHz: 2400, detuneHz: 0.30, timbre: .marimba),
+                    NoteSpec(
+                        start: 0.115, duration: 0.72, frequency: 1046.50, amplitude: 0.14,
+                        attack: 0.012, decayRate: 5.5, cutoffHz: 3200, detuneHz: 0.60, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .posture:
-            return render(duration: 1.65, notes: [
-                NoteSpec(start: 0.00, duration: 0.90, frequency: 293.66, amplitude: 0.38, pan: -0.18, decayRate: 4.5, cutoffHz: 1850, timbre: .marimba),
-                NoteSpec(start: 0.11, duration: 1.10, frequency: 440.00, amplitude: 0.36, decayRate: 3.6, cutoffHz: 2300, timbre: .marimba),
-                NoteSpec(start: 0.23, duration: 1.35, frequency: 587.33, amplitude: 0.34, pan: 0.18,
-                         attack: 0.010, decayRate: 2.5, cutoffHz: 3100, detuneHz: 0.65, timbre: .glassBell),
-                NoteSpec(start: 0.28, duration: 1.25, frequency: 880.00, amplitude: 0.14, pan: 0.22,
-                         attack: 0.016, decayRate: 2.8, cutoffHz: 3800, detuneHz: 0.80, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 1.65,
+                notes: [
+                    NoteSpec(start: 0.00, duration: 0.90, frequency: 293.66, amplitude: 0.38, pan: -0.18, decayRate: 4.5, cutoffHz: 1850, timbre: .marimba),
+                    NoteSpec(start: 0.11, duration: 1.10, frequency: 440.00, amplitude: 0.36, decayRate: 3.6, cutoffHz: 2300, timbre: .marimba),
+                    NoteSpec(
+                        start: 0.23, duration: 1.35, frequency: 587.33, amplitude: 0.34, pan: 0.18,
+                        attack: 0.010, decayRate: 2.5, cutoffHz: 3100, detuneHz: 0.65, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.28, duration: 1.25, frequency: 880.00, amplitude: 0.14, pan: 0.22,
+                        attack: 0.016, decayRate: 2.8, cutoffHz: 3800, detuneHz: 0.80, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .standUp:
             let chord: [ChordTone] = [
                 ChordTone(start: 0.00, frequency: 349.23, amplitude: 0.34, pan: -0.30, timbre: .marimba),
@@ -758,70 +772,102 @@ private enum SoundSynthesizer {
                 ChordTone(start: 0.39, frequency: 783.99, amplitude: 0.22, pan: 0.34, timbre: .glassBell)
             ]
             var notes = chord.map {
-                NoteSpec(start: $0.start, duration: 1.90 - $0.start * 0.4, frequency: $0.frequency, amplitude: $0.amplitude, pan: $0.pan,
-                         attack: 0.010, decayRate: 2.0, cutoffHz: 3200, detuneHz: 0.55, timbre: $0.timbre)
+                NoteSpec(
+                    start: $0.start, duration: 1.90 - $0.start * 0.4, frequency: $0.frequency, amplitude: $0.amplitude, pan: $0.pan,
+                    attack: 0.010, decayRate: 2.0, cutoffHz: 3200, detuneHz: 0.55, timbre: $0.timbre)
             }
-            notes.append(NoteSpec(start: 0.05, duration: 2.15, frequency: 174.61, amplitude: 0.24,
-                                  attack: 0.12, decayRate: 1.2, cutoffHz: 900, timbre: .warmPad))
+            notes.append(
+                NoteSpec(
+                    start: 0.05, duration: 2.15, frequency: 174.61, amplitude: 0.24,
+                    attack: 0.12, decayRate: 1.2, cutoffHz: 900, timbre: .warmPad))
             return render(duration: 2.35, notes: notes, format: format, sampleRate: sampleRate)
         case .customUnfold:
-            return render(duration: 1.35, notes: [
-                NoteSpec(start: 0.00, duration: 0.95, frequency: 659.25, amplitude: 0.32, pan: -0.20, decayRate: 3.4, cutoffHz: 3400, timbre: .glassBell),
-                NoteSpec(start: 0.08, duration: 1.05, frequency: 987.77, amplitude: 0.28, pan: 0.08, decayRate: 3.0, cutoffHz: 4200, timbre: .glassBell),
-                NoteSpec(start: 0.17, duration: 1.15, frequency: 1318.51, amplitude: 0.18, pan: 0.25,
-                         attack: 0.010, decayRate: 2.6, cutoffHz: 4600, timbre: .glassBell)
-            ], airBurst: AirBurstSpec(start: 0.0, duration: 0.26, amplitude: 0.09, cutoffHz: 1800), format: format, sampleRate: sampleRate)
+            return render(
+                duration: 1.35,
+                notes: [
+                    NoteSpec(start: 0.00, duration: 0.95, frequency: 659.25, amplitude: 0.32, pan: -0.20, decayRate: 3.4, cutoffHz: 3400, timbre: .glassBell),
+                    NoteSpec(start: 0.08, duration: 1.05, frequency: 987.77, amplitude: 0.28, pan: 0.08, decayRate: 3.0, cutoffHz: 4200, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.17, duration: 1.15, frequency: 1318.51, amplitude: 0.18, pan: 0.25,
+                        attack: 0.010, decayRate: 2.6, cutoffHz: 4600, timbre: .glassBell)
+                ], airBurst: AirBurstSpec(start: 0.0, duration: 0.26, amplitude: 0.09, cutoffHz: 1800), format: format, sampleRate: sampleRate)
         case .customFold:
-            return render(duration: 0.85, notes: [
-                NoteSpec(start: 0.00, duration: 0.48, frequency: 987.77, amplitude: 0.26, pan: 0.14,
-                         attack: 0.006, decayRate: 6.2, cutoffHz: 2900, timbre: .glassBell),
-                NoteSpec(start: 0.09, duration: 0.65, frequency: 659.25, amplitude: 0.28, pan: -0.14, decayRate: 5.0, cutoffHz: 2300, timbre: .marimba)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 0.85,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 0.48, frequency: 987.77, amplitude: 0.26, pan: 0.14,
+                        attack: 0.006, decayRate: 6.2, cutoffHz: 2900, timbre: .glassBell),
+                    NoteSpec(start: 0.09, duration: 0.65, frequency: 659.25, amplitude: 0.28, pan: -0.14, decayRate: 5.0, cutoffHz: 2300, timbre: .marimba)
+                ], format: format, sampleRate: sampleRate)
         case .reminderTicked:
-            return render(duration: 1.20, notes: [
-                NoteSpec(start: 0.00, duration: 0.65, frequency: 783.99, amplitude: 0.36, pan: -0.12,
-                         attack: 0.004, decayRate: 5.2, cutoffHz: 3900, timbre: .glassBell),
-                NoteSpec(start: 0.085, duration: 1.05, frequency: 1174.66, amplitude: 0.34, pan: 0.15,
-                         attack: 0.005, decayRate: 3.1, cutoffHz: 4600, detuneHz: 0.70, timbre: .glassBell),
-                NoteSpec(start: 0.12, duration: 0.90, frequency: 1567.98, amplitude: 0.12, pan: 0.28,
-                         attack: 0.010, decayRate: 3.8, cutoffHz: 5000, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 1.20,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 0.65, frequency: 783.99, amplitude: 0.36, pan: -0.12,
+                        attack: 0.004, decayRate: 5.2, cutoffHz: 3900, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.085, duration: 1.05, frequency: 1174.66, amplitude: 0.34, pan: 0.15,
+                        attack: 0.005, decayRate: 3.1, cutoffHz: 4600, detuneHz: 0.70, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.12, duration: 0.90, frequency: 1567.98, amplitude: 0.12, pan: 0.28,
+                        attack: 0.010, decayRate: 3.8, cutoffHz: 5000, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .holdOrbTap:
-            return render(duration: 0.34, notes: [
-                NoteSpec(start: 0.00, duration: 0.18, frequency: 420.0, amplitude: 0.30, attack: 0.003, decayRate: 24.0, cutoffHz: 1400, timbre: .marimba),
-                NoteSpec(start: 0.00, duration: 0.28, frequency: 1180.0, amplitude: 0.24, pan: 0.06,
-                         attack: 0.002, decayRate: 14.5, cutoffHz: 3600, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 0.34,
+                notes: [
+                    NoteSpec(start: 0.00, duration: 0.18, frequency: 420.0, amplitude: 0.30, attack: 0.003, decayRate: 24.0, cutoffHz: 1400, timbre: .marimba),
+                    NoteSpec(
+                        start: 0.00, duration: 0.28, frequency: 1180.0, amplitude: 0.24, pan: 0.06,
+                        attack: 0.002, decayRate: 14.5, cutoffHz: 3600, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .preBreakWarning:
-            return render(duration: 1.50, notes: [
-                NoteSpec(start: 0.00, duration: 1.45, frequency: 261.63, amplitude: 0.26, pan: -0.15,
-                         attack: 0.22, decayRate: 1.5, cutoffHz: 1200, timbre: .warmPad),
-                NoteSpec(start: 0.08, duration: 1.38, frequency: 392.00, amplitude: 0.24, pan: 0.15,
-                         attack: 0.25, decayRate: 1.5, cutoffHz: 1650, timbre: .warmPad),
-                NoteSpec(start: 0.18, duration: 1.25, frequency: 523.25, amplitude: 0.14, attack: 0.15, decayRate: 2.2, cutoffHz: 2200, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 1.50,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 1.45, frequency: 261.63, amplitude: 0.26, pan: -0.15,
+                        attack: 0.22, decayRate: 1.5, cutoffHz: 1200, timbre: .warmPad),
+                    NoteSpec(
+                        start: 0.08, duration: 1.38, frequency: 392.00, amplitude: 0.24, pan: 0.15,
+                        attack: 0.25, decayRate: 1.5, cutoffHz: 1650, timbre: .warmPad),
+                    NoteSpec(start: 0.18, duration: 1.25, frequency: 523.25, amplitude: 0.14, attack: 0.15, decayRate: 2.2, cutoffHz: 2200, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .breakStart:
-            return render(duration: 2.75, notes: [
-                NoteSpec(start: 0.00, duration: 2.65, frequency: 196.00, amplitude: 0.34, pan: -0.10,
-                         attack: 0.04, decayRate: 1.15, cutoffHz: 1250, timbre: .singingBowl),
-                NoteSpec(start: 0.05, duration: 2.55, frequency: 261.63, amplitude: 0.30, pan: 0.10,
-                         attack: 0.03, decayRate: 1.35, cutoffHz: 1600, timbre: .singingBowl),
-                NoteSpec(start: 0.14, duration: 2.30, frequency: 392.00, amplitude: 0.22, pan: -0.22,
-                         attack: 0.015, decayRate: 1.85, cutoffHz: 2400, timbre: .harpPluck),
-                NoteSpec(start: 0.26, duration: 2.15, frequency: 493.88, amplitude: 0.18, pan: 0.20,
-                         attack: 0.015, decayRate: 2.0, cutoffHz: 2900, timbre: .glassBell),
-                NoteSpec(start: 0.40, duration: 2.05, frequency: 587.33, amplitude: 0.14, pan: 0.28,
-                         attack: 0.02, decayRate: 2.1, cutoffHz: 3200, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 2.75,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 2.65, frequency: 196.00, amplitude: 0.34, pan: -0.10,
+                        attack: 0.04, decayRate: 1.15, cutoffHz: 1250, timbre: .singingBowl),
+                    NoteSpec(
+                        start: 0.05, duration: 2.55, frequency: 261.63, amplitude: 0.30, pan: 0.10,
+                        attack: 0.03, decayRate: 1.35, cutoffHz: 1600, timbre: .singingBowl),
+                    NoteSpec(
+                        start: 0.14, duration: 2.30, frequency: 392.00, amplitude: 0.22, pan: -0.22,
+                        attack: 0.015, decayRate: 1.85, cutoffHz: 2400, timbre: .harpPluck),
+                    NoteSpec(
+                        start: 0.26, duration: 2.15, frequency: 493.88, amplitude: 0.18, pan: 0.20,
+                        attack: 0.015, decayRate: 2.0, cutoffHz: 2900, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.40, duration: 2.05, frequency: 587.33, amplitude: 0.14, pan: 0.28,
+                        attack: 0.02, decayRate: 2.1, cutoffHz: 3200, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .breakEnd:
-            return render(duration: 2.00, notes: [
-                NoteSpec(start: 0.00, duration: 1.40, frequency: 392.00, amplitude: 0.30, pan: -0.24, decayRate: 2.6, cutoffHz: 2600, timbre: .harpPluck),
-                NoteSpec(start: 0.11, duration: 1.50, frequency: 523.25, amplitude: 0.32, pan: -0.04, decayRate: 2.3, cutoffHz: 3100, timbre: .glassBell),
-                NoteSpec(start: 0.22, duration: 1.65, frequency: 587.33, amplitude: 0.26, pan: 0.14,
-                         attack: 0.010, decayRate: 2.1, cutoffHz: 3500, timbre: .glassBell),
-                NoteSpec(start: 0.35, duration: 1.60, frequency: 783.99, amplitude: 0.24, pan: 0.28,
-                         attack: 0.010, decayRate: 1.85, cutoffHz: 4000, detuneHz: 0.75, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 2.00,
+                notes: [
+                    NoteSpec(start: 0.00, duration: 1.40, frequency: 392.00, amplitude: 0.30, pan: -0.24, decayRate: 2.6, cutoffHz: 2600, timbre: .harpPluck),
+                    NoteSpec(start: 0.11, duration: 1.50, frequency: 523.25, amplitude: 0.32, pan: -0.04, decayRate: 2.3, cutoffHz: 3100, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.22, duration: 1.65, frequency: 587.33, amplitude: 0.26, pan: 0.14,
+                        attack: 0.010, decayRate: 2.1, cutoffHz: 3500, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.35, duration: 1.60, frequency: 783.99, amplitude: 0.24, pan: 0.28,
+                        attack: 0.010, decayRate: 1.85, cutoffHz: 4000, detuneHz: 0.75, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .onboarding1:
             let notes = [392.00, 440.00, 523.25, 587.33, 659.25, 783.99, 1046.50]
             return synthesizeBeats(cue.rawBeatTimestamps, notes, 196.00, .marimba, format, sampleRate)
@@ -835,9 +881,11 @@ private enum SoundSynthesizer {
             let notes = [523.25, 587.33, 659.25, 783.99, 987.77, 1046.50, 1174.66, 1318.51, 1567.98]
             return synthesizeBeats(cue.rawBeatTimestamps, notes, 261.63, .glassBell, format, sampleRate)
         case .poof:
-            return render(duration: 0.36, notes: [
-                NoteSpec(start: 0.0, duration: 0.22, frequency: 260.0, amplitude: 0.14, attack: 0.004, decayRate: 18.0, cutoffHz: 1100, timbre: .marimba)
-            ], airBurst: AirBurstSpec(start: 0.0, duration: 0.30, amplitude: 0.36, cutoffHz: 2400), format: format, sampleRate: sampleRate)
+            return render(
+                duration: 0.36,
+                notes: [
+                    NoteSpec(start: 0.0, duration: 0.22, frequency: 260.0, amplitude: 0.14, attack: 0.004, decayRate: 18.0, cutoffHz: 1100, timbre: .marimba)
+                ], airBurst: AirBurstSpec(start: 0.0, duration: 0.30, amplitude: 0.36, cutoffHz: 2400), format: format, sampleRate: sampleRate)
         }
     }
 
@@ -851,17 +899,19 @@ private enum SoundSynthesizer {
     ) -> AVAudioPCMBuffer? {
         let totalDuration = (beats.last ?? 1.5) + 0.85
         var specs: [NoteSpec] = [
-            NoteSpec(start: 0.0, duration: totalDuration - 0.1, frequency: padFreq, amplitude: 0.18,
-                     attack: 0.18, decayRate: 0.9, cutoffHz: 950, timbre: .warmPad)
+            NoteSpec(
+                start: 0.0, duration: totalDuration - 0.1, frequency: padFreq, amplitude: 0.18,
+                attack: 0.18, decayRate: 0.9, cutoffHz: 950, timbre: .warmPad)
         ]
         for (index, time) in beats.enumerated() {
-            specs.append(NoteSpec(
-                start: time, duration: 0.72, frequency: notes[index % notes.count],
-                amplitude: (index == 0 || index == beats.count - 1) ? 0.34 : 0.22,
-                pan: Double(index % 5 - 2) * 0.16, attack: 0.006,
-                decayRate: index == beats.count - 1 ? 2.4 : 4.8,
-                cutoffHz: 3400, detuneHz: 0.50, timbre: timbre
-            ))
+            specs.append(
+                NoteSpec(
+                    start: time, duration: 0.72, frequency: notes[index % notes.count],
+                    amplitude: (index == 0 || index == beats.count - 1) ? 0.34 : 0.22,
+                    pan: Double(index % 5 - 2) * 0.16, attack: 0.006,
+                    decayRate: index == beats.count - 1 ? 2.4 : 4.8,
+                    cutoffHz: 3400, detuneHz: 0.50, timbre: timbre
+                ))
         }
         return render(duration: totalDuration, notes: specs, format: format, sampleRate: sampleRate)
     }
@@ -871,26 +921,36 @@ private enum SoundSynthesizer {
         case .none:
             return nil
         case .softChime:
-            return render(duration: 1.85, notes: [
-                NoteSpec(start: 0.00, duration: 1.70, frequency: 523.25, amplitude: 0.36, pan: -0.14,
-                         attack: 0.010, decayRate: 2.3, cutoffHz: 2600, timbre: .glassBell),
-                NoteSpec(start: 0.07, duration: 1.65, frequency: 659.25, amplitude: 0.28, pan: 0.14,
-                         attack: 0.012, decayRate: 2.2, cutoffHz: 2900, timbre: .glassBell),
-                NoteSpec(start: 0.14, duration: 1.50, frequency: 1046.50, amplitude: 0.14, pan: 0.22,
-                         attack: 0.015, decayRate: 2.8, cutoffHz: 3600, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 1.85,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 1.70, frequency: 523.25, amplitude: 0.36, pan: -0.14,
+                        attack: 0.010, decayRate: 2.3, cutoffHz: 2600, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.07, duration: 1.65, frequency: 659.25, amplitude: 0.28, pan: 0.14,
+                        attack: 0.012, decayRate: 2.2, cutoffHz: 2900, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.14, duration: 1.50, frequency: 1046.50, amplitude: 0.14, pan: 0.22,
+                        attack: 0.015, decayRate: 2.8, cutoffHz: 3600, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .crystalReturn:
             return synthesizeCue(.breakEnd, format: format, sampleRate: sampleRate)
         case .singingBowl:
-            return render(duration: 2.80, notes: [
-                NoteSpec(start: 0.00, duration: 2.75, frequency: 256.00, amplitude: 0.48, pan: -0.08,
-                         attack: 0.055, decayRate: 1.05, cutoffHz: 1550, detuneHz: 0.90, timbre: .singingBowl),
-                NoteSpec(start: 0.02, duration: 2.65, frequency: 384.00, amplitude: 0.20, pan: 0.16,
-                         attack: 0.075, decayRate: 1.25, cutoffHz: 2100, detuneHz: 0.65, timbre: .singingBowl)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 2.80,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 2.75, frequency: 256.00, amplitude: 0.48, pan: -0.08,
+                        attack: 0.055, decayRate: 1.05, cutoffHz: 1550, detuneHz: 0.90, timbre: .singingBowl),
+                    NoteSpec(
+                        start: 0.02, duration: 2.65, frequency: 384.00, amplitude: 0.20, pan: 0.16,
+                        attack: 0.075, decayRate: 1.25, cutoffHz: 2100, detuneHz: 0.65, timbre: .singingBowl)
+                ], format: format, sampleRate: sampleRate)
         case .waterDrop:
             guard let buf = makeStereoBuffer(duration: 0.78, format: format, sampleRate: sampleRate),
-                  let left = buf.floatChannelData?[0], let right = buf.floatChannelData?[1] else { return nil }
+                let left = buf.floatChannelData?[0], let right = buf.floatChannelData?[1]
+            else { return nil }
             let twoPi = 2.0 * Double.pi
             var phase = 0.0
             var filter = StereoFilterState()
@@ -905,19 +965,27 @@ private enum SoundSynthesizer {
             }
             return finalizeBuffer(buf, sampleRate: sampleRate)
         case .woodTap:
-            return render(duration: 0.50, notes: [
-                NoteSpec(start: 0.00, duration: 0.36, frequency: 360.0, amplitude: 0.56, pan: -0.06,
-                         attack: 0.003, decayRate: 15.0, cutoffHz: 1650, timbre: .marimba),
-                NoteSpec(start: 0.08, duration: 0.32, frequency: 480.0, amplitude: 0.24, pan: 0.08,
-                         attack: 0.003, decayRate: 18.0, cutoffHz: 1800, timbre: .marimba)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 0.50,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 0.36, frequency: 360.0, amplitude: 0.56, pan: -0.06,
+                        attack: 0.003, decayRate: 15.0, cutoffHz: 1650, timbre: .marimba),
+                    NoteSpec(
+                        start: 0.08, duration: 0.32, frequency: 480.0, amplitude: 0.24, pan: 0.08,
+                        attack: 0.003, decayRate: 18.0, cutoffHz: 1800, timbre: .marimba)
+                ], format: format, sampleRate: sampleRate)
         case .windBreeze:
-            return render(duration: 2.15, notes: [
-                NoteSpec(start: 0.05, duration: 2.0, frequency: 329.63, amplitude: 0.22, pan: -0.22,
-                         attack: 0.30, decayRate: 1.0, cutoffHz: 1500, timbre: .warmPad),
-                NoteSpec(start: 0.20, duration: 1.85, frequency: 493.88, amplitude: 0.18, pan: 0.22,
-                         attack: 0.35, decayRate: 1.1, cutoffHz: 1800, timbre: .warmPad)
-            ], airBurst: AirBurstSpec(start: 0.0, duration: 2.0, amplitude: 0.20, cutoffHz: 1150, pan: -0.10), format: format, sampleRate: sampleRate)
+            return render(
+                duration: 2.15,
+                notes: [
+                    NoteSpec(
+                        start: 0.05, duration: 2.0, frequency: 329.63, amplitude: 0.22, pan: -0.22,
+                        attack: 0.30, decayRate: 1.0, cutoffHz: 1500, timbre: .warmPad),
+                    NoteSpec(
+                        start: 0.20, duration: 1.85, frequency: 493.88, amplitude: 0.18, pan: 0.22,
+                        attack: 0.35, decayRate: 1.1, cutoffHz: 1800, timbre: .warmPad)
+                ], airBurst: AirBurstSpec(start: 0.0, duration: 2.0, amplitude: 0.20, cutoffHz: 1150, pan: -0.10), format: format, sampleRate: sampleRate)
         case .morningHarp:
             let arp: [ChordTone] = [
                 ChordTone(start: 0.00, frequency: 392.00, amplitude: 0.32, pan: -0.32, timbre: .harpPluck),
@@ -925,33 +993,49 @@ private enum SoundSynthesizer {
                 ChordTone(start: 0.22, frequency: 587.33, amplitude: 0.32, pan: 0.10, timbre: .harpPluck),
                 ChordTone(start: 0.34, frequency: 783.99, amplitude: 0.32, pan: 0.30, timbre: .harpPluck)
             ]
-            return render(duration: 2.05, notes: arp.map {
-                NoteSpec(start: $0.start, duration: 1.55, frequency: $0.frequency, amplitude: $0.amplitude, pan: $0.pan,
-                         decayRate: 2.2, cutoffHz: 3200, timbre: $0.timbre)
-            }, format: format, sampleRate: sampleRate)
+            return render(
+                duration: 2.05,
+                notes: arp.map {
+                    NoteSpec(
+                        start: $0.start, duration: 1.55, frequency: $0.frequency, amplitude: $0.amplitude, pan: $0.pan,
+                        decayRate: 2.2, cutoffHz: 3200, timbre: $0.timbre)
+                }, format: format, sampleRate: sampleRate)
         case .zenGong:
-            return render(duration: 2.90, notes: [
-                NoteSpec(start: 0.00, duration: 2.85, frequency: 174.61, amplitude: 0.48,
-                         attack: 0.035, decayRate: 0.95, cutoffHz: 1100, detuneHz: 0.70, timbre: .singingBowl),
-                NoteSpec(start: 0.04, duration: 2.60, frequency: 261.63, amplitude: 0.24, pan: -0.16,
-                         attack: 0.05, decayRate: 1.15, cutoffHz: 1450, timbre: .singingBowl),
-                NoteSpec(start: 0.08, duration: 2.40, frequency: 392.00, amplitude: 0.14, pan: 0.16,
-                         attack: 0.06, decayRate: 1.4, cutoffHz: 1950, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 2.90,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 2.85, frequency: 174.61, amplitude: 0.48,
+                        attack: 0.035, decayRate: 0.95, cutoffHz: 1100, detuneHz: 0.70, timbre: .singingBowl),
+                    NoteSpec(
+                        start: 0.04, duration: 2.60, frequency: 261.63, amplitude: 0.24, pan: -0.16,
+                        attack: 0.05, decayRate: 1.15, cutoffHz: 1450, timbre: .singingBowl),
+                    NoteSpec(
+                        start: 0.08, duration: 2.40, frequency: 392.00, amplitude: 0.14, pan: 0.16,
+                        attack: 0.06, decayRate: 1.4, cutoffHz: 1950, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .glassPing:
-            return render(duration: 0.90, notes: [
-                NoteSpec(start: 0.00, duration: 0.85, frequency: 1046.50, amplitude: 0.34, pan: 0.06,
-                         attack: 0.004, decayRate: 6.0, cutoffHz: 3900, timbre: .glassBell),
-                NoteSpec(start: 0.01, duration: 0.65, frequency: 1567.98, amplitude: 0.12, pan: -0.10,
-                         attack: 0.006, decayRate: 8.5, cutoffHz: 4400, timbre: .glassBell)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 0.90,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 0.85, frequency: 1046.50, amplitude: 0.34, pan: 0.06,
+                        attack: 0.004, decayRate: 6.0, cutoffHz: 3900, timbre: .glassBell),
+                    NoteSpec(
+                        start: 0.01, duration: 0.65, frequency: 1567.98, amplitude: 0.12, pan: -0.10,
+                        attack: 0.006, decayRate: 8.5, cutoffHz: 4400, timbre: .glassBell)
+                ], format: format, sampleRate: sampleRate)
         case .gentlePulse:
-            return render(duration: 1.15, notes: [
-                NoteSpec(start: 0.00, duration: 1.10, frequency: 440.00, amplitude: 0.26, pan: -0.12,
-                         attack: 0.18, decayRate: 1.6, cutoffHz: 1500, timbre: .warmPad),
-                NoteSpec(start: 0.06, duration: 1.04, frequency: 659.25, amplitude: 0.16, pan: 0.12,
-                         attack: 0.20, decayRate: 1.8, cutoffHz: 1900, timbre: .warmPad)
-            ], format: format, sampleRate: sampleRate)
+            return render(
+                duration: 1.15,
+                notes: [
+                    NoteSpec(
+                        start: 0.00, duration: 1.10, frequency: 440.00, amplitude: 0.26, pan: -0.12,
+                        attack: 0.18, decayRate: 1.6, cutoffHz: 1500, timbre: .warmPad),
+                    NoteSpec(
+                        start: 0.06, duration: 1.04, frequency: 659.25, amplitude: 0.16, pan: 0.12,
+                        attack: 0.20, decayRate: 1.8, cutoffHz: 1900, timbre: .warmPad)
+                ], format: format, sampleRate: sampleRate)
         }
     }
 }

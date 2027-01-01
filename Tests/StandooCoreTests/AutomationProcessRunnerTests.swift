@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class AutomationProcessRunnerTests: XCTestCase {
@@ -114,10 +115,10 @@ final class AutomationProcessRunnerTests: XCTestCase {
         )
         // Writes ~131 KiB to stdout and ~131 KiB to stderr, then exits non-zero.
         let payload = """
-        head -c 131072 /dev/zero | tr '\\0' 'A'
-        head -c 131072 /dev/zero | tr '\\0' 'E' >&2
-        exit 1
-        """
+            head -c 131072 /dev/zero | tr '\\0' 'A'
+            head -c 131072 /dev/zero | tr '\\0' 'E' >&2
+            exit 1
+            """
         let rule = AutomationRule(
             name: "Verbose Output",
             trigger: .breakStart,

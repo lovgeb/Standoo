@@ -40,9 +40,10 @@ public struct BrowserDomainTrackerState: Equatable {
         now: Date
     ) -> TickAction {
         guard let bid = frontmostBundleID,
-              let canonical = BrowserTrackingPreference.allowedBrowsersByBundleID[bid],
-              canonical.family != .firefox,
-              browserPreferences.contains(where: { $0.bundleIdentifier == bid && $0.isEnabled }) else {
+            let canonical = BrowserTrackingPreference.allowedBrowsersByBundleID[bid],
+            canonical.family != .firefox,
+            browserPreferences.contains(where: { $0.bundleIdentifier == bid && $0.isEnabled })
+        else {
             let hadState = cachedDomain != nil || lastSampledBundleID != nil || isQueryInFlight
             if hadState {
                 generation &+= 1
@@ -107,18 +108,18 @@ public struct BrowserDomainTrackerState: Equatable {
         switch family {
         case .safari:
             return """
-            on run argv
-                set targetBundleID to item 1 of argv
-                if application id targetBundleID is running then
-                    tell application id targetBundleID
-                        if (count of documents) > 0 then
-                            return URL of front document
-                        end if
-                    end tell
-                end if
-                return ""
-            end run
-            """
+                on run argv
+                    set targetBundleID to item 1 of argv
+                    if application id targetBundleID is running then
+                        tell application id targetBundleID
+                            if (count of documents) > 0 then
+                                return URL of front document
+                            end if
+                        end tell
+                    end if
+                    return ""
+                end run
+                """
         case .chromium:
             return """
             on run argv
@@ -144,9 +145,10 @@ public struct BrowserDomainTrackerState: Equatable {
     public static func extractHostname(from rawOutput: String) -> String? {
         let trimmed = rawOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-              let url = URL(string: trimmed),
-              let host = url.host?.lowercased(),
-              !host.isEmpty else {
+            let url = URL(string: trimmed),
+            let host = url.host?.lowercased(),
+            !host.isEmpty
+        else {
             return nil
         }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host

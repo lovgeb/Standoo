@@ -24,26 +24,26 @@ public enum ShortcutValidator {
 
     /// Carbon virtual key codes for F1 through F20.
     public static let functionKeyCodes: Set<UInt32> = [
-        122, // F1
-        120, // F2
+        122,  // F1
+        120,  // F2
         99,  // F3
-        118, // F4
+        118,  // F4
         96,  // F5
         97,  // F6
         98,  // F7
-        100, // F8
-        101, // F9
-        109, // F10
-        103, // F11
-        111, // F12
-        105, // F13
-        107, // F14
-        113, // F15
-        106, // F16
+        100,  // F8
+        101,  // F9
+        109,  // F10
+        103,  // F11
+        111,  // F12
+        105,  // F13
+        107,  // F14
+        113,  // F15
+        106,  // F16
         64,  // F17
         79,  // F18
         80,  // F19
-        90   // F20
+        90  // F20
     ]
 
     public static func isFunctionKey(keyCode: UInt32) -> Bool {

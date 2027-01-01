@@ -174,7 +174,8 @@ struct StatsDashboardView: View {
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         ForEach($coordinator.settings.browserTracking) { $browser in
-                            let isDenied = permissions.deniedAutomationBundleIDs.contains(browser.bundleIdentifier)
+                            let isDenied =
+                                permissions.deniedAutomationBundleIDs.contains(browser.bundleIdentifier)
                                 || permissions.automationStatuses[browser.bundleIdentifier] == .denied
                             Button {
                                 browser.isEnabled.toggle()
@@ -214,16 +215,19 @@ struct StatsDashboardView: View {
                     .padding(.bottom, 4)
 
                     let deniedBrowsers = coordinator.settings.browserTracking.filter {
-                        $0.isEnabled && (permissions.deniedAutomationBundleIDs.contains($0.bundleIdentifier)
-                            || permissions.automationStatuses[$0.bundleIdentifier] == .denied)
+                        $0.isEnabled
+                            && (permissions.deniedAutomationBundleIDs.contains($0.bundleIdentifier)
+                                || permissions.automationStatuses[$0.bundleIdentifier] == .denied)
                     }
                     if !deniedBrowsers.isEmpty {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(DesignTokens.accentAmber)
-                            Text("Automation access denied for \(deniedBrowsers.map { $0.displayName }.joined(separator: ", ")). Polling is paused until enabled in System Settings.")
-                                .font(.caption)
-                                .foregroundStyle(DesignTokens.accentAmber)
+                            Text(
+                                "Automation access denied for \(deniedBrowsers.map { $0.displayName }.joined(separator: ", ")). Polling is paused until enabled in System Settings."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(DesignTokens.accentAmber)
                             Spacer()
                             Button("Retry") {
                                 permissions.retryAutomation()
@@ -334,10 +338,12 @@ struct StatsDashboardView: View {
                     hasActivity: score.hasActivity
                 )
 
-                Text("Advance skips cost 4 points; regular skips cost 6. Staying near your natural \(coordinator.settings.workIntervalMinutes)-minute focus window maximizes recovery.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "Advance skips cost 4 points; regular skips cost 6. Staying near your natural \(coordinator.settings.workIntervalMinutes)-minute focus window maximizes recovery."
+                )
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

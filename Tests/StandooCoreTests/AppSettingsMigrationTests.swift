@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class AppSettingsMigrationTests: XCTestCase {

@@ -35,8 +35,7 @@ public final class AppCoordinator {
             if oldValue.browserTracking != settings.browserTracking {
                 permissions.refreshAutomationStatuses(for: settings.browserTracking)
             }
-            if oldValue.pauseDuringMeetings != settings.pauseDuringMeetings ||
-                oldValue.pauseOnCameraOnly != settings.pauseOnCameraOnly {
+            if oldValue.pauseDuringMeetings != settings.pauseDuringMeetings || oldValue.pauseOnCameraOnly != settings.pauseOnCameraOnly {
                 MeetingMonitor.shared.configureMonitoring(
                     pauseDuringMeetings: settings.pauseDuringMeetings,
                     pauseOnCameraOnly: settings.pauseOnCameraOnly
@@ -91,7 +90,8 @@ public final class AppCoordinator {
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
-              let sym = dlsym(handle, "SACLockScreenImmediate") else {
+            let sym = dlsym(handle, "SACLockScreenImmediate")
+        else {
             return nil
         }
         return unsafeBitCast(sym, to: LockScreenFn.self)
@@ -204,12 +204,13 @@ public final class AppCoordinator {
         isExternalURL: Bool = false,
         allowExternalSideEffects: Bool = false
     ) {
-        applyEffects(engine.startCustomBreak(
-            seconds: seconds,
-            message: message,
-            isExternalURL: isExternalURL,
-            allowExternalSideEffects: allowExternalSideEffects
-        ))
+        applyEffects(
+            engine.startCustomBreak(
+                seconds: seconds,
+                message: message,
+                isExternalURL: isExternalURL,
+                allowExternalSideEffects: allowExternalSideEffects
+            ))
         syncPublishedState()
     }
 
@@ -589,7 +590,7 @@ public final class AppCoordinator {
     private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {
         switch command {
         case .startNextBreak, .startLongBreak, .startStandBreak, .startCustomBreak,
-             .pause, .postpone, .resume, .skip, .restart:
+            .pause, .postpone, .resume, .skip, .restart:
             return true
         case .openSettings, .toggleQuickLook:
             return false
@@ -657,7 +658,8 @@ public final class AppCoordinator {
             "totalActiveSecondsToday": engine.dailyStats.totalActiveSeconds
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
-              let str = String(data: data, encoding: .utf8) else {
+            let str = String(data: data, encoding: .utf8)
+        else {
             return "{}"
         }
         return str

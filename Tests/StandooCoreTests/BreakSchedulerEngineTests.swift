@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class BreakSchedulerEngineTests: XCTestCase {
@@ -18,7 +19,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
     func testShortToStandUpCycleProgression() {
         var settings = AppSettings.default
-        BreakPreset.standooErgonomic.apply(to: &settings) // 20m / 20s, Stand every 3rd
+        BreakPreset.standooErgonomic.apply(to: &settings)  // 20m / 20s, Stand every 3rd
         let engine = BreakSchedulerEngine(settings: settings, calendar: Calendar(identifier: .gregorian), now: baseDate)
 
         XCTAssertEqual(engine.nextBreakKind, .short)
@@ -155,7 +156,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
     func testWellnessPresetMonotonicCycleProgression() {
         var settings = AppSettings.default
-        BreakPreset.wellness.apply(to: &settings) // Long every 2, Stand-Up every 4
+        BreakPreset.wellness.apply(to: &settings)  // Long every 2, Stand-Up every 4
         settings.shortBreakSeconds = 10
         settings.longBreakSeconds = 15
         settings.standBreakSeconds = 15
@@ -205,7 +206,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
     func testAtomicPostponeActiveBreak() {
         var settings = AppSettings.default
-        BreakPreset.standooErgonomic.apply(to: &settings) // Stand every 3rd
+        BreakPreset.standooErgonomic.apply(to: &settings)  // Stand every 3rd
         settings.skipDifficulty = .casual
         settings.dailyPostponeLimit = 3
         let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
@@ -306,7 +307,7 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
     func testAdditiveEarlyPostponeNeverShortensRemainingTime() {
         var settings = AppSettings.default
-        settings.workIntervalMinutes = 20 // 1200s
+        settings.workIntervalMinutes = 20  // 1200s
         settings.dailyPostponeLimit = 5
         let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
 
@@ -362,9 +363,9 @@ final class BreakSchedulerEngineTests: XCTestCase {
 
     func testSmartPauseFreezesSessionTimeAndSkipsPreserveSessionTime() {
         var settings = AppSettings.default
-        settings.workIntervalMinutes = 1 // 60s
+        settings.workIntervalMinutes = 1  // 60s
         settings.showOvertimeNudge = true
-        settings.overtimeNudgeMinutes = 1 // threshold = 120s
+        settings.overtimeNudgeMinutes = 1  // threshold = 120s
         settings.pauseDuringMeetings = true
         settings.allowAdvanceSkip = true
         settings.skipDifficulty = .casual
@@ -392,7 +393,10 @@ final class BreakSchedulerEngineTests: XCTestCase {
                     activeBrowserDomain: "meet.google.com"
                 )
             )
-            if effects.contains(where: { if case .showOvertimeNudge = $0 { return true }; return false }) {
+            if effects.contains(where: {
+                if case .showOvertimeNudge = $0 { return true }
+                return false
+            }) {
                 sawOvertimeNudge = true
             }
         }
@@ -475,11 +479,12 @@ final class BreakSchedulerEngineTests: XCTestCase {
         } else {
             XCTFail("Expected onBreak state")
         }
-        XCTAssertFalse(unconfirmedEffects.contains { effect in
-            if case .triggerAutomation = effect { return true }
-            if case .lockScreen = effect { return true }
-            return false
-        })
+        XCTAssertFalse(
+            unconfirmedEffects.contains { effect in
+                if case .triggerAutomation = effect { return true }
+                if case .lockScreen = effect { return true }
+                return false
+            })
 
         // Confirmed external URL break allows .triggerAutomation and .lockScreen
         let confirmedEngine = BreakSchedulerEngine(settings: settings, now: baseDate)
@@ -488,10 +493,11 @@ final class BreakSchedulerEngineTests: XCTestCase {
             isExternalURL: true,
             allowExternalSideEffects: true
         )
-        XCTAssertTrue(confirmedEffects.contains { effect in
-            if case .triggerAutomation = effect { return true }
-            return false
-        })
+        XCTAssertTrue(
+            confirmedEffects.contains { effect in
+                if case .triggerAutomation = effect { return true }
+                return false
+            })
         XCTAssertTrue(confirmedEffects.contains(.lockScreen))
 
         // Unconfirmed external URL custom break marks session as URL-triggered and suppresses automations
@@ -509,11 +515,12 @@ final class BreakSchedulerEngineTests: XCTestCase {
         } else {
             XCTFail("Expected onBreak state for custom break")
         }
-        XCTAssertFalse(customEffects.contains { effect in
-            if case .triggerAutomation = effect { return true }
-            if case .lockScreen = effect { return true }
-            return false
-        })
+        XCTAssertFalse(
+            customEffects.contains { effect in
+                if case .triggerAutomation = effect { return true }
+                if case .lockScreen = effect { return true }
+                return false
+            })
     }
 
     func testStandBreakEndAndSymmetricBreakEndAutomations() throws {

@@ -206,7 +206,8 @@ public final class MomentPlacementEngine {
         autoScale: CGFloat
     ) -> [PlacedItem] {
         specs.map { spec in
-            let baseScale: CGFloat = spec.kind == .custom
+            let baseScale: CGFloat =
+                spec.kind == .custom
                 ? MomentScaleTable.customScale(for: spec.size)
                 : MomentScaleTable.builtInScale(for: spec.size)
             let effectiveScale = baseScale * autoScale
@@ -425,7 +426,7 @@ public enum MomentOrchestratorHelpers {
 
     /// LogSumExp smooth minimum at inverse temperature `k = 8`.
     public static func softmin8(_ x: Double) -> Double {
-        let expNeg8 = 0.00033546262790251185 // exp(-8.0)
+        let expNeg8 = 0.00033546262790251185  // exp(-8.0)
         return -0.125 * log(exp(-8.0 * x) + expNeg8)
     }
 }

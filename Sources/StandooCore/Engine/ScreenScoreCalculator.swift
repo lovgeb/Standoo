@@ -10,13 +10,9 @@ public enum ScreenScoreCalculator {
         stats: DailyStats,
         targetIntervalMinutes: Int
     ) -> ScreenScoreBreakdown {
-        let hasActivity = stats.totalActiveSeconds > 0 ||
-            stats.currentSessionSeconds > 0 ||
-            !stats.completedSessionLengths.isEmpty ||
-            stats.completedBreaks > 0 ||
-            stats.skippedBreaks > 0 ||
-            stats.advanceSkipsUsed > 0 ||
-            stats.postponesUsed > 0
+        let hasActivity =
+            stats.totalActiveSeconds > 0 || stats.currentSessionSeconds > 0 || !stats.completedSessionLengths.isEmpty || stats.completedBreaks > 0
+            || stats.skippedBreaks > 0 || stats.advanceSkipsUsed > 0 || stats.postponesUsed > 0
 
         guard hasActivity else {
             return ScreenScoreBreakdown(

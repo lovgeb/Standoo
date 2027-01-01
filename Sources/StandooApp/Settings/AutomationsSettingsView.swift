@@ -372,14 +372,15 @@ private struct NewAutomationSheet: View {
                     .keyboardShortcut(.cancelAction)
 
                     Button("Save") {
-                        onSave(AutomationRule(
-                            id: existingID ?? UUID(),
-                            name: name,
-                            trigger: trigger,
-                            kind: kind,
-                            payload: payload,
-                            isEnabled: preservedIsEnabled
-                        ))
+                        onSave(
+                            AutomationRule(
+                                id: existingID ?? UUID(),
+                                name: name,
+                                trigger: trigger,
+                                kind: kind,
+                                payload: payload,
+                                isEnabled: preservedIsEnabled
+                            ))
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(DesignTokens.ctaTeal)

@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import StandooCore
 
 final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
@@ -16,8 +17,8 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
 
     func testDaytimeAndOvernightOfficeHours() {
         let schedules = [
-            DaySchedule(weekday: 4, isEnabled: true, startHour: 22, startMinute: 0, endHour: 4, endMinute: 0), // Wednesday night
-            DaySchedule(weekday: 5, isEnabled: true, startHour: 9, startMinute: 0, endHour: 17, endMinute: 0)   // Thursday day
+            DaySchedule(weekday: 4, isEnabled: true, startHour: 22, startMinute: 0, endHour: 4, endMinute: 0),  // Wednesday night
+            DaySchedule(weekday: 5, isEnabled: true, startHour: 9, startMinute: 0, endHour: 17, endMinute: 0)  // Thursday day
         ]
         let config = OfficeHoursConfig(isEnabled: true, schedules: schedules)
 
@@ -99,7 +100,7 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
     func testPlannedBreakDefersDuringMeetingAndCreditsIdleTime() {
         let lunch = PlannedBreak(name: "Lunch", icon: "fork.knife", hour: 12, minute: 30, durationSeconds: 600, weekdays: [4], isEnabled: true)
         let scheduler = PlannedBreakScheduler(suppressionWindowSeconds: 180)
-        let noon28 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 28) // Wed = weekday 4
+        let noon28 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 28)  // Wed = weekday 4
         XCTAssertTrue(scheduler.shouldSuppressIntervalBreak(now: noon28, plannedBreaks: [lunch], calendar: calendar))
 
         let noon31 = date(year: 2026, month: 12, day: 30, hour: 12, minute: 31)
@@ -144,7 +145,11 @@ final class OfficeHoursAndPlannedBreaksTests: XCTestCase {
         let effects = engine.tick(now: t1305, snapshot: ActivitySnapshot())
 
         XCTAssertFalse(engine.isOnBreak)
-        XCTAssertFalse(effects.contains(where: { if case .startBreakOverlay = $0 { return true }; return false }))
+        XCTAssertFalse(
+            effects.contains(where: {
+                if case .startBreakOverlay = $0 { return true }
+                return false
+            }))
         XCTAssertEqual(engine.lastNaturalBreakDecision?.action, .restartedSession)
         XCTAssertEqual(engine.elapsedWorkSeconds, 0)
     }

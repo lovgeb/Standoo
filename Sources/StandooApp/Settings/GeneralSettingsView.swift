@@ -246,26 +246,26 @@ struct GeneralSettingsView: View {
                 // Automation
                 VStack(alignment: .leading, spacing: 6) {
                     SettingsRow(
-                        title: "Automation (Optional)",
-                        subtitle: automationSubtitle
+                        title: "Screen Recording (Optional)",
+                        subtitle: "Used only by Split the Screen to slide your live desktop apart."
                     ) {
                         HStack(spacing: 8) {
                             SettingsPillBadge(
-                                text: automationBadgeText,
-                                color: automationColor,
-                                icon: automationIcon
+                                text: permissions.screenRecordingGranted ? "Granted" : "Optional",
+                                color: permissions.screenRecordingGranted ? DesignTokens.accentMint : .secondary,
+                                icon: permissions.screenRecordingGranted ? "checkmark.circle.fill" : "circle.dashed"
                             )
-                            if permissions.aggregateAutomationState == .denied {
-                                Button("Retry") {
-                                    permissions.retryAutomation()
+                            if !permissions.screenRecordingGranted {
+                                Button("Request Access") {
+                                    permissions.requestScreenRecordingAccess()
                                 }
                                 .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
+                                .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
                             }
-                            settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                            settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
                         }
                     }
 
@@ -287,8 +287,50 @@ struct GeneralSettingsView: View {
                         }
                         .padding(.bottom, 8)
                     }
-                }
-            })
+
+                    SettingsRowDivider()
+
+                    // Automation
+                    VStack(alignment: .leading, spacing: 6) {
+                        SettingsRow(
+                            title: "Automation (Optional)",
+                            subtitle: automationSubtitle
+                        ) {
+                            HStack(spacing: 8) {
+                                SettingsPillBadge(
+                                    text: automationBadgeText,
+                                    color: automationColor,
+                                    icon: automationIcon
+                                )
+                                if permissions.aggregateAutomationState == .denied {
+                                    Button("Retry") {
+                                        permissions.retryAutomation()
+                                    }
+                                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
+                                }
+                                settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                            }
+                        }
+
+                        if !permissions.deniedAutomationBundleIDs.isEmpty {
+                            let deniedNames = coordinator.settings.browserTracking
+                                .filter { permissions.deniedAutomationBundleIDs.contains($0.bundleIdentifier) }
+                                .map { $0.displayName }
+                            let summary =
+                                deniedNames.isEmpty
+                                ? permissions.deniedAutomationBundleIDs.sorted().joined(separator: ", ")
+                                : deniedNames.joined(separator: ", ")
+                            Text("Blocked by macOS Automation (TCC -1743): \(summary). Enable Standoo in Privacy & Security → Automation, then click Retry.")
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.accentAmber)
+                                .padding(.bottom, 8)
+                        }
+                    }
+                })
 
             // Local Storage
             SettingsSectionCard("Local Storage") {

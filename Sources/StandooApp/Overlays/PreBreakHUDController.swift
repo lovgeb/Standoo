@@ -129,7 +129,8 @@ public final class PreBreakHUDController {
         }
 
         let summary = TimeFormatting.formatDurationSummary(secondsRemaining)
-        let focusHint = settings.hotKeys.focusActiveHUD.isEnabled
+        let focusHint =
+            settings.hotKeys.focusActiveHUD.isEnabled
             ? " Press \(settings.hotKeys.focusActiveHUD.displayLabel) to focus actions."
             : ""
         AccessibilityAnnouncer.shared.announce(
@@ -217,7 +218,8 @@ public final class PreBreakHUDController {
         overtimeToken = UUID()
         lastOvertimePauseAnimations = settings.pauseAnimations
 
-        let duration: TimeInterval? = settings.autoDismissNotifications
+        let duration: TimeInterval? =
+            settings.autoDismissNotifications
             ? TimeInterval(max(3, settings.overtimeNudgeDurationSeconds))
             : nil
 

@@ -125,7 +125,7 @@ enum MotionTokens {
     static let blinkEyelidFadeOut = Animation.easeOut(duration: 0.15)
 
     static let customOpenPreEaseIn = Animation.easeIn(duration: 0.09)
-    static let customCompactEaseIn = Animation.easeIn(duration: 0.0675) // 0.45 * 0.15
+    static let customCompactEaseIn = Animation.easeIn(duration: 0.0675)  // 0.45 * 0.15
     static let customSecondaryEaseOut = Animation.easeOut(duration: 0.27).delay(0.09)
     static let customHoldCurveFastIn = Animation.timingCurve(0.42, 0.0, 1.0, 1.0, duration: t995Response06)
 
@@ -185,10 +185,10 @@ enum MotionTokens {
     }
 
     /// Exact pre-solved anchors matching LookAway v2.5.2.
-    static let t95Response06: Double = solveCriticallyDampedTime(response: 0.6, threshold: 0.95)     // ~0.453006s
-    static let t995Response06: Double = solveCriticallyDampedTime(response: 0.6, threshold: 0.995)   // ~0.709525s
-    static let t995Plus229: Double = t995Response06 + 2.29                                           // ~2.999525s
-    static let t75Response05: Double = solveCriticallyDampedTime(response: 0.5, threshold: 0.75)     // ~0.214273s
+    static let t95Response06: Double = solveCriticallyDampedTime(response: 0.6, threshold: 0.95)  // ~0.453006s
+    static let t995Response06: Double = solveCriticallyDampedTime(response: 0.6, threshold: 0.995)  // ~0.709525s
+    static let t995Plus229: Double = t995Response06 + 2.29  // ~2.999525s
+    static let t75Response05: Double = solveCriticallyDampedTime(response: 0.5, threshold: 0.75)  // ~0.214273s
 
     /// 40-step cubic Bezier parameter inverse solver matching 0x1004e2af4.
     static func solveCubicBezierT(

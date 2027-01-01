@@ -1,10 +1,11 @@
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 import Dispatch
 import Foundation
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
 
 public struct AutomationExecutionResult: Equatable, Sendable {
     public let succeeded: Bool
@@ -109,9 +110,9 @@ public final class AutomationProcessRunner {
             return .success((URL(fileURLWithPath: "/usr/bin/osascript"), ["-e", payload]))
         case .shellScript:
             #if os(macOS)
-            return .success((URL(fileURLWithPath: "/bin/zsh"), ["-c", payload]))
+                return .success((URL(fileURLWithPath: "/bin/zsh"), ["-c", payload]))
             #else
-            return .success((URL(fileURLWithPath: "/bin/sh"), ["-c", payload]))
+                return .success((URL(fileURLWithPath: "/bin/sh"), ["-c", payload]))
             #endif
         }
     }
@@ -342,7 +343,8 @@ public final class AutomationProcessRunner {
                     exitCode: 0
                 )
             } else {
-                let errText = String(data: capturedStderr, encoding: .utf8)?
+                let errText =
+                    String(data: capturedStderr, encoding: .utf8)?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 result = AutomationExecutionResult(
                     succeeded: false,
@@ -397,22 +399,22 @@ public final class AutomationProcessRunner {
         while collected.count < maxBytes {
             var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             #if canImport(Darwin)
-            let pollResult = Darwin.poll(&pfd, 1, 0)
+                let pollResult = Darwin.poll(&pfd, 1, 0)
             #elseif canImport(Glibc)
-            let pollResult = Glibc.poll(&pfd, 1, 0)
+                let pollResult = Glibc.poll(&pfd, 1, 0)
             #else
-            let pollResult: Int32 = 0
+                let pollResult: Int32 = 0
             #endif
             guard pollResult > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
                 break
             }
             let toRead = min(temp.count, maxBytes - collected.count)
             #if canImport(Darwin)
-            let bytesRead = Darwin.read(fd, &temp, toRead)
+                let bytesRead = Darwin.read(fd, &temp, toRead)
             #elseif canImport(Glibc)
-            let bytesRead = Glibc.read(fd, &temp, toRead)
+                let bytesRead = Glibc.read(fd, &temp, toRead)
             #else
-            let bytesRead = 0
+                let bytesRead = 0
             #endif
             guard bytesRead > 0 else { break }
             collected.append(contentsOf: temp[0..<bytesRead])
@@ -423,33 +425,33 @@ public final class AutomationProcessRunner {
     private static func isIsolatedProcessGroup(pid: Int32) -> Bool {
         guard pid > 0 else { return false }
         #if canImport(Darwin)
-        let pgid = Darwin.getpgid(pid)
-        let selfPgid = Darwin.getpgid(0)
-        return pgid == pid && pgid > 0 && pgid != selfPgid
+            let pgid = Darwin.getpgid(pid)
+            let selfPgid = Darwin.getpgid(0)
+            return pgid == pid && pgid > 0 && pgid != selfPgid
         #elseif canImport(Glibc)
-        let pgid = Glibc.getpgid(pid)
-        let selfPgid = Glibc.getpgid(0)
-        return pgid == pid && pgid > 0 && pgid != selfPgid
+            let pgid = Glibc.getpgid(pid)
+            let selfPgid = Glibc.getpgid(0)
+            return pgid == pid && pgid > 0 && pgid != selfPgid
         #else
-        return false
+            return false
         #endif
     }
 
     private static func sendSignal(_ signal: Int32, toProcessGroup pgid: Int32) {
         guard pgid > 0 else { return }
         #if canImport(Darwin)
-        _ = Darwin.kill(-pgid, signal)
+            _ = Darwin.kill(-pgid, signal)
         #elseif canImport(Glibc)
-        _ = Glibc.kill(-pgid, signal)
+            _ = Glibc.kill(-pgid, signal)
         #endif
     }
 
     private static func sendSignal(_ signal: Int32, toProcess pid: Int32) {
         guard pid > 0 else { return }
         #if canImport(Darwin)
-        _ = Darwin.kill(pid, signal)
+            _ = Darwin.kill(pid, signal)
         #elseif canImport(Glibc)
-        _ = Glibc.kill(pid, signal)
+            _ = Glibc.kill(pid, signal)
         #endif
     }
 

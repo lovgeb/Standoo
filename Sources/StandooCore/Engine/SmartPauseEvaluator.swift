@@ -77,10 +77,7 @@ public final class SmartPauseEvaluator {
             let isFrontmostExcluded = snapshot.frontmostAppBundleID.map { excludedMeetingApps.contains($0) } ?? false
 
             let ignoredMics = Set(settings.ignoredMicUIDs)
-            let nonIgnoredMicActive = snapshot.isMicActive && (
-                snapshot.activeMicUIDs.isEmpty ||
-                snapshot.activeMicUIDs.contains { !ignoredMics.contains($0) }
-            )
+            let nonIgnoredMicActive = snapshot.isMicActive && (snapshot.activeMicUIDs.isEmpty || snapshot.activeMicUIDs.contains { !ignoredMics.contains($0) })
 
             let micTriggersMeeting: Bool
             if !nonIgnoredMicActive {
@@ -176,9 +173,7 @@ public final class SmartPauseEvaluator {
             return (reasons, nil)
         }
 
-        if wasPausedLastTick,
-           let lastActive = lastActiveReasonDate,
-           settings.smartPauseCooldownSeconds > 0 {
+        if wasPausedLastTick, let lastActive = lastActiveReasonDate, settings.smartPauseCooldownSeconds > 0 {
             let elapsed = now.timeIntervalSince(lastActive)
             let remaining = settings.smartPauseCooldownSeconds - Int(elapsed.rounded(.down))
             if remaining > 0 {
