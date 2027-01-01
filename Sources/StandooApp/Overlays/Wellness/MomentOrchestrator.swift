@@ -451,7 +451,7 @@ public final class ReminderHold: ObservableObject, Identifiable {
     @Published public var isPointerOver: Bool = false
     public var pointerLeft: Date?
     public var settledActions: [() -> Void] = []
-    public var settleWork: DispatchWorkItem?
+    private let settleTimer = PausableDismissTimer()
     @Published public var wasTicked: Bool = false
     public var onRelease: ((Bool) -> Void)?
     public var isPreview: Bool
@@ -479,36 +479,43 @@ public final class ReminderHold: ObservableObject, Identifiable {
         guard isPointerOver != over else { return }
         isPointerOver = over
         if over {
-            settleWork?.cancel()
-            settleWork = nil
+            settleTimer.pause(reason: "hover")
         } else {
             pointerLeft = Date()
+            settleTimer.resume(reason: "hover")
+        }
+    }
+
+    public func setFocused(_ focused: Bool) {
+        if focused {
+            settleTimer.pause(reason: "focus")
+        } else {
+            settleTimer.resume(reason: "focus")
         }
     }
 
     public func scheduleSettle(after delay: TimeInterval, action: @escaping () -> Void) {
-        settleWork?.cancel()
-        guard !isPointerOver, !isReleased else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.isPointerOver, !self.isReleased else { return }
+        settleTimer.cancel()
+        guard !isReleased else { return }
+        settleTimer.start(duration: delay) { [weak self] in
+            guard let self, !self.isReleased else { return }
             action()
         }
-        settleWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        if isPointerOver {
+            settleTimer.pause(reason: "hover")
+        }
     }
 
     public func release(ticked: Bool) {
         guard !isReleased else { return }
-        settleWork?.cancel()
-        settleWork = nil
+        settleTimer.cancel()
         wasTicked = ticked
         isReleased = true
         onRelease?(ticked)
     }
 
     public func cancelPending() {
-        settleWork?.cancel()
-        settleWork = nil
+        settleTimer.cancel()
         settledActions.removeAll()
     }
 }

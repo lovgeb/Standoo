@@ -30,6 +30,8 @@ public final class WellnessOverlayController {
         @Published var playsAudio: Bool = true
         @Published var pauseAnimations: Bool = false
         @Published var isDarkeningActive: Bool = false
+        @Published var autoDismissEnabled: Bool = true
+        @Published var displayDurationSeconds: Int = 6
     }
 
     private var overlayWindows: [CGDirectDisplayID: FullScreenPassthroughWindow] = [:]
@@ -69,6 +71,8 @@ public final class WellnessOverlayController {
         state.soundVolume = soundVolume
         state.playsAudio = playsAudio
         state.pauseAnimations = pauseAnimations
+        state.autoDismissEnabled = config.autoDismissEnabled
+        state.displayDurationSeconds = config.displayDurationSeconds
         cleanupWorkItem?.cancel()
 
         // Dock any currently active persistent custom reminder before adding new ones.
@@ -438,6 +442,8 @@ public final class WellnessOverlayController {
                     isHoveringExternal: entry.isHovered,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
+                    autoDismissEnabled: state.autoDismissEnabled,
+                    displayDurationSeconds: state.displayDurationSeconds,
                     onFinished: { onDismiss(entry.id) }
                 )
             case .posture:
@@ -449,6 +455,8 @@ public final class WellnessOverlayController {
                     isHoveringExternal: entry.isHovered,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
+                    autoDismissEnabled: state.autoDismissEnabled,
+                    displayDurationSeconds: state.displayDurationSeconds,
                     onFinished: { onDismiss(entry.id) }
                 )
             case .standUp:
@@ -462,6 +470,8 @@ public final class WellnessOverlayController {
                     isHoveringExternal: entry.isHovered,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
+                    autoDismissEnabled: state.autoDismissEnabled,
+                    displayDurationSeconds: state.displayDurationSeconds,
                     onCheckOff: { onCheckOff(entry.id) },
                     onFinished: { onDismiss(entry.id) }
                 )
@@ -479,6 +489,8 @@ public final class WellnessOverlayController {
                     isHoveringExternal: entry.isHovered,
                     playsAudio: state.playsAudio,
                     soundVolume: state.soundVolume,
+                    autoDismissEnabled: state.autoDismissEnabled,
+                    displayDurationSeconds: state.displayDurationSeconds,
                     hold: entry.hold,
                     onCheckOff: { onCheckOff(entry.id) },
                     onDismiss: { onDismiss(entry.id) }

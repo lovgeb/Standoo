@@ -735,11 +735,12 @@ struct ScreenEdgeGlowView: View {
 
 struct StaggerTextEffect: View {
     let text: String
-    var font: Font = .system(size: 15, weight: .semibold, design: .rounded)
+    var font: Font = DesignTokens.Typography.bodyEmphasis
     var color: Color = .primary
     var isShown: Bool = true
     var staggerStep: Double = 0.02
     var alignment: HorizontalAlignment = .center
+    var isHeader: Bool = false
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
 
     var body: some View {
@@ -756,6 +757,9 @@ struct StaggerTextEffect: View {
                 )
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
 }
 
@@ -905,6 +909,17 @@ struct SelectableTileModifier: ViewModifier {
                     lineWidth: isSelected ? 1.5 : 1.0
                 )
             )
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(accentColor)
+                        .background(Circle().fill(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+                        .padding(5)
+                        .allowsHitTesting(false)
+                        .decorativeAccessibilityHidden()
+                }
+            }
             .shadow(
                 color: isSelected ? accentColor.opacity(0.18) : .clear,
                 radius: 6,
@@ -915,6 +930,7 @@ struct SelectableTileModifier: ViewModifier {
                 a11y.isReduceMotionEnabled ? .easeInOut(duration: 0.2) : MotionTokens.settingsGridAndStep,
                 value: isSelected
             )
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

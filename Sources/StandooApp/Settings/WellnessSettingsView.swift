@@ -107,14 +107,14 @@ struct WellnessSettingsView: View {
                         // LookAway-grade mini display position picker
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Screen Anchor · \(selectedBuiltIn.title)")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 12, weight: .semibold, design: .rounded)
                                 .foregroundStyle(.secondary)
                             positionGridPicker(selection: selectedConfigBinding.position)
                         }
                         // Size scale selector (Small 0.65x / Medium 0.825x / Large 1.0x)
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Orb Size")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 12, weight: .semibold, design: .rounded)
                                 .foregroundStyle(.secondary)
 
                             HStack(spacing: 8) {
@@ -127,9 +127,9 @@ struct WellnessSettingsView: View {
                                     } label: {
                                         VStack(spacing: 3) {
                                             Text(size.displayName)
-                                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                                .scaledFont(size: 12, weight: .semibold, design: .rounded)
                                             Text(scaleLabel(for: size))
-                                                .font(.system(size: 10, design: .monospaced))
+                                                .scaledFont(size: 10, design: .monospaced)
                                                 .foregroundStyle(.secondary)
                                         }
                                         .frame(maxWidth: .infinity)
@@ -151,23 +151,24 @@ struct WellnessSettingsView: View {
                             }
 
                             Text("Wellness Sound Volume")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 12, weight: .semibold, design: .rounded)
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 4)
 
                             HStack(spacing: 10) {
                                 Image(systemName: volumeIcon)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .scaledFont(size: 12.5, weight: .semibold)
                                     .foregroundStyle(DesignTokens.accentWarmAmber)
                                     .frame(width: 18)
                                     .decorativeAccessibilityHidden()
                                 Slider(value: $coordinator.settings.soundVolume, in: 0.0...1.0, step: 0.0078125)
                                     .tint(DesignTokens.accentTeal)
                                     .accessibilityLabel("Wellness sound volume")
+                                    .accessibilityValue("\(Int(round(coordinator.settings.soundVolume * 100)))%")
                                 Text("\(Int(round(coordinator.settings.soundVolume * 100)))%")
-                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                     .monospacedDigit()
-                                    .frame(width: 36, alignment: .trailing)
+                                    .frame(minWidth: 36, alignment: .trailing)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -239,10 +240,10 @@ struct WellnessSettingsView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .bold))
+                                .scaledFont(size: 10, weight: .bold)
                                 .decorativeAccessibilityHidden()
                             Text("Create New")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                         }
                         .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
                         .padding(.horizontal, 11)
@@ -264,13 +265,13 @@ struct WellnessSettingsView: View {
                     if coordinator.settings.wellness.customReminders.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 26, weight: .light))
+                                .scaledFont(size: 26, weight: .light)
                                 .foregroundStyle(.secondary)
                                 .decorativeAccessibilityHidden()
                             Text("No custom reminders yet")
-                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                             Text("Hydration, breathing, wrist stretches, or tea checks — each with live fold/unfold preview.")
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                         }
@@ -292,13 +293,13 @@ struct WellnessSettingsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(displayTitle)
-                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
                                         if item.staysUntilCheckedOff {
                                             SettingsPillBadge(text: "Hold Orb", color: DesignTokens.accentOrchid)
                                         }
                                     }
                                     Text("Every \(item.intervalMinutes)m · \(item.position.displayName) · \(item.sound.displayName)")
-                                        .font(.system(size: 11))
+                                        .scaledFont(size: 11)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -311,7 +312,7 @@ struct WellnessSettingsView: View {
                                     coordinator.previewWellnessReminder(itemSnapshot)
                                 } label: {
                                     Image(systemName: "play.fill")
-                                        .font(.system(size: 10, weight: .bold))
+                                        .scaledFont(size: 10, weight: .bold)
                                         .foregroundStyle(DesignTokens.accentTeal)
                                         .frame(width: 26, height: 24)
                                         .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.14)))
@@ -322,7 +323,7 @@ struct WellnessSettingsView: View {
                                     sheetMode = .edit(itemSnapshot)
                                 }
                                 .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -336,7 +337,7 @@ struct WellnessSettingsView: View {
                                     coordinator.settings.wellness.customReminders.removeAll { $0.id == itemID }
                                 } label: {
                                     Image(systemName: "trash")
-                                        .font(.system(size: 12))
+                                        .scaledFont(size: 12)
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
@@ -457,9 +458,9 @@ struct WellnessSettingsView: View {
                 SettingsIconBadge(symbol: selectedBuiltIn.symbol, color: selectedBuiltIn.accent, size: 28, isActive: true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(selectedBuiltIn.title) Reminder Settings")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13, weight: .semibold, design: .rounded)
                     Text("Every \(binding.wrappedValue.intervalMinutes) min · \(binding.wrappedValue.sound.displayName)")
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -467,9 +468,9 @@ struct WellnessSettingsView: View {
                     coordinator.previewBuiltInWellness(selectedBuiltIn.kind)
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "play.fill").font(.system(size: 9.5, weight: .bold))
+                        Image(systemName: "play.fill").scaledFont(size: 9.5, weight: .bold)
                         Text("Preview Live")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                     }
                     .foregroundStyle(selectedBuiltIn.accent)
                     .padding(.horizontal, 11)
@@ -477,31 +478,34 @@ struct WellnessSettingsView: View {
                     .background(Capsule(style: .continuous).fill(selectedBuiltIn.accent.opacity(0.14)))
                 }
                 .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                .minimumHitTarget(minSize: 24)
             }
 
             HStack(spacing: 12) {
                 // Inline interval control
                 HStack(spacing: 4) {
                     Text("Every")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                     Button {
                         binding.wrappedValue.intervalMinutes = max(3, binding.wrappedValue.intervalMinutes - 1)
                     } label: {
-                        Image(systemName: "minus").font(.system(size: 9.5, weight: .bold)).frame(width: 22, height: 22)
+                        Image(systemName: "minus").scaledFont(size: 9.5, weight: .bold).frame(minWidth: 24, minHeight: 24)
                     }
                     .buttonStyle(.plain)
+                    .minimumHitTarget(minSize: 24)
                     .accessibilityLabel("Decrease \(selectedBuiltIn.title) interval")
                     Text("\(binding.wrappedValue.intervalMinutes)m")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12, weight: .semibold, design: .rounded)
                         .monospacedDigit()
                         .frame(minWidth: 34)
                     Button {
                         binding.wrappedValue.intervalMinutes = min(120, binding.wrappedValue.intervalMinutes + 1)
                     } label: {
-                        Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).frame(width: 22, height: 22)
+                        Image(systemName: "plus").scaledFont(size: 9.5, weight: .bold).frame(minWidth: 24, minHeight: 24)
                     }
                     .buttonStyle(.plain)
+                    .minimumHitTarget(minSize: 24)
                     .accessibilityLabel("Increase \(selectedBuiltIn.title) interval")
                 }
                 .padding(.horizontal, 8)
@@ -525,10 +529,10 @@ struct WellnessSettingsView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(binding.wrappedValue.sound.displayName)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
                             .foregroundStyle(.primary)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9, weight: .bold))
+                            .scaledFont(size: 9, weight: .bold)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 11)
@@ -549,7 +553,7 @@ struct WellnessSettingsView: View {
                     SoundEngine.shared.play(binding.wrappedValue.sound, volume: coordinator.settings.soundVolume)
                 } label: {
                     Image(systemName: "speaker.wave.2.fill")
-                        .font(.system(size: 11.5))
+                        .scaledFont(size: 11.5)
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 26)
                         .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -562,7 +566,7 @@ struct WellnessSettingsView: View {
 
             TextField("Reminder message", text: binding.message)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
+                .scaledFont(size: 12.5)
                 .focused($isMessageFieldFocused)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -642,20 +646,31 @@ struct WellnessSettingsView: View {
                                     selection.wrappedValue = cell.position
                                 }
                             } label: {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(
-                                        isExact
-                                            ? selectedBuiltIn.accent.opacity(0.88)
-                                            : Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(isExact ? Color.white.opacity(0.65) : Color.clear, lineWidth: 1)
-                                    )
-                                    .shadow(color: isExact ? selectedBuiltIn.accent.opacity(0.45) : .clear, radius: 5, x: 0, y: 1)
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(
+                                            isExact
+                                                ? selectedBuiltIn.accent.opacity(0.88)
+                                                : Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(isExact ? Color.white.opacity(0.75) : Color.clear, lineWidth: 1.25)
+                                        )
+                                        .shadow(color: isExact ? selectedBuiltIn.accent.opacity(0.45) : .clear, radius: 5, x: 0, y: 1)
+                                    if isExact {
+                                        Image(systemName: "checkmark")
+                                            .scaledFont(size: 10, weight: .bold)
+                                            .foregroundStyle(.white)
+                                            .decorativeAccessibilityHidden()
+                                    }
+                                }
                             }
                             .buttonStyle(.plain)
+                            .minimumHitTarget(minSize: 24)
                             .help(cell.position.displayName)
+                            .accessibilityLabel(cell.position.displayName)
+                            .accessibilityAddTraits(isExact ? .isSelected : [])
                         }
                     }
                 }
@@ -689,10 +704,10 @@ struct WellnessSettingsView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: item.symbolName)
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(size: 13, weight: .semibold)
                             .foregroundStyle(DesignTokens.accentMint)
                         Text(item.title.isEmpty ? "Reminder" : item.title)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11, weight: .semibold, design: .rounded)
                             .foregroundStyle(.white)
                             .lineLimit(1)
                     }
@@ -799,9 +814,9 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
                     Button(action: onPreview) {
                         HStack(spacing: 4) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 8.5, weight: .bold))
+                                .scaledFont(size: 8.5, weight: .bold)
                             Text("Preview")
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 10.5, weight: .semibold, design: .rounded)
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -810,6 +825,7 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
                         .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75))
                     }
                     .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                    .minimumHitTarget(minSize: 24)
                     .opacity(isHovering ? 1.0 : 0.0)
                     .animation(MotionTokens.settingsCardHover, value: isHovering)
                     .padding(.bottom, 8)
@@ -823,11 +839,11 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                     Text("\(intervalMinutes)m · \(subtitle)")
-                        .font(.system(size: 10.5))
+                        .scaledFont(size: 10.5)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 HiddenLabelToggle("Enable \(title) reminder", isOn: $isEnabled)
@@ -899,169 +915,175 @@ private struct CustomReminderEditorSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // 260pt live CustomReminderFoldView preview stage (LookAway REA doc 04)
-            ZStack {
-                OnboardingAtmosphericMetalView(palette: .blended, isAnimating: !a11y.isReduceMotionEnabled)
-                    .overlay(Color.black.opacity(0.32))
+        ScrollView {
+            VStack(spacing: 0) {
+                // 260pt live CustomReminderFoldView preview stage (LookAway REA doc 04)
+                ZStack {
+                    OnboardingAtmosphericMetalView(palette: .blended, isAnimating: !a11y.isReduceMotionEnabled)
+                        .overlay(Color.black.opacity(0.32))
 
-                VStack(spacing: 12) {
-                    Spacer()
-
-                    CustomReminderFoldView(
-                        title: draft.title.isEmpty ? "Wellness Reminder" : draft.title,
-                        message: draft.message,
-                        symbolName: draft.symbolName,
-                        staysUntilCheckedOff: draft.staysUntilCheckedOff,
-                        forPreview: true,
-                        isPlaying: true,
-                        scale: 0.7,
-                        compactSize: 660.0 / 7.0,
-                        playsAudio: false
-                    )
-                    .id("\(replayToken)-\(draft.staysUntilCheckedOff)-\(draft.symbolName)")
-                    .previewAnimationGate(forPreview: true, forcePlay: true)
-
-                    Spacer()
-
-                    HStack(spacing: 10) {
-                        SettingsPillBadge(
-                            text: String(format: "%.1fs hold @ 66 pt/s", holdReadout),
-                            color: DesignTokens.accentMint,
-                            icon: "speedometer"
-                        )
-                        SettingsPillBadge(
-                            text: draft.staysUntilCheckedOff ? "Folds to Hold Orb" : "Auto-dismiss",
-                            color: draft.staysUntilCheckedOff ? DesignTokens.accentOrchid : .white.opacity(0.85)
-                        )
+                    VStack(spacing: 12) {
                         Spacer()
-                        Button {
-                            replayToken &+= 1
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.counterclockwise")
-                                    .font(.system(size: 10, weight: .bold))
-                                Text("Replay")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+
+                        CustomReminderFoldView(
+                            title: draft.title.isEmpty ? "Wellness Reminder" : draft.title,
+                            message: draft.message,
+                            symbolName: draft.symbolName,
+                            staysUntilCheckedOff: draft.staysUntilCheckedOff,
+                            forPreview: true,
+                            isPlaying: true,
+                            scale: 0.7,
+                            compactSize: 660.0 / 7.0,
+                            playsAudio: false
+                        )
+                        .id("\(replayToken)-\(draft.staysUntilCheckedOff)-\(draft.symbolName)")
+                        .previewAnimationGate(forPreview: true, forcePlay: true)
+
+                        Spacer()
+
+                        HStack(spacing: 10) {
+                            SettingsPillBadge(
+                                text: String(format: "%.1fs hold @ 66 pt/s", holdReadout),
+                                color: DesignTokens.accentMint,
+                                icon: "speedometer"
+                            )
+                            SettingsPillBadge(
+                                text: draft.staysUntilCheckedOff ? "Folds to Hold Orb" : "Auto-dismiss",
+                                color: draft.staysUntilCheckedOff ? DesignTokens.accentOrchid : .white.opacity(0.85)
+                            )
+                            Spacer()
+                            Button {
+                                replayToken &+= 1
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.counterclockwise")
+                                        .scaledFont(size: 10, weight: .bold)
+                                    Text("Replay")
+                                        .scaledFont(size: 11, weight: .semibold, design: .rounded)
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule(style: .continuous).fill(Color.white.opacity(0.16)))
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(Color.white.opacity(0.16)))
-                        }
-                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                            .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                            .minimumHitTarget(minSize: 24)
 
-                        Button {
-                            onTestLive(draft)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                Text("Test On Screen")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            Button {
+                                onTestLive(draft)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "play.fill")
+                                        .scaledFont(size: 9.5, weight: .bold)
+                                    Text("Test On Screen")
+                                        .scaledFont(size: 11, weight: .semibold, design: .rounded)
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.75)))
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.75)))
+                            .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                            .minimumHitTarget(minSize: 24)
                         }
-                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
                 }
+                .frame(height: 260)
+                .clipShape(RoundedRectangle(cornerRadius: 0))
+
+                // Form body revealed with LookAway easeOut(0.25, delay: 0.08)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text(isNew ? "New Custom Reminder" : "Edit Custom Reminder")
+                            .scaledFont(size: 16, weight: .semibold, design: .rounded)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                    }
+
+                    TextField("Title (e.g. Drink Water)", text: $draft.title)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Supporting message (optional)", text: $draft.message)
+                        .textFieldStyle(.roundedBorder)
+
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Interval")
+                                .scaledFont(size: 11, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.secondary)
+                            Stepper("Every \(draft.intervalMinutes) min", value: $draft.intervalMinutes, in: 5...240, step: 5)
+                                .controlSize(.small)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Position")
+                                .scaledFont(size: 11, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.secondary)
+                            HiddenLabelPicker("Position", selection: $draft.position) {
+                                ForEach(ReminderPosition.allCases) { Text($0.displayName).tag($0) }
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 12) {
+                        Picker("Size", selection: $draft.size) {
+                            ForEach(ReminderSize.allCases) { Text($0.displayName).tag($0) }
+                        }
+                        Picker("Sound", selection: $draft.sound) {
+                            ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
+                        }
+                        Button {
+                            SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
+                        } label: {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .scaledFont(size: 11.5)
+                        }
+                        .controlSize(.small)
+                        .minimumHitTarget(minSize: 24)
+                        .accessibilityLabel("Preview custom reminder sound")
+                    }
+
+                    AccessibleIconPicker(title: "Icon", symbols: symbols, selection: $draft.symbolName)
+
+                    Toggle("Stay on screen until checked off (folds into breathing top orb)", isOn: $draft.staysUntilCheckedOff)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(DesignTokens.accentOrchid)
+
+                    InlineValidationMessage(
+                        message: draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Enter a title for this reminder before saving."
+                            : nil
+                    )
+
+                    HStack {
+                        Spacer()
+                        Button("Cancel") {
+                            if draft != initialSnapshot {
+                                showDiscardAlert = true
+                            } else {
+                                onCancel()
+                            }
+                        }
+                        .keyboardShortcut(.cancelAction)
+                        Button(isNew ? "Create Reminder" : "Save Changes") {
+                            onSave(draft)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(DesignTokens.ctaTeal)
+                        .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .padding(22)
+                .opacity(isRevealed ? 1.0 : 0.0)
+                .offset(y: isRevealed ? 0 : 8)
+                .animation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.editorContentReveal, value: isRevealed)
             }
-            .frame(height: 260)
-            .clipShape(RoundedRectangle(cornerRadius: 0))
-
-            // Form body revealed with LookAway easeOut(0.25, delay: 0.08)
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text(isNew ? "New Custom Reminder" : "Edit Custom Reminder")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Spacer()
-                }
-
-                TextField("Title (e.g. Drink Water)", text: $draft.title)
-                    .textFieldStyle(.roundedBorder)
-                TextField("Supporting message (optional)", text: $draft.message)
-                    .textFieldStyle(.roundedBorder)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Interval")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        Stepper("Every \(draft.intervalMinutes) min", value: $draft.intervalMinutes, in: 5...240, step: 5)
-                            .controlSize(.small)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Position")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        HiddenLabelPicker("Position", selection: $draft.position) {
-                            ForEach(ReminderPosition.allCases) { Text($0.displayName).tag($0) }
-                        }
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    Picker("Size", selection: $draft.size) {
-                        ForEach(ReminderSize.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    Picker("Sound", selection: $draft.sound) {
-                        ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    Button {
-                        SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
-                    } label: {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 11.5))
-                    }
-                    .controlSize(.small)
-                    .accessibilityLabel("Preview custom reminder sound")
-                }
-
-                AccessibleIconPicker(title: "Icon", symbols: symbols, selection: $draft.symbolName)
-
-                Toggle("Stay on screen until checked off (folds into breathing top orb)", isOn: $draft.staysUntilCheckedOff)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .tint(DesignTokens.accentOrchid)
-
-                InlineValidationMessage(
-                    message: draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "Enter a title for this reminder before saving."
-                        : nil
-                )
-
-                HStack {
-                    Spacer()
-                    Button("Cancel") {
-                        if draft != initialSnapshot {
-                            showDiscardAlert = true
-                        } else {
-                            onCancel()
-                        }
-                    }
-                    .keyboardShortcut(.cancelAction)
-                    Button(isNew ? "Create Reminder" : "Save Changes") {
-                        onSave(draft)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DesignTokens.ctaTeal)
-                    .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(22)
-            .opacity(isRevealed ? 1.0 : 0.0)
-            .offset(y: isRevealed ? 0 : 8)
-            .animation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.editorContentReveal, value: isRevealed)
         }
-        .frame(width: 560)
+        .frame(minWidth: 480, idealWidth: 560, maxHeight: 720)
         .onAppear {
             isRevealed = true
         }

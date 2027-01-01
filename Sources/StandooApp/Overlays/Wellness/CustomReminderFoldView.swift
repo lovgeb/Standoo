@@ -23,6 +23,8 @@ struct CustomReminderFoldView: View {
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var autoDismissEnabled: Bool = true
+    var displayDurationSeconds: Int = 6
     var hold: ReminderHold?
     var heroNamespace: Namespace.ID?
     var heroID: String?
@@ -31,8 +33,11 @@ struct CustomReminderFoldView: View {
     var onCapsuleWidth: ((CGFloat) -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
+    @ObservedObject private var scaleStore = AppTypographyScale.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
+    @Environment(\.appTextScale) private var envTextScale
+    @AccessibilityFocusState private var isAccessibilityFocused: Bool
 
     @State private var unfoldProgress: CGFloat = 0.0
     @State private var compactness: CGFloat = 0.0
@@ -47,6 +52,7 @@ struct CustomReminderFoldView: View {
     @State private var isHoveringLocal: Bool = false
     @State private var measuredWidth: CGFloat = 320.0
     @State private var sequenceTask: Task<Void, Never>?
+    @State private var dismissTimer = PausableDismissTimer()
 
     /// LookAway reading-speed dynamic hold duration (`capsuleWidth / 66.0 pt/s`).
     static func dynamicHoldDuration(forWidth width: CGFloat) -> TimeInterval {
@@ -64,27 +70,40 @@ struct CustomReminderFoldView: View {
         isHoveringExternal || isHoveringLocal
     }
 
+    private var effectiveTextScale: CGFloat {
+        max(1.0, min(2.0, envTextScale ?? scaleStore.textScale))
+    }
+
+    private var titlePointSize: CGFloat {
+        max(11.0, 13.5 * scale * effectiveTextScale)
+    }
+
+    private var messagePointSize: CGFloat {
+        max(11.0, 11.0 * scale * effectiveTextScale)
+    }
+
     private var maxAllowedBannerWidth: CGFloat {
         let screenWidth = NSScreen.main?.visibleFrame.width ?? 1440.0
-        return max(280.0 * scale, min(500.0, screenWidth * scale - 200.0))
+        let scaleAllowance = max(1.0, effectiveTextScale * 0.85)
+        return max(280.0 * scale, min(620.0 * scaleAllowance, screenWidth * 0.85))
     }
 
     private var estimatedTitleWidth: CGFloat {
         let text = title.isEmpty ? "Wellness Reminder" : title
         return (text as NSString).size(withAttributes: [
-            .font: NSFont.systemFont(ofSize: 13.5 * scale, weight: .semibold)
+            .font: NSFont.systemFont(ofSize: titlePointSize, weight: .semibold)
         ]).width
     }
 
     private var estimatedMessageWidth: CGFloat {
         guard !message.isEmpty else { return 0 }
         return (message as NSString).size(withAttributes: [
-            .font: NSFont.systemFont(ofSize: 11.0 * scale, weight: .regular)
+            .font: NSFont.systemFont(ofSize: messagePointSize, weight: .regular)
         ]).width
     }
 
     private var textAreaMaxWidth: CGFloat {
-        let chromeWidth = (36.0 + 12.0 + 32.0 + (staysUntilCheckedOff ? 32.0 : 0.0)) * scale
+        let chromeWidth = (36.0 + 12.0 + 32.0 + (staysUntilCheckedOff ? 36.0 : 0.0)) * scale
         return max(120.0 * scale, maxAllowedBannerWidth - chromeWidth)
     }
 
@@ -93,17 +112,25 @@ struct CustomReminderFoldView: View {
     }
 
     private var targetBannerWidth: CGFloat {
-        let chromeWidth = (36.0 + 12.0 + 32.0 + (staysUntilCheckedOff ? 36.0 : 0.0)) * scale
+        let chromeWidth = (36.0 + 12.0 + 32.0 + (staysUntilCheckedOff ? 40.0 : 0.0)) * scale
         let singleLineContent = max(estimatedTitleWidth, estimatedMessageWidth)
         let preferred = singleLineContent + chromeWidth + 16.0 * scale
         return min(maxAllowedBannerWidth, max(280.0 * scale, preferred))
     }
 
     private var targetBannerHeight: CGFloat {
+        let titleFont = NSFont.systemFont(ofSize: titlePointSize, weight: .semibold)
+        let messageFont = NSFont.systemFont(ofSize: messagePointSize, weight: .regular)
+        let titleLineHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
+        let messageLineHeight = ceil(messageFont.ascender - messageFont.descender + messageFont.leading)
+        let verticalPadding = max(24.0, 28.0 * scale)
         if message.isEmpty {
-            return 62.0 * scale
+            return max(62.0 * scale, titleLineHeight + verticalPadding + 10.0)
         }
-        return (needsTwoLineMessage ? 92.0 : 76.0) * scale
+        let messageLines: CGFloat = needsTwoLineMessage ? 2.0 : 1.0
+        let contentHeight = titleLineHeight + 4.0 + (messageLineHeight * messageLines) + verticalPadding + 8.0
+        let baseline = (needsTwoLineMessage ? 92.0 : 76.0) * scale
+        return max(baseline, contentHeight)
     }
 
     private var currentFoldedSize: CGSize {
@@ -169,14 +196,14 @@ struct CustomReminderFoldView: View {
 
                     if isTicked {
                         Image(systemName: "checkmark")
-                            .font(.system(size: checkmarkSize * min(1.0, scale), weight: .bold, design: .rounded))
+                            .scaledFont(size: checkmarkSize * min(1.0, scale), weight: .bold, design: .rounded)
                             .foregroundStyle(DesignTokens.accentMint)
                             .accessibilityHidden(true)
                             .transition(.scale.combined(with: .opacity))
                     } else if isMinimized {
                         // Docked breathing Hold orb
                         Image(systemName: symbolName)
-                            .font(.system(size: 20 * min(1.0, scale), weight: .semibold))
+                            .scaledFont(size: 20 * min(1.0, scale), weight: .semibold)
                             .foregroundStyle(DesignTokens.accentMint)
                             .offset(y: companionYOffset)
                             .scaleEffect(breathingScale)
@@ -190,7 +217,7 @@ struct CustomReminderFoldView: View {
                                     .fill(DesignTokens.accentTeal.opacity(0.24))
                                     .frame(width: 36 * scale, height: 36 * scale)
                                 Image(systemName: symbolName)
-                                    .font(.system(size: 16 * scale, weight: .semibold))
+                                    .scaledFont(size: 16 * scale, weight: .semibold)
                                     .foregroundStyle(DesignTokens.accentMint)
                             }
                             .scaleEffect(max(0.0001, faceScale))
@@ -199,13 +226,27 @@ struct CustomReminderFoldView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 StaggerTextEffect(
                                     text: title.isEmpty ? "Wellness Reminder" : title,
-                                    font: .system(size: 13.5 * scale, weight: .semibold, design: .rounded),
+                                    font: DesignTokens.Typography.scaledFont(
+                                        size: 13.5 * scale,
+                                        weight: .semibold,
+                                        design: .rounded,
+                                        textScale: effectiveTextScale,
+                                        floor: 11.0
+                                    ),
                                     color: .white,
                                     isShown: showText
                                 )
                                 if !message.isEmpty {
                                     Text(message)
-                                        .font(.system(size: 11 * scale))
+                                        .font(
+                                            DesignTokens.Typography.scaledFont(
+                                                size: 11.0 * scale,
+                                                weight: .regular,
+                                                design: .default,
+                                                textScale: effectiveTextScale,
+                                                floor: 11.0
+                                            )
+                                        )
                                         .foregroundStyle(Color.white.opacity(0.88))
                                         .lineLimit(2)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -221,15 +262,18 @@ struct CustomReminderFoldView: View {
                             Spacer(minLength: 4)
 
                             if staysUntilCheckedOff && compactness < 0.35 {
-                                Button(action: triggerCheckOff) {
+                                AccessibleIconButton(
+                                    accessibilityLabel: "Check off reminder",
+                                    help: "Check off reminder",
+                                    minHitTarget: 24,
+                                    action: triggerCheckOff
+                                ) {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 20 * scale, weight: .semibold))
+                                        .scaledFont(size: 20 * scale, weight: .semibold)
                                         .foregroundStyle(DesignTokens.accentMint)
                                 }
                                 .buttonStyle(PressShrinkButtonStyle())
                                 .opacity(showText ? 1.0 : 0.0)
-                                .help("Check off reminder")
-                                .accessibilityLabel("Check off reminder")
                             }
                         }
                         .padding(.horizontal, 16 * scale)
@@ -274,9 +318,11 @@ struct CustomReminderFoldView: View {
             a11y.isReduceMotionEnabled ? MotionTokens.reduceMotionDock : MotionTokens.customCompactHover,
             value: isSteppedAside
         )
+        .accessibilityFocused($isAccessibilityFocused)
         .onHover { hovering in
             isHoveringLocal = hovering
             hold?.setPointerOver(hovering)
+            syncTimerPauseState()
             withAnimation(
                 a11y.isReduceMotionEnabled ? .easeOut(duration: 0.18) : MotionTokens.customCompactHover
             ) {
@@ -289,6 +335,14 @@ struct CustomReminderFoldView: View {
         .onDisappear {
             sequenceTask?.cancel()
             sequenceTask = nil
+            dismissTimer.cancel()
+        }
+        .onChange(of: isHoveringExternal) { _, _ in
+            syncTimerPauseState()
+        }
+        .onChange(of: isAccessibilityFocused) { _, focused in
+            hold?.setFocused(focused)
+            syncTimerPauseState()
         }
         .onChange(of: effectivePlaying) { _, active in
             if active {
@@ -296,6 +350,7 @@ struct CustomReminderFoldView: View {
             } else {
                 sequenceTask?.cancel()
                 sequenceTask = nil
+                dismissTimer.cancel()
                 applyStaticPreviewRest()
             }
         }
@@ -362,6 +417,7 @@ struct CustomReminderFoldView: View {
     private func triggerCheckOff() {
         guard !isTicked else { return }
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         if playsAudio {
             SoundEngine.shared.playCue(.reminderTicked, volume: soundVolume, respectsSyncDelay: false)
         }
@@ -389,6 +445,7 @@ struct CustomReminderFoldView: View {
 
     private func triggerExit() {
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         Task { @MainActor in
             await performExit()
             onDismiss?()
@@ -417,8 +474,38 @@ struct CustomReminderFoldView: View {
         exitOffset = 0.0
     }
 
+    private func syncTimerPauseState() {
+        if isHovered {
+            dismissTimer.pause(reason: "hover")
+        } else {
+            dismissTimer.resume(reason: "hover")
+        }
+        if isAccessibilityFocused {
+            dismissTimer.pause(reason: "focus")
+        } else {
+            dismissTimer.resume(reason: "focus")
+        }
+    }
+
+    private func scheduleBannerDismissOrFold(duration: TimeInterval) {
+        dismissTimer.cancel()
+        guard !forPreview else { return }
+        if staysUntilCheckedOff {
+            dismissTimer.start(duration: max(0.5, duration)) {
+                foldIntoHoldOrb()
+            }
+            syncTimerPauseState()
+        } else if autoDismissEnabled {
+            dismissTimer.start(duration: max(0.5, duration)) {
+                triggerExit()
+            }
+            syncTimerPauseState()
+        }
+    }
+
     private func startIfNeeded() {
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         isTicked = false
         highlightSweep = -0.35
         exitOffset = 0.0
@@ -433,12 +520,7 @@ struct CustomReminderFoldView: View {
                 SoundEngine.shared.playCue(.customUnfold, volume: soundVolume, respectsSyncDelay: false)
             }
             if !staysUntilCheckedOff && !forPreview {
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    guard !Task.isCancelled else { return }
-                    await performExit()
-                    onDismiss?()
-                }
+                scheduleBannerDismissOrFold(duration: TimeInterval(max(1, displayDurationSeconds)))
             }
             return
         }
@@ -486,25 +568,23 @@ struct CustomReminderFoldView: View {
             }
 
             // Wait out remainder of total hold anchor (`2.999525s` = `t99_5 + 2.29`)
-            let remainingHold: TimeInterval
-            if forPreview {
-                remainingHold = max(1.2, Self.dynamicHoldDuration(forWidth: measuredWidth) - MomentTimingConstants.customSoundDelay)
-            } else {
-                remainingHold = max(1.4, MomentTimingConstants.customTotalHoldAnchor - MomentTimingConstants.customSoundDelay)
-            }
-            try? await Task.sleep(nanoseconds: UInt64(remainingHold * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-
-            if isHovered && !forPreview {
-                // Keep banner open while pointer is over it
+            if !forPreview {
+                let remainingHold: TimeInterval
+                if staysUntilCheckedOff {
+                    remainingHold = max(1.4, MomentTimingConstants.customTotalHoldAnchor - MomentTimingConstants.customSoundDelay)
+                } else {
+                    remainingHold = max(1.4, TimeInterval(displayDurationSeconds) - MomentTimingConstants.customSoundDelay)
+                }
+                scheduleBannerDismissOrFold(duration: remainingHold)
                 return
             }
 
+            let previewHold = max(1.2, Self.dynamicHoldDuration(forWidth: measuredWidth) - MomentTimingConstants.customSoundDelay)
+            try? await Task.sleep(nanoseconds: UInt64(previewHold * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+
             if staysUntilCheckedOff {
                 foldIntoHoldOrb()
-                if !forPreview {
-                    return
-                }
                 // In preview mode, show breathing orb for 2.2s then cycle cleanly
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard !Task.isCancelled else { return }
@@ -515,10 +595,6 @@ struct CustomReminderFoldView: View {
             } else {
                 await performExit()
                 guard !Task.isCancelled else { return }
-                if !forPreview {
-                    onDismiss?()
-                    return
-                }
             }
 
             try? await Task.sleep(nanoseconds: 600_000_000)

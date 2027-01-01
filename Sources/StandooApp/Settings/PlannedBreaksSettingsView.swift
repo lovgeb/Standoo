@@ -8,8 +8,20 @@ struct PlannedBreaksSettingsView: View {
     @State private var editingItem: PlannedBreak?
     @State private var isPresentingEditor = false
 
-    private let dayOrder: [(code: Int, label: String)] = [
-        (2, "M"), (3, "T"), (4, "W"), (5, "T"), (6, "F"), (7, "S"), (1, "S")
+    private struct WeekdayMeta {
+        let code: Int
+        let label: String
+        let fullName: String
+    }
+
+    private let dayOrder: [WeekdayMeta] = [
+        WeekdayMeta(code: 2, label: "M", fullName: "Monday"),
+        WeekdayMeta(code: 3, label: "T", fullName: "Tuesday"),
+        WeekdayMeta(code: 4, label: "W", fullName: "Wednesday"),
+        WeekdayMeta(code: 5, label: "T", fullName: "Thursday"),
+        WeekdayMeta(code: 6, label: "F", fullName: "Friday"),
+        WeekdayMeta(code: 7, label: "S", fullName: "Saturday"),
+        WeekdayMeta(code: 1, label: "S", fullName: "Sunday")
     ]
 
     var body: some View {
@@ -29,10 +41,10 @@ struct PlannedBreaksSettingsView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .decorativeAccessibilityHidden()
                     Text("Add Planned Break")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                 }
                 .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
                 .padding(.horizontal, 14)
@@ -53,13 +65,13 @@ struct PlannedBreaksSettingsView: View {
                 if coordinator.settings.plannedBreaks.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "calendar.badge.clock")
-                            .font(.system(size: 28, weight: .light))
+                            .scaledFont(size: 28, weight: .light)
                             .foregroundStyle(.secondary)
                             .decorativeAccessibilityHidden()
                         Text("No planned breaks yet")
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                         Text("Add anchors like Lunch, an Afternoon Walk, or End of Day.")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -100,30 +112,41 @@ struct PlannedBreaksSettingsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     Text(item.name)
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(item.isEnabled ? .primary : .secondary)
                     SettingsPillBadge(
                         text: item.formattedTime,
                         color: item.isEnabled ? DesignTokens.accentTeal : .secondary
                     )
                     Text(TimeFormatting.formatDurationSummary(item.durationSeconds))
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                         .foregroundStyle(.secondary)
                 }
 
+                let activeDays = dayOrder.filter { item.weekdays.contains($0.code) }.map(\.fullName)
+                let weekdaySummary = activeDays.isEmpty ? "No days scheduled" : activeDays.joined(separator: ", ")
                 HStack(spacing: 4) {
                     ForEach(dayOrder, id: \.code) { day in
                         let active = item.weekdays.contains(day.code)
                         Text(day.label)
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                            .scaledFont(size: 9.5, weight: .bold, design: .rounded)
                             .foregroundStyle(active ? (item.isEnabled ? DesignTokens.accentIndigo : .secondary) : .secondary.opacity(0.35))
-                            .frame(width: 18, height: 18)
+                            .frame(minWidth: 18, minHeight: 18)
                             .background(
                                 Circle()
                                     .fill(active ? DesignTokens.accentIndigo.opacity(item.isEnabled ? 0.16 : 0.08) : Color.clear)
                             )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        active ? (item.isEnabled ? DesignTokens.accentIndigo.opacity(0.75) : Color.secondary.opacity(0.5)) : Color.clear,
+                                        lineWidth: 1
+                                    )
+                            )
                     }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Repeats on \(weekdaySummary)")
             }
 
             Spacer()
@@ -133,7 +156,7 @@ struct PlannedBreaksSettingsView: View {
                 isPresentingEditor = true
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .scaledFont(size: 12, weight: .semibold, design: .rounded)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -147,7 +170,7 @@ struct PlannedBreaksSettingsView: View {
                 coordinator.settings.plannedBreaks.removeAll { $0.id == item.id }
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -206,10 +229,10 @@ private struct PlannedBreakEditorSheet: View {
                     SettingsIconBadge(symbol: draft.icon, color: DesignTokens.accentIndigo, size: 32, isActive: true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Planned Break")
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 16, weight: .semibold, design: .rounded)
                             .accessibilityAddTraits(.isHeader)
                         Text("\(draft.formattedTime) · \(max(1, draft.durationSeconds / 60)) min")
-                            .font(.system(size: 11.5))
+                            .scaledFont(size: 11.5)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -280,27 +303,29 @@ private struct PlannedBreakEditorSheet: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .scaledFont(size: 11, weight: .semibold, design: .rounded)
                 .foregroundStyle(.secondary)
             HStack(spacing: 4) {
                 Button {
                     value.wrappedValue = max(range.lowerBound, value.wrappedValue - step)
                 } label: {
-                    Image(systemName: "minus").font(.system(size: 9.5, weight: .bold)).frame(width: 20, height: 22)
+                    Image(systemName: "minus").scaledFont(size: 9.5, weight: .bold).frame(minWidth: 24, minHeight: 24)
                 }
                 .buttonStyle(.plain)
+                .minimumHitTarget(minSize: 24)
                 .accessibilityLabel("Decrease \(label)")
                 Spacer()
                 Text(format(value.wrappedValue))
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                 Spacer()
                 Button {
                     value.wrappedValue = min(range.upperBound, value.wrappedValue + step)
                 } label: {
-                    Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).frame(width: 20, height: 22)
+                    Image(systemName: "plus").scaledFont(size: 9.5, weight: .bold).frame(minWidth: 24, minHeight: 24)
                 }
                 .buttonStyle(.plain)
+                .minimumHitTarget(minSize: 24)
                 .accessibilityLabel("Increase \(label)")
             }
             .padding(.horizontal, 6)

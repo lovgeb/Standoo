@@ -79,7 +79,7 @@ public final class MultiDisplayOverlayController {
     private var isRevealed: Bool = false
     private var presentationGeneration: UInt64 = 0
     private var backdropLoadTask: Task<Void, Never>?
-    private var escapeConfirmWorkItem: DispatchWorkItem?
+    private var escapeConfirmation = BreakEscapeConfirmationState()
     private var localKeyMonitor: Any?
     nonisolated(unsafe) private var screenChangeObserver: NSObjectProtocol?
 
@@ -381,10 +381,22 @@ public final class MultiDisplayOverlayController {
 
         let view = BreakOverlayView(
             model: model,
-            onSkip: { [weak self] in self?.onSkip?() },
-            onEndEarly: { [weak self] in self?.onEndEarly?() },
-            onPostponeFive: { [weak self] in self?.onPostponeFive?() },
-            onLockScreen: { [weak self] in self?.onLockScreen?() }
+            onSkip: { [weak self] in
+                self?.disarmEscapeConfirmation()
+                self?.onSkip?()
+            },
+            onEndEarly: { [weak self] in
+                self?.disarmEscapeConfirmation()
+                self?.onEndEarly?()
+            },
+            onPostponeFive: { [weak self] in
+                self?.disarmEscapeConfirmation()
+                self?.onPostponeFive?()
+            },
+            onLockScreen: { [weak self] in
+                self?.disarmEscapeConfirmation()
+                self?.onLockScreen?()
+            }
         )
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: screen.frame.size)
@@ -422,8 +434,7 @@ public final class MultiDisplayOverlayController {
     }
 
     private func teardownActiveListeners() {
-        escapeConfirmWorkItem?.cancel()
-        escapeConfirmWorkItem = nil
+        disarmEscapeConfirmation()
 
         if let monitor = localKeyMonitor {
             NSEvent.removeMonitor(monitor)
@@ -447,11 +458,18 @@ public final class MultiDisplayOverlayController {
         }
 
         if currentSettings.skipDifficulty != .hardcore && session.canSkip {
-            if let primary = entriesByDisplayID[primaryDisplayID], primary.model.escapeConfirmArmed {
+            switch escapeConfirmation.handleEscapePress() {
+            case .armed:
+                if let primary = entriesByDisplayID[primaryDisplayID] {
+                    primary.model.escapeConfirmArmed = true
+                }
+                AccessibilityAnnouncer.shared.announce(
+                    "Press Escape again to skip break.",
+                    priority: .medium
+                )
+            case .confirmed:
                 disarmEscapeConfirmation()
                 onSkip?()
-            } else {
-                armEscapeConfirmation()
             }
             return
         }
@@ -473,27 +491,10 @@ public final class MultiDisplayOverlayController {
         }
     }
 
-    private func armEscapeConfirmation() {
-        escapeConfirmWorkItem?.cancel()
-        if let primary = entriesByDisplayID[primaryDisplayID] {
-            primary.model.escapeConfirmArmed = true
-        }
-        AccessibilityAnnouncer.shared.announce(
-            "Press Escape again within 1.5 seconds to skip break.",
-            priority: .medium
-        )
-        let work = DispatchWorkItem { [weak self] in
-            self?.disarmEscapeConfirmation()
-        }
-        escapeConfirmWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
-    }
-
     private func disarmEscapeConfirmation() {
-        escapeConfirmWorkItem?.cancel()
-        escapeConfirmWorkItem = nil
-        if let primary = entriesByDisplayID[primaryDisplayID] {
-            primary.model.escapeConfirmArmed = false
+        escapeConfirmation.disarm()
+        for entry in entriesByDisplayID.values {
+            entry.model.escapeConfirmArmed = false
         }
     }
 

@@ -14,6 +14,7 @@ public final class AppCoordinator {
         didSet {
             settingsStore.save(settings)
             engine.settings = settings
+            AppTypographyScale.shared.textScale = CGFloat(AppSettings.clampTextScale(settings.textScale))
             SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
@@ -88,6 +89,7 @@ public final class AppCoordinator {
         let todayKey = DailyStats.dateKey(for: Date())
         let loadedStats = statsStore.loadDay(dateKey: todayKey)
         self.settings = loadedSettings
+        AppTypographyScale.shared.textScale = CGFloat(AppSettings.clampTextScale(loadedSettings.textScale))
         self.corruptSettingsBackupURL = loadResult.corruptBackupURL
         self.corruptSettingsErrorMessage = loadResult.errorDescription
         self.todayStats = loadedStats

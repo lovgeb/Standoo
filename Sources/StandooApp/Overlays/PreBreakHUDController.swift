@@ -13,20 +13,20 @@ public final class PreBreakHUDController {
     private var overtimeHost: NSHostingView<OvertimeNudgeView>?
     private let preBreakDismissTimer = PausableDismissTimer()
     private let overtimeDismissTimer = PausableDismissTimer()
+    private let preBreakProgressModel = PausableTimerProgressModel()
+    private let overtimeProgressModel = PausableTimerProgressModel()
     private var cursorTimer: Timer?
     private var hudToken: UUID = UUID()
     private var overtimeToken: UUID = UUID()
-    private var hudPresentationID: UUID = UUID()
-    private var overtimePresentationID: UUID = UUID()
 
     // Outer padding prevents optical glass shadows/glows from clipping against borderless NSPanel bounds
     private let hudShadowPadding: CGFloat = 18
-    private let hudContentWidth: CGFloat = 456
-    private let hudContentHeight: CGFloat = 66
+    private let minHudContentWidth: CGFloat = 456
+    private let minHudContentHeight: CGFloat = 66
 
-    private let cursorPanelSize = CGSize(width: 96, height: 42)
-    private let overtimeContentWidth: CGFloat = 376
-    private let overtimeContentHeight: CGFloat = 64
+    private let minCursorPanelSize = CGSize(width: 96, height: 42)
+    private let minOvertimeContentWidth: CGFloat = 376
+    private let minOvertimeContentHeight: CGFloat = 64
 
     public var onStartNow: (() -> Void)?
     public var onPostpone: ((Int) -> Bool)?
@@ -47,9 +47,6 @@ public final class PreBreakHUDController {
 
         let panel = ensureHUDPanel()
         let wasVisible = panel.isVisible && panel.alphaValue > 0.05
-        if !wasVisible {
-            hudPresentationID = UUID()
-        }
         let duration: TimeInterval? = settings.autoDismissNotifications
             ? TimeInterval(max(3, visibleSeconds))
             : nil
@@ -68,10 +65,9 @@ public final class PreBreakHUDController {
         let view = PreBreakBannerView(
             nextKind: nextKind,
             secondsRemaining: secondsRemaining,
-            autoDismissSeconds: duration,
+            progressModel: preBreakProgressModel,
             allowAdvanceSkip: settings.allowAdvanceSkip,
             capabilities: capabilities,
-            presentationID: hudPresentationID,
             onStartNow: { [weak self] in
                 self?.hidePreBreakBanner()
                 self?.onStartNow?()
@@ -101,21 +97,30 @@ public final class PreBreakHUDController {
             }
         )
 
-        let totalW = hudContentWidth + hudShadowPadding * 2
-        let totalH = hudContentHeight + hudShadowPadding * 2
+        let host: NSHostingView<PreBreakBannerView>
         if let existingHost = hudHost {
             existingHost.rootView = view
+            host = existingHost
         } else {
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(x: 0, y: 0, width: totalW, height: totalH)
-            hudHost = host
-            panel.contentView = host
+            let newHost = NSHostingView(rootView: view)
+            hudHost = newHost
+            panel.contentView = newHost
+            host = newHost
         }
 
         let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
         if let screen = activeScreen() {
+            let minTotalSize = CGSize(
+                width: minHudContentWidth + hudShadowPadding * 2,
+                height: minHudContentHeight + hudShadowPadding * 2
+            )
+            let measured = PanelSizingHelper.clampedSize(for: host, minSize: minTotalSize, screen: screen)
+            let totalW = measured.width
+            let totalH = measured.height
+            host.frame = NSRect(origin: .zero, size: measured)
+
             let x = screen.visibleFrame.midX - totalW * 0.5
-            let targetY = screen.visibleFrame.maxY - hudContentHeight - 16 - hudShadowPadding
+            let targetY = screen.visibleFrame.maxY - (totalH - hudShadowPadding * 2) - 16 - hudShadowPadding
 
             if wasVisible {
                 panel.setFrame(NSRect(x: x, y: targetY, width: totalW, height: totalH), display: true)
@@ -144,6 +149,7 @@ public final class PreBreakHUDController {
             priority: .medium
         )
 
+        preBreakProgressModel.bind(to: preBreakDismissTimer)
         preBreakDismissTimer.start(duration: duration) { [weak self] in
             self?.hidePreBreakBanner()
         }
@@ -154,6 +160,7 @@ public final class PreBreakHUDController {
 
     public func hidePreBreakBanner() {
         preBreakDismissTimer.cancel()
+        preBreakProgressModel.stop()
         guard let panel = hudPanel, panel.isVisible else { return }
         OverlayFocusCoordinator.shared.releaseFocus(for: panel)
 
@@ -187,13 +194,20 @@ public final class PreBreakHUDController {
 
         let panel = ensureCursorPanel()
         let badgeView = CursorCountdownBadgeView(secondsRemaining: seconds, pauseAnimations: pauseAnimations)
+        let host: NSHostingView<CursorCountdownBadgeView>
         if let existingHost = cursorHost {
             existingHost.rootView = badgeView
+            host = existingHost
         } else {
-            let host = NSHostingView(rootView: badgeView)
-            host.frame = NSRect(origin: .zero, size: cursorPanelSize)
-            cursorHost = host
-            panel.contentView = host
+            let newHost = NSHostingView(rootView: badgeView)
+            cursorHost = newHost
+            panel.contentView = newHost
+            host = newHost
+        }
+        let measured = PanelSizingHelper.clampedSize(for: host, minSize: minCursorPanelSize, screen: activeScreen())
+        host.frame = NSRect(origin: .zero, size: measured)
+        if panel.frame.size != measured {
+            panel.setContentSize(measured)
         }
         positionNearCursor(panel)
         if !panel.isVisible {
@@ -229,7 +243,6 @@ public final class PreBreakHUDController {
             : nil
 
         let panel = ensureOvertimePanel()
-        overtimePresentationID = UUID()
         panel.onEscape = { [weak self] in
             self?.hideOvertimeNudge()
         }
@@ -243,8 +256,7 @@ public final class PreBreakHUDController {
 
         let view = OvertimeNudgeView(
             overtimeSeconds: overtimeSeconds,
-            autoDismissSeconds: duration,
-            presentationID: overtimePresentationID,
+            progressModel: overtimeProgressModel,
             onTakeBreak: { [weak self] in
                 self?.hideOvertimeNudge()
                 self?.onStartNow?()
@@ -261,21 +273,30 @@ public final class PreBreakHUDController {
             }
         )
 
-        let totalW = overtimeContentWidth + hudShadowPadding * 2
-        let totalH = overtimeContentHeight + hudShadowPadding * 2
+        let host: NSHostingView<OvertimeNudgeView>
         if let existingHost = overtimeHost {
             existingHost.rootView = view
+            host = existingHost
         } else {
-            let host = NSHostingView(rootView: view)
-            host.frame = NSRect(x: 0, y: 0, width: totalW, height: totalH)
-            overtimeHost = host
-            panel.contentView = host
+            let newHost = NSHostingView(rootView: view)
+            overtimeHost = newHost
+            panel.contentView = newHost
+            host = newHost
         }
 
         let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
         if let screen = activeScreen() {
-            let x = screen.visibleFrame.maxX - overtimeContentWidth - 16 - hudShadowPadding
-            let targetY = screen.visibleFrame.maxY - overtimeContentHeight - 16 - hudShadowPadding
+            let minTotalSize = CGSize(
+                width: minOvertimeContentWidth + hudShadowPadding * 2,
+                height: minOvertimeContentHeight + hudShadowPadding * 2
+            )
+            let measured = PanelSizingHelper.clampedSize(for: host, minSize: minTotalSize, screen: screen)
+            let totalW = measured.width
+            let totalH = measured.height
+            host.frame = NSRect(origin: .zero, size: measured)
+
+            let x = screen.visibleFrame.maxX - (totalW - hudShadowPadding * 2) - 16 - hudShadowPadding
+            let targetY = screen.visibleFrame.maxY - (totalH - hudShadowPadding * 2) - 16 - hudShadowPadding
             let startX = reduceMotion ? x : x + 22
 
             panel.setFrame(NSRect(x: startX, y: targetY, width: totalW, height: totalH), display: true)
@@ -297,6 +318,7 @@ public final class PreBreakHUDController {
             priority: .high
         )
 
+        overtimeProgressModel.bind(to: overtimeDismissTimer)
         overtimeDismissTimer.start(duration: duration) { [weak self] in
             self?.hideOvertimeNudge()
         }
@@ -304,6 +326,7 @@ public final class PreBreakHUDController {
 
     public func hideOvertimeNudge() {
         overtimeDismissTimer.cancel()
+        overtimeProgressModel.stop()
         guard let panel = overtimePanel, panel.isVisible else { return }
         OverlayFocusCoordinator.shared.releaseFocus(for: panel)
 
@@ -339,8 +362,8 @@ public final class PreBreakHUDController {
 
     private func positionNearCursor(_ panel: NSPanel) {
         let loc = NSEvent.mouseLocation
-        let w = cursorPanelSize.width
-        let h = cursorPanelSize.height
+        let w = max(minCursorPanelSize.width, panel.frame.width)
+        let h = max(minCursorPanelSize.height, panel.frame.height)
         var x = loc.x + 14
         var y = loc.y - h - 6
 
@@ -366,7 +389,7 @@ public final class PreBreakHUDController {
     private func ensureHUDPanel() -> AccessibleOverlayPanel {
         if let existing = hudPanel { return existing }
         let p = OverlayPanelFactory.makeFloatingPanel(
-            size: CGSize(width: hudContentWidth + hudShadowPadding * 2, height: hudContentHeight + hudShadowPadding * 2)
+            size: CGSize(width: minHudContentWidth + hudShadowPadding * 2, height: minHudContentHeight + hudShadowPadding * 2)
         )
         p.hasShadow = false
         hudPanel = p
@@ -376,7 +399,7 @@ public final class PreBreakHUDController {
     private func ensureCursorPanel() -> AccessibleOverlayPanel {
         if let existing = cursorPanel { return existing }
         let p = OverlayPanelFactory.makeFloatingPanel(
-            size: cursorPanelSize,
+            size: minCursorPanelSize,
             ignoresMouseEvents: true,
             allowsKeyFocus: false
         )
@@ -389,7 +412,7 @@ public final class PreBreakHUDController {
     private func ensureOvertimePanel() -> AccessibleOverlayPanel {
         if let existing = overtimePanel { return existing }
         let p = OverlayPanelFactory.makeFloatingPanel(
-            size: CGSize(width: overtimeContentWidth + hudShadowPadding * 2, height: overtimeContentHeight + hudShadowPadding * 2)
+            size: CGSize(width: minOvertimeContentWidth + hudShadowPadding * 2, height: minOvertimeContentHeight + hudShadowPadding * 2)
         )
         p.hasShadow = false
         overtimePanel = p
@@ -402,10 +425,9 @@ public final class PreBreakHUDController {
 private struct PreBreakBannerView: View {
     let nextKind: BreakKind
     let secondsRemaining: Int
-    let autoDismissSeconds: TimeInterval?
+    @ObservedObject var progressModel: PausableTimerProgressModel
     let allowAdvanceSkip: Bool
     let capabilities: PreBreakCapabilities
-    let presentationID: UUID
     let onStartNow: () -> Void
     let onPostponeFive: () -> Void
     let onSecondaryAction: () -> Void
@@ -414,7 +436,6 @@ private struct PreBreakBannerView: View {
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @State private var glowPulse: Bool = false
-    @State private var dismissProgress: CGFloat = 1.0
 
     private var accent: Color {
         switch nextKind {
@@ -460,7 +481,7 @@ private struct PreBreakBannerView: View {
                             .strokeBorder(accent.opacity(0.45), lineWidth: 1)
                             .frame(width: 36, height: 36)
                         Image(systemName: nextKind.symbolName)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(accent)
                             .decorativeAccessibilityHidden()
                     }
@@ -468,28 +489,41 @@ private struct PreBreakBannerView: View {
                     VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 5) {
                             Text(nextKind.displayTitle)
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 13, weight: .semibold, design: .rounded)
                             Text("in")
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(.secondary)
                             Text(TimeFormatting.formatCountdown(secondsRemaining))
-                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .scaledFont(size: 13, weight: .bold, design: .rounded)
                                 .monospacedDigit()
                                 .foregroundStyle(accent)
                                 .contentTransition(.identity)
                         }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(
+                            "\(nextKind.displayTitle) in \(TimeFormatting.formatDurationSummary(secondsRemaining))"
+                        )
                         Text("Finish your thought before stepping back")
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer(minLength: 4)
 
                     HStack(spacing: 5) {
-                        hudPillButton(title: "Start", primary: true, disabled: false, helpText: "Start break now", action: onStartNow)
+                        hudPillButton(
+                            title: "Start",
+                            accessibilityLabel: "Start break now",
+                            primary: true,
+                            disabled: false,
+                            helpText: "Start break now",
+                            action: onStartNow
+                        )
                         hudPillButton(
                             title: "+5m",
+                            accessibilityLabel: "Postpone break by 5 minutes",
                             primary: false,
                             disabled: !capabilities.canPostponeToday,
                             helpText: postponeHelpText,
@@ -497,6 +531,7 @@ private struct PreBreakBannerView: View {
                         )
                         hudPillButton(
                             title: allowAdvanceSkip ? "Skip" : "+15m",
+                            accessibilityLabel: allowAdvanceSkip ? "Skip upcoming break" : "Postpone break by 15 minutes",
                             primary: false,
                             disabled: allowAdvanceSkip ? !capabilities.canAdvanceSkipToday : !capabilities.canPostponeToday,
                             helpText: allowAdvanceSkip ? advanceSkipHelpText : postponeHelpText,
@@ -504,25 +539,21 @@ private struct PreBreakBannerView: View {
                         )
                     }
 
-                    Button(action: onDismiss) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Circle().fill(Color.primary.opacity(0.06)))
-                    }
-                    .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
-                    .accessibilityLabel("Dismiss pre-break banner")
+                    DismissIconButton(
+                        accessibilityLabel: "Dismiss pre-break banner",
+                        style: .overlayCircle,
+                        action: onDismiss
+                    )
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
             }
             .overlay(alignment: .bottom) {
-                if autoDismissSeconds != nil {
+                if progressModel.isActive {
                     GeometryReader { geo in
                         Capsule(style: .continuous)
                             .fill(accent.opacity(0.55))
-                            .frame(width: max(0, (geo.size.width - 44) * dismissProgress), height: 2)
+                            .frame(width: max(0, (geo.size.width - 44) * progressModel.remainingFraction), height: 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 22)
                     }
@@ -540,24 +571,12 @@ private struct PreBreakBannerView: View {
                     glowPulse = true
                 }
             }
-            restartDismissBar()
-        }
-        .onChange(of: presentationID) { _, _ in
-            restartDismissBar()
-        }
-    }
-
-    private func restartDismissBar() {
-        dismissProgress = 1.0
-        if let duration = autoDismissSeconds {
-            withAnimation(.linear(duration: duration)) {
-                dismissProgress = 0.0
-            }
         }
     }
 
     private func hudPillButton(
         title: String,
+        accessibilityLabel: String,
         primary: Bool,
         disabled: Bool,
         helpText: String,
@@ -565,7 +584,7 @@ private struct PreBreakBannerView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                 .foregroundStyle(primary ? Color.black.opacity(0.86) : Color.primary.opacity(0.90))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -575,9 +594,11 @@ private struct PreBreakBannerView: View {
                 )
         }
         .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
+        .minimumHitTarget(minSize: 24)
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1.0)
         .help(helpText)
+        .accessibilityLabel(accessibilityLabel)
     }
 }
 
@@ -610,12 +631,12 @@ private struct CursorCountdownBadgeView: View {
                     .rotationEffect(.degrees(-90))
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: secondsRemaining)
                 Image(systemName: "eye")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .scaledFont(size: 8.5, weight: .bold)
                     .foregroundStyle(DesignTokens.accentMint)
                     .decorativeAccessibilityHidden()
             }
             Text(secondsRemaining > 0 ? "\(secondsRemaining)s" : "Now")
-                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                .scaledFont(size: 11.5, weight: .bold, design: .rounded)
                 .monospacedDigit()
                 .contentTransition(.identity)
         }
@@ -630,15 +651,13 @@ private struct CursorCountdownBadgeView: View {
 
 private struct OvertimeNudgeView: View {
     let overtimeSeconds: Int
-    let autoDismissSeconds: TimeInterval?
-    let presentationID: UUID
+    @ObservedObject var progressModel: PausableTimerProgressModel
     let onTakeBreak: () -> Void
     let onDismiss: () -> Void
     let onHoverChanged: (Bool) -> Void
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @State private var pulse: Bool = false
-    @State private var remainingBar: CGFloat = 1.0
 
     var body: some View {
         HStack(spacing: 11) {
@@ -647,51 +666,51 @@ private struct OvertimeNudgeView: View {
                     .fill(DesignTokens.accentAmber.opacity(pulse ? 0.28 : 0.16))
                     .frame(width: 34, height: 34)
                 Image(systemName: "timer")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(DesignTokens.accentAmber)
                     .decorativeAccessibilityHidden()
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Overtime +\(TimeFormatting.formatDurationSummary(overtimeSeconds))")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                     .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("You've been focused longer than planned.")
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)
 
             Button(action: onTakeBreak) {
                 Text("Break")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                     .foregroundStyle(Color.black.opacity(0.86))
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5.5)
                     .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber))
             }
             .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule(), ringColor: DesignTokens.accentAmber))
+            .minimumHitTarget(minSize: 24)
+            .accessibilityLabel("Take a break now")
 
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(Color.primary.opacity(0.06)))
-            }
-            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
-            .accessibilityLabel("Dismiss overtime nudge")
+            DismissIconButton(
+                accessibilityLabel: "Dismiss overtime nudge",
+                style: .overlayCircle,
+                action: onDismiss
+            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
-            if autoDismissSeconds != nil {
+            if progressModel.isActive {
                 GeometryReader { geo in
                     Capsule(style: .continuous)
                         .fill(DesignTokens.accentAmber.opacity(0.60))
-                        .frame(width: max(0, (geo.size.width - 28) * remainingBar), height: 2)
+                        .frame(width: max(0, (geo.size.width - 28) * progressModel.remainingFraction), height: 2)
                         .padding(.horizontal, 14)
                 }
                 .frame(height: 2)
@@ -713,19 +732,6 @@ private struct OvertimeNudgeView: View {
                 withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
                     pulse = true
                 }
-            }
-            restartBar()
-        }
-        .onChange(of: presentationID) { _, _ in
-            restartBar()
-        }
-    }
-
-    private func restartBar() {
-        remainingBar = 1.0
-        if let duration = autoDismissSeconds {
-            withAnimation(.linear(duration: duration)) {
-                remainingBar = 0.0
             }
         }
     }

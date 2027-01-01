@@ -39,10 +39,10 @@ struct StatsDashboardView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                         .decorativeAccessibilityHidden()
                     Text("Refresh")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12, weight: .semibold, design: .rounded)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -128,7 +128,7 @@ struct StatsDashboardView: View {
                     )
                     SettingsRowDivider()
                     Text("Browser Hostname Opt-In")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12, weight: .semibold, design: .rounded)
                         .foregroundStyle(.secondary)
                         .padding(.top, 6)
 
@@ -141,10 +141,10 @@ struct StatsDashboardView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: browser.isEnabled ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .scaledFont(size: 12, weight: .semibold)
                                         .foregroundStyle(browser.isEnabled ? DesignTokens.accentMint : .secondary.opacity(0.45))
                                     Text(browser.displayName)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .scaledFont(size: 12, weight: .medium)
                                         .lineLimit(1)
                                     if browser.isEnabled && isDenied {
                                         Image(systemName: "exclamationmark.triangle.fill")
@@ -247,7 +247,7 @@ struct StatsDashboardView: View {
 
                 VStack(spacing: 3) {
                     Text(score.hasActivity ? "\(score.totalScore)" : "--")
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .scaledFont(size: 36, weight: .bold, design: .rounded)
                         .monospacedDigit()
                         .contentTransition(a11y.isReduceMotionEnabled ? .identity : .numericText())
                     SettingsPillBadge(text: score.gradeLabel, color: accent)
@@ -261,10 +261,11 @@ struct StatsDashboardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("Today's Screen Score")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 16, weight: .semibold, design: .rounded)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text(stats.dateKey)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -287,7 +288,7 @@ struct StatsDashboardView: View {
                 )
 
                 Text("Advance skips cost 4 points; regular skips cost 6. Staying near your natural \(coordinator.settings.workIntervalMinutes)-minute focus window maximizes recovery.")
-                    .font(.system(size: 11.5))
+                    .scaledFont(size: 11.5)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -323,13 +324,13 @@ struct StatsDashboardView: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                 Text("· \(detail)")
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text(hasActivity ? "\(value)/\(maxValue)" : "--/\(maxValue)")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .scaledFont(size: 12, weight: .bold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(color)
             }
@@ -357,13 +358,13 @@ struct StatsDashboardView: View {
             SettingsIconBadge(symbol: icon, color: color, size: 26, isActive: true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(value)
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .scaledFont(size: 20, weight: .bold, design: .rounded)
                     .monospacedDigit()
                     .contentTransition(a11y.isReduceMotionEnabled ? .identity : .numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .scaledFont(size: 11.5, weight: .medium)
                     .foregroundStyle(.secondary)
             }
         }
@@ -394,10 +395,10 @@ struct StatsDashboardView: View {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("7-Day Screen Score Trend")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 14, weight: .semibold, design: .rounded)
                             .accessibilityAddTraits(.isHeader)
                         Text("Consistent short breaks compound into calmer, sharper afternoons.")
-                            .font(.system(size: 11.5))
+                            .scaledFont(size: 11.5)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -476,13 +477,26 @@ struct StatsDashboardView: View {
                             AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                                 .foregroundStyle(Color.primary.opacity(0.08))
                             AxisValueLabel()
-                                .font(.system(size: 10, design: .rounded))
+                                .font(
+                                    DesignTokens.Typography.scaledFont(
+                                        size: 10,
+                                        design: .rounded,
+                                        textScale: CGFloat(coordinator.settings.textScale)
+                                    )
+                                )
                         }
                     }
                     .chartXAxis {
                         AxisMarks {
                             AxisValueLabel()
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                .font(
+                                    DesignTokens.Typography.scaledFont(
+                                        size: 10.5,
+                                        weight: .medium,
+                                        design: .rounded,
+                                        textScale: CGFloat(coordinator.settings.textScale)
+                                    )
+                                )
                         }
                     }
                     .frame(height: 128)
@@ -503,7 +517,7 @@ struct StatsDashboardView: View {
                             }
                         } label: {
                             Text("\(entry.shortLabel)  \(entry.totalScore)")
-                                .font(.system(size: 10.5, weight: active ? .bold : .medium, design: .rounded))
+                                .scaledFont(size: 10.5, weight: active ? .bold : .medium, design: .rounded)
                                 .monospacedDigit()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -511,9 +525,16 @@ struct StatsDashboardView: View {
                                     Capsule(style: .continuous)
                                         .fill(active ? DesignTokens.scoreColor(for: entry.totalScore).opacity(0.18) : Color.clear)
                                 )
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(active ? DesignTokens.scoreColor(for: entry.totalScore).opacity(0.7) : Color.clear, lineWidth: 1)
+                                )
                                 .foregroundStyle(active ? DesignTokens.scoreColor(for: entry.totalScore) : .secondary)
                         }
                         .buttonStyle(.plain)
+                        .minimumHitTarget(minSize: 24)
+                        .accessibilityLabel("\(Self.spokenDate(from: entry.dateKey)), score \(entry.totalScore)")
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
                     Spacer()
                 }
@@ -536,12 +557,12 @@ struct StatsDashboardView: View {
                 HStack(spacing: 8) {
                     SettingsIconBadge(symbol: icon, color: accent, size: 24, isActive: true)
                     Text(title)
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     if !items.isEmpty {
                         Text("\(items.count)")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11, weight: .semibold, design: .rounded)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -549,7 +570,7 @@ struct StatsDashboardView: View {
 
                 if items.isEmpty {
                     Text(emptyText)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 18)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,11 +582,11 @@ struct StatsDashboardView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(row.name)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .scaledFont(size: 12, weight: .medium)
                                         .lineLimit(1)
                                     Spacer()
                                     Text(formatted)
-                                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                 }

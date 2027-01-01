@@ -434,7 +434,7 @@ struct BreakOverlayView: View {
                     .animation(shouldAnimateMotion ? .easeInOut(duration: 0.45) : nil, value: session.progress)
 
                 Image(systemName: session.kind.symbolName)
-                    .font(.system(size: isCompact ? 34 : 44, weight: .light))
+                    .scaledFont(size: isCompact ? 34 : 44, weight: .light)
                     .foregroundStyle(.white.opacity(0.86))
                     .decorativeAccessibilityHidden()
             }
@@ -442,8 +442,9 @@ struct BreakOverlayView: View {
             countdownText(size: isCompact ? 48 : 64, weight: .thin)
 
             Text(session.title)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .scaledFont(size: 15, weight: .medium, design: .rounded)
                 .foregroundStyle(.white.opacity(0.68))
+                .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -454,11 +455,11 @@ struct BreakOverlayView: View {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     HStack(spacing: 6) {
                         Image(systemName: "clock")
-                            .font(.system(size: 11, weight: .medium))
+                            .scaledFont(size: 11, weight: .medium)
                             .foregroundStyle(.white.opacity(0.62))
                             .decorativeAccessibilityHidden()
                         Text(ctx.date, style: .time)
-                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .scaledFont(size: 12.5, weight: .medium, design: .rounded)
                             .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.78))
                     }
@@ -470,7 +471,7 @@ struct BreakOverlayView: View {
 
             if session.isPreview {
                 Text("PREVIEW MODE")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .scaledFont(size: 10, weight: .bold, design: .rounded)
                     .tracking(1.4)
                     .foregroundStyle(DesignTokens.accentAmber)
                     .padding(.horizontal, 11)
@@ -479,7 +480,7 @@ struct BreakOverlayView: View {
                     .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.accentAmber.opacity(0.40), lineWidth: 1))
             } else if session.isTriggeredByURL && session.isCustom {
                 Label("Triggered via URL", systemImage: "link")
-                    .font(.system(size: 11, weight: .medium))
+                    .scaledFont(size: 11, weight: .medium)
                     .foregroundStyle(.white.opacity(0.72))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -566,7 +567,7 @@ struct BreakOverlayView: View {
             }
 
             Image(systemName: session.kind.symbolName)
-                .font(.system(size: isCompact ? 28 : 40, weight: .light))
+                .scaledFont(size: isCompact ? 28 : 40, weight: .light)
                 .foregroundStyle(
                     LinearGradient(
                         colors: [.white, accentColor],
@@ -585,20 +586,27 @@ struct BreakOverlayView: View {
             if shouldAnimateMotion && session.title.split(separator: " ").count <= 4 {
                 StaggerTextEffect(
                     text: session.title,
-                    font: .system(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded),
+                    font: DesignTokens.Typography.scaledFont(
+                        size: isCompact ? 30 : 44,
+                        weight: .semibold,
+                        design: .rounded,
+                        textScale: CGFloat(settings.textScale)
+                    ),
                     color: .white,
                     isShown: settings.breakScreenStyle == .splitScreen ? model.isSplitOpen : model.isRevealed,
-                    staggerStep: 0.045
+                    staggerStep: 0.045,
+                    isHeader: true
                 )
             } else {
                 Text(session.title)
-                    .font(.system(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded))
+                    .scaledFont(size: isCompact ? 30 : 44, weight: .semibold, design: .rounded)
                     .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
             }
 
             if settings.showMotivationalMessage {
                 Text(session.subtitle)
-                    .font(.system(size: isCompact ? 15 : 19, weight: .regular))
+                    .scaledFont(size: isCompact ? 15 : 19, weight: .regular)
                     .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -609,13 +617,14 @@ struct BreakOverlayView: View {
             // Translucent frosted glass cue chip (avoids heavy opaque black capsule over aurora/textured mat)
             HStack(spacing: 6) {
                 Image(systemName: session.kind == .standUp ? "figure.stand" : "sparkles")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .scaledFont(size: 10.5, weight: .semibold)
                     .foregroundStyle(accentColor)
                     .decorativeAccessibilityHidden()
                 Text(guidedCueText)
-                    .font(.system(size: isCompact ? 11.5 : 12.5, weight: .medium, design: .rounded))
+                    .scaledFont(size: isCompact ? 11.5 : 12.5, weight: .medium, design: .rounded)
                     .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -658,7 +667,7 @@ struct BreakOverlayView: View {
     private func countdownText(size: CGFloat, weight: Font.Weight) -> some View {
         let label = TimeFormatting.formatCountdown(session.remainingSeconds)
         return Text(label)
-            .font(.system(size: size, weight: weight, design: .rounded))
+            .scaledFont(size: size, weight: weight, design: .rounded)
             .monospacedDigit()
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.35), radius: 14, x: 0, y: 4)
@@ -704,7 +713,7 @@ struct BreakOverlayView: View {
                                 .animation(shouldAnimateMotion ? .linear(duration: 0.4) : nil, value: session.skipUnlockRemaining)
                         }
                         Text("Skip in \(session.skipUnlockRemaining)s")
-                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .scaledFont(size: 12.5, weight: .medium, design: .rounded)
                             .monospacedDigit()
                             .foregroundStyle(lockBadgePulsing ? DesignTokens.accentAmber : .white.opacity(0.84))
                     }
@@ -721,7 +730,7 @@ struct BreakOverlayView: View {
 
                     Button(action: onLockScreen) {
                         Image(systemName: "lock.display")
-                            .font(.system(size: 13.5, weight: .medium))
+                            .scaledFont(size: 13.5, weight: .medium)
                             .foregroundStyle(.white.opacity(0.86))
                             .frame(width: 32, height: 32)
                             .background(Circle().fill(Color.white.opacity(0.10)))
@@ -738,8 +747,8 @@ struct BreakOverlayView: View {
             .animation(.easeInOut(duration: 0.35), value: controlsOpacity)
 
             if model.escapeConfirmArmed {
-                Text("Press Esc again within 1.5s to skip this break")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                Text("Press Esc again to skip this break")
+                    .scaledFont(size: 11, weight: .medium, design: .rounded)
                     .foregroundStyle(DesignTokens.accentAmber)
                     .transition(.opacity)
             }
@@ -749,7 +758,7 @@ struct BreakOverlayView: View {
 
     private func lockBadge(title: String, icon: String) -> some View {
         Label(title, systemImage: icon)
-            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+            .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
             .monospacedDigit()
             .foregroundStyle(lockBadgePulsing ? DesignTokens.accentAmber : .white.opacity(0.86))
             .padding(.horizontal, 14)
@@ -786,12 +795,12 @@ struct BreakOverlayView: View {
                     .frame(width: 20, height: 20)
                     .rotationEffect(.degrees(-90))
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .scaledFont(size: 8.5, weight: .bold)
                     .foregroundStyle(.white.opacity(0.92))
                     .decorativeAccessibilityHidden()
             }
             Text(isHoldingSkip ? "Keep holding…" : "Hold to Skip")
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                 .foregroundStyle(.white.opacity(0.94))
         }
         .padding(.horizontal, 14)
@@ -834,13 +843,13 @@ struct BreakOverlayView: View {
         return Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .decorativeAccessibilityHidden()
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                 if let keyHint {
                     Text(keyHint)
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
                         .background(

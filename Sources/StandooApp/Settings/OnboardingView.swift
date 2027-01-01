@@ -68,17 +68,21 @@ struct OnboardingView: View {
                     .padding(.horizontal, 36)
 
                 // Main choreographed step stage
-                ZStack {
-                    stepContent
-                        .id(step)
-                        .transition(
-                            a11y.isReduceMotionEnabled
-                                ? .opacity
-                                : .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(x: 26)).combined(with: .scale(scale: 0.98)),
-                                    removal: .opacity.combined(with: .offset(x: -26))
-                                )
-                        )
+                ScrollView(.vertical, showsIndicators: false) {
+                    ZStack {
+                        stepContent
+                            .id(step)
+                            .transition(
+                                a11y.isReduceMotionEnabled
+                                    ? .opacity
+                                    : .asymmetric(
+                                        insertion: .opacity.combined(with: .offset(x: 26)).combined(with: .scale(scale: 0.98)),
+                                        removal: .opacity.combined(with: .offset(x: -26))
+                                    )
+                            )
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 380)
+                    .padding(.vertical, 12)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 40)
@@ -93,17 +97,33 @@ struct OnboardingView: View {
                     .padding(.bottom, 26)
             }
         }
-        .frame(width: 820, height: 580)
+        .frame(minWidth: 640, idealWidth: 820, minHeight: 480, idealHeight: 580)
+        .environment(\.appTextScale, CGFloat(coordinator.settings.textScale))
         .preferredColorScheme(.dark)
         .onAppear {
             stepAppeared = true
             permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
         }
-        .onChange(of: step) { _, _ in
+        .onChange(of: step) { _, newStep in
             stepAppeared = false
+            AccessibilityAnnouncer.shared.announce(
+                "Step \(newStep + 1) of \(totalSteps): \(stepTitle(for: newStep))",
+                priority: .medium
+            )
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 stepAppeared = true
             }
+        }
+    }
+
+    private func stepTitle(for index: Int) -> String {
+        switch index {
+        case 0: return "Welcome to Standoo"
+        case 1: return "Choose your daily rhythm"
+        case 2: return "Feel your gentle cues"
+        case 3: return "Pick your break atmosphere"
+        case 4: return "Smart Pause and Privacy"
+        default: return "You're ready to go"
         }
     }
 
@@ -113,10 +133,10 @@ struct OnboardingView: View {
         HStack {
             HStack(spacing: 8) {
                 Image(systemName: "eye.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(DesignTokens.accentMint)
                 Text("STANDOO")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .scaledFont(size: 11, weight: .bold, design: .rounded)
                     .tracking(1.6)
                     .foregroundStyle(Color.white.opacity(0.75))
             }
@@ -183,7 +203,7 @@ struct OnboardingView: View {
                     .shadow(color: DesignTokens.accentTeal.opacity(0.5), radius: 24, x: 0, y: 10)
                     .overlay {
                         Image(systemName: "eye.fill")
-                            .font(.system(size: 42, weight: .medium))
+                            .scaledFont(size: 42, weight: .medium)
                             .foregroundStyle(.white)
                     }
                     .scaleEffect(logoBeatPulse)
@@ -191,7 +211,7 @@ struct OnboardingView: View {
                 // Rising music note easter egg (LookAway OnboardingWelcomeView #FFDC98)
                 if riseNoteTrigger > 0 {
                     Image(systemName: "music.note")
-                        .font(.system(size: 18, weight: .bold))
+                        .scaledFont(size: 18, weight: .bold)
                         .foregroundStyle(DesignTokens.accentNoteGold)
                         .offset(x: 48, y: -42)
                         .transition(.asymmetric(
@@ -216,10 +236,16 @@ struct OnboardingView: View {
                 HStack(spacing: 8) {
                     StaggerTextEffect(
                         text: "Protect your focus,",
-                        font: .system(size: 32, weight: .semibold, design: .rounded),
+                        font: DesignTokens.Typography.scaledFont(
+                            size: 32,
+                            weight: .semibold,
+                            design: .rounded,
+                            textScale: CGFloat(coordinator.settings.textScale)
+                        ),
                         color: .white,
                         isShown: stepAppeared,
-                        staggerStep: 0.035
+                        staggerStep: 0.035,
+                        isHeader: true
                     )
                     Text("gently.")
                         .font(DesignTokens.Typography.editorialItalic)
@@ -231,9 +257,12 @@ struct OnboardingView: View {
                             value: stepAppeared
                         )
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Protect your focus, gently.")
+                .accessibilityAddTraits(.isHeader)
 
                 Text("Built around the 20-20-20 eye rule and mindful stand-up resets — with peripheral glass cues that never steal your flow.")
-                    .font(.system(size: 14.5))
+                    .scaledFont(size: 14.5)
                     .foregroundStyle(Color.white.opacity(0.78))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 520)
@@ -256,13 +285,19 @@ struct OnboardingView: View {
             VStack(spacing: 6) {
                 StaggerTextEffect(
                     text: "Choose your daily rhythm",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
+                    font: DesignTokens.Typography.scaledFont(
+                        size: 28,
+                        weight: .semibold,
+                        design: .rounded,
+                        textScale: CGFloat(coordinator.settings.textScale)
+                    ),
                     color: .white,
                     isShown: stepAppeared,
-                    staggerStep: 0.025
+                    staggerStep: 0.025,
+                    isHeader: true
                 )
                 Text("You can fine-tune every interval and stand-up cadence later in Settings.")
-                    .font(.system(size: 13.5))
+                    .scaledFont(size: 13.5)
                     .foregroundStyle(Color.white.opacity(0.72))
             }
 
@@ -280,11 +315,11 @@ struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(preset.displayName)
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 15, weight: .semibold, design: .rounded)
                                     .foregroundStyle(.white)
                                 if preset == .standooErgonomic {
                                     Text("Recommended")
-                                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                        .scaledFont(size: 9.5, weight: .bold, design: .rounded)
                                         .foregroundStyle(DesignTokens.accentMint)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
@@ -292,11 +327,12 @@ struct OnboardingView: View {
                                 }
                                 Spacer()
                                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .scaledFont(size: 16, weight: .semibold)
                                     .foregroundStyle(selected ? DesignTokens.accentMint : Color.white.opacity(0.32))
+                                    .decorativeAccessibilityHidden()
                             }
                             Text(preset.subtitle)
-                                .font(.system(size: 12.5))
+                                .scaledFont(size: 12.5)
                                 .foregroundStyle(Color.white.opacity(0.72))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -311,6 +347,7 @@ struct OnboardingView: View {
                         )
                     }
                     .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .frame(maxWidth: 660)
@@ -324,13 +361,19 @@ struct OnboardingView: View {
             VStack(spacing: 6) {
                 StaggerTextEffect(
                     text: "Feel your gentle cues",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
+                    font: DesignTokens.Typography.scaledFont(
+                        size: 28,
+                        weight: .semibold,
+                        design: .rounded,
+                        textScale: CGFloat(coordinator.settings.textScale)
+                    ),
                     color: .white,
                     isShown: stepAppeared,
-                    staggerStep: 0.025
+                    staggerStep: 0.025,
+                    isHeader: true
                 )
                 Text("Click any card to focus it, toggle it on or off, and hear its phase-locked cue.")
-                    .font(.system(size: 13.5))
+                    .scaledFont(size: 13.5)
                     .foregroundStyle(Color.white.opacity(0.72))
             }
 
@@ -398,7 +441,7 @@ struct OnboardingView: View {
                         SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
                     } label: {
                         Text(label)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
                             .foregroundStyle(active ? .white : Color.white.opacity(0.68))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
@@ -411,6 +454,7 @@ struct OnboardingView: View {
                             )
                     }
                     .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
         }
@@ -444,10 +488,10 @@ struct OnboardingView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 15, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white)
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .scaledFont(size: 11.5)
                         .foregroundStyle(Color.white.opacity(0.74))
                         .lineLimit(1)
                 }
@@ -507,13 +551,19 @@ struct OnboardingView: View {
             VStack(spacing: 6) {
                 StaggerTextEffect(
                     text: "Pick your break atmosphere",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
+                    font: DesignTokens.Typography.scaledFont(
+                        size: 28,
+                        weight: .semibold,
+                        design: .rounded,
+                        textScale: CGFloat(coordinator.settings.textScale)
+                    ),
                     color: .white,
                     isShown: stepAppeared,
-                    staggerStep: 0.025
+                    staggerStep: 0.025,
+                    isHeader: true
                 )
                 Text("Switch between full atmospheric shaders and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
-                    .font(.system(size: 13.5))
+                    .scaledFont(size: 13.5)
                     .foregroundStyle(Color.white.opacity(0.72))
             }
 
@@ -533,35 +583,58 @@ struct OnboardingView: View {
                                     .strokeBorder(Color.white.opacity(0.8), lineWidth: 2)
                                     .frame(width: 40, height: 40)
                                 Text("00:20")
-                                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 16, weight: .semibold, design: .rounded)
                                     .foregroundStyle(.white)
                                     .monospacedDigit()
                             }
                         }
                         .frame(height: 152)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(alignment: .topTrailing) {
+                            if isCover {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .scaledFont(size: 16, weight: .semibold)
+                                    .foregroundStyle(DesignTokens.accentMint)
+                                    .background(Circle().fill(Color.black.opacity(0.55)))
+                                    .padding(8)
+                                    .decorativeAccessibilityHidden()
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Cover Screen")
+                    .accessibilityAddTraits(isCover ? .isSelected : [])
 
                     HStack {
                         Text("Cover Screen")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 14, weight: .semibold, design: .rounded)
                             .foregroundStyle(.white)
                         Spacer()
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             ForEach([AnimatedBackgroundPreset.aurora, .nebula, .oceanDrift, .warmDusk]) { preset in
                                 let active = coordinator.settings.coverBackground == .animated(preset)
                                 Button {
                                     coordinator.settings.breakScreenStyle = .cover
                                     coordinator.settings.coverBackground = .animated(preset)
                                 } label: {
-                                    Circle()
-                                        .fill(presetSwatch(preset))
-                                        .frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
+                                    ZStack {
+                                        Circle()
+                                            .fill(presetSwatch(preset))
+                                            .frame(width: 20, height: 20)
+                                            .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
+                                        if active {
+                                            Image(systemName: "checkmark")
+                                                .scaledFont(size: 9, weight: .bold)
+                                                .foregroundStyle(.white)
+                                                .decorativeAccessibilityHidden()
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
+                                .minimumHitTarget(minSize: 24)
                                 .help(preset.displayName)
+                                .accessibilityLabel(preset.displayName)
+                                .accessibilityAddTraits(active ? .isSelected : [])
                             }
                         }
                     }
@@ -587,7 +660,7 @@ struct OnboardingView: View {
                                 Rectangle().fill(Color.black.opacity(0.45)).frame(height: 36)
                                 Spacer()
                                 Text("00:20")
-                                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 16, weight: .semibold, design: .rounded)
                                     .foregroundStyle(.white)
                                     .monospacedDigit()
                                 Spacer()
@@ -596,28 +669,51 @@ struct OnboardingView: View {
                         }
                         .frame(height: 152)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(alignment: .topTrailing) {
+                            if isSplit {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .scaledFont(size: 16, weight: .semibold)
+                                    .foregroundStyle(DesignTokens.accentMint)
+                                    .background(Circle().fill(Color.black.opacity(0.55)))
+                                    .padding(8)
+                                    .decorativeAccessibilityHidden()
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Split Screen")
+                    .accessibilityAddTraits(isSplit ? .isSelected : [])
 
                     HStack {
                         Text("Split Screen")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 14, weight: .semibold, design: .rounded)
                             .foregroundStyle(.white)
                         Spacer()
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             ForEach([SplitTexturePreset.cuttingMatGreen, .leatherDark, .linen, .brushedMetal]) { tex in
                                 let active = coordinator.settings.splitTexture == tex
                                 Button {
                                     coordinator.settings.breakScreenStyle = .splitScreen
                                     coordinator.settings.splitTexture = tex
                                 } label: {
-                                    Circle()
-                                        .fill(textureSwatch(tex))
-                                        .frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
+                                    ZStack {
+                                        Circle()
+                                            .fill(textureSwatch(tex))
+                                            .frame(width: 20, height: 20)
+                                            .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
+                                        if active {
+                                            Image(systemName: "checkmark")
+                                                .scaledFont(size: 9, weight: .bold)
+                                                .foregroundStyle(.white)
+                                                .decorativeAccessibilityHidden()
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain)
+                                .minimumHitTarget(minSize: 24)
                                 .help(tex.displayName)
+                                .accessibilityLabel(tex.displayName)
+                                .accessibilityAddTraits(active ? .isSelected : [])
                             }
                         }
                     }
@@ -632,21 +728,29 @@ struct OnboardingView: View {
             .frame(maxWidth: 680)
         }
     }
+}
 
+private extension OnboardingView {
     // MARK: - Step 4: Smart Pause & Optional Permissions
 
-    private var smartPauseStep: some View {
+    var smartPauseStep: some View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
                 StaggerTextEffect(
                     text: "Smart Pause & Privacy",
-                    font: .system(size: 28, weight: .semibold, design: .rounded),
+                    font: DesignTokens.Typography.scaledFont(
+                        size: 28,
+                        weight: .semibold,
+                        design: .rounded,
+                        textScale: CGFloat(coordinator.settings.textScale)
+                    ),
                     color: .white,
                     isShown: stepAppeared,
-                    staggerStep: 0.025
+                    staggerStep: 0.025,
+                    isHeader: true
                 )
                 Text("Everything runs locally on your Mac. Optional permissions unlock extra polish.")
-                    .font(.system(size: 13.5))
+                    .scaledFont(size: 13.5)
                     .foregroundStyle(Color.white.opacity(0.72))
             }
 
@@ -732,7 +836,7 @@ struct OnboardingView: View {
                     bottomGlowColor: DesignTokens.accentTeal,
                     content: {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 38, weight: .bold, design: .rounded))
+                            .scaledFont(size: 38, weight: .bold, design: .rounded)
                             .foregroundStyle(DesignTokens.accentMint)
                     }
                 )
@@ -741,13 +845,19 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 StaggerTextEffect(
                     text: "You're ready to go",
-                    font: .system(size: 32, weight: .semibold, design: .rounded),
+                    font: DesignTokens.Typography.scaledFont(
+                        size: 32,
+                        weight: .semibold,
+                        design: .rounded,
+                        textScale: CGFloat(coordinator.settings.textScale)
+                    ),
                     color: .white,
                     isShown: stepAppeared,
-                    staggerStep: 0.03
+                    staggerStep: 0.03,
+                    isHeader: true
                 )
                 Text("Look for the calm eye icon in your menu bar to check your Screen Score, trigger a quick break, or open Settings anytime.")
-                    .font(.system(size: 14))
+                    .scaledFont(size: 14)
                     .foregroundStyle(Color.white.opacity(0.76))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 500)
@@ -764,9 +874,9 @@ struct OnboardingView: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "play.rectangle.fill")
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                     Text("Try an 8-second Break Preview")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13, weight: .semibold, design: .rounded)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
@@ -790,9 +900,9 @@ struct OnboardingView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .bold))
+                            .scaledFont(size: 11, weight: .bold)
                         Text("Back")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
                     }
                     .foregroundStyle(Color.white.opacity(0.84))
                     .padding(.horizontal, 16)
@@ -803,7 +913,7 @@ struct OnboardingView: View {
                 .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
             } else {
                 Text("Step 1 of \(totalSteps)")
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                     .foregroundStyle(Color.white.opacity(0.72))
             }
 
@@ -823,9 +933,9 @@ struct OnboardingView: View {
             } label: {
                 HStack(spacing: 7) {
                     Text(step == totalSteps - 1 ? "Start Using Standoo" : (step == 0 ? "Get Started" : "Continue"))
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                     Image(systemName: step == totalSteps - 1 ? "checkmark" : "arrow.right")
-                        .font(.system(size: 11.5, weight: .bold))
+                        .scaledFont(size: 11.5, weight: .bold)
                 }
                 .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
                 .padding(.horizontal, 20)
@@ -868,11 +978,11 @@ struct OnboardingView: View {
     private func featureChip(icon: String, label: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+                .scaledFont(size: 11, weight: .semibold)
                 .foregroundStyle(DesignTokens.accentMint)
                 .decorativeAccessibilityHidden()
             Text(label)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                 .foregroundStyle(Color.white.opacity(0.90))
         }
         .padding(.horizontal, 12)
@@ -886,10 +996,10 @@ struct OnboardingView: View {
             SettingsIconBadge(symbol: icon, color: color, size: 28, isActive: true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 13, weight: .semibold, design: .rounded)
                     .foregroundStyle(.white)
                 Text(subtitle)
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(Color.white.opacity(0.66))
             }
             Spacer()
@@ -911,26 +1021,27 @@ struct OnboardingView: View {
     ) -> some View {
         HStack(spacing: 10) {
             Image(systemName: granted ? "checkmark.circle.fill" : (isWarning ? "exclamationmark.triangle.fill" : "circle.dashed"))
-                .font(.system(size: 16))
+                .scaledFont(size: 16)
                 .foregroundStyle(granted ? DesignTokens.accentMint : (isWarning ? DesignTokens.accentAmber : Color.white.opacity(0.55)))
                 .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                     .foregroundStyle(.white)
                 Text(subtitle)
-                    .font(.system(size: 10.5))
+                    .scaledFont(size: 10.5)
                     .foregroundStyle(Color.white.opacity(0.64))
             }
             Spacer()
             if !granted {
                 Button(buttonTitle, action: action)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 11, weight: .semibold, design: .rounded)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.white.opacity(0.18)))
                     .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: a11y.isReduceMotionEnabled))
+                    .minimumHitTarget(minSize: 24)
             }
         }
         .padding(12)

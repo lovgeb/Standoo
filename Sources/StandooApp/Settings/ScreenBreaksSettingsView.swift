@@ -23,17 +23,18 @@ struct ScreenBreaksSettingsView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(preset.displayName)
-                                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                        .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                                         .lineLimit(1)
                                     Spacer()
                                     if isSelected {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 13, weight: .bold))
+                                            .scaledFont(size: 13, weight: .bold)
                                             .foregroundStyle(DesignTokens.accentTeal)
+                                            .decorativeAccessibilityHidden()
                                     }
                                 }
                                 Text(preset.subtitle)
-                                    .font(.system(size: 10.5))
+                                    .scaledFont(size: 10.5)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                                     .multilineTextAlignment(.leading)
@@ -52,6 +53,8 @@ struct ScreenBreaksSettingsView: View {
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
                         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                        .accessibilityLabel("\(preset.displayName) rhythm preset, \(preset.subtitle)")
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
                 .padding(.vertical, 10)
@@ -230,16 +233,17 @@ struct ScreenBreaksSettingsView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
                                         Text(diff.displayName)
-                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
                                         Spacer()
                                         if selected {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 13))
+                                                .scaledFont(size: 13)
                                                 .foregroundStyle(skipColor(for: diff))
+                                                .decorativeAccessibilityHidden()
                                         }
                                     }
                                     Text(diff.description)
-                                        .font(.system(size: 11))
+                                        .scaledFont(size: 11)
                                         .foregroundStyle(.secondary)
                                         .multilineTextAlignment(.leading)
                                 }
@@ -256,6 +260,8 @@ struct ScreenBreaksSettingsView: View {
                                 .selectableTile(isSelected: selected, cornerRadius: 12, accentColor: skipColor(for: diff))
                             }
                             .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+                            .accessibilityLabel("\(diff.displayName) skip difficulty, \(diff.description)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                     .padding(.vertical, 6)

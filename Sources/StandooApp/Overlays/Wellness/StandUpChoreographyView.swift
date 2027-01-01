@@ -17,12 +17,15 @@ struct StandUpChoreographyView: View {
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var autoDismissEnabled: Bool = true
+    var displayDurationSeconds: Int = 6
     var onCheckOff: (() -> Void)?
     var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
+    @AccessibilityFocusState private var isAccessibilityFocused: Bool
 
     @State private var showOrb: Bool = false
     @State private var showInner: Bool = false
@@ -30,10 +33,10 @@ struct StandUpChoreographyView: View {
     @State private var figureLift: CGFloat = 0.0
     @State private var cadenceIndex: Int = 0
     @State private var wasCheckedOff: Bool = false
-    @State private var isResting: Bool = false
     @State private var rippleTrigger: Int = 0
     @State private var isHoveringLocal: Bool = false
     @State private var sequenceTask: Task<Void, Never>?
+    @State private var dismissTimer = PausableDismissTimer()
 
     private let cadencePhases = ["Inhale", "Stand", "Stretch"]
 
@@ -62,7 +65,7 @@ struct StandUpChoreographyView: View {
                 bottomGlowColor: DesignTokens.accentMint,
                 showAmbientLight: showOrb,
                 rippleTrigger: rippleTrigger,
-                onTap: showsCheckOff ? handleCheckOff : nil
+                onTap: showsCheckOff ? handleCheckOff : ((!forPreview && !autoDismissEnabled) ? triggerExit : nil)
             ) {
                 ZStack {
                     // Subtle sunrise horizon fill
@@ -84,7 +87,7 @@ struct StandUpChoreographyView: View {
 
                     if wasCheckedOff {
                         Image(systemName: "checkmark")
-                            .font(.system(size: OpticalCapabilities.supportsNativeLiquidGlass ? 38 : 34, weight: .bold, design: .rounded))
+                            .scaledFont(size: OpticalCapabilities.supportsNativeLiquidGlass ? 38 : 34, weight: .bold, design: .rounded)
                             .foregroundStyle(DesignTokens.accentMint)
                             .transition(.scale.combined(with: .opacity))
                     } else {
@@ -96,7 +99,7 @@ struct StandUpChoreographyView: View {
                             // Uplifting ergonomic figure rising from seated to standing
                             VStack(spacing: 4) {
                                 Image(systemName: "figure.stand")
-                                    .font(.system(size: 32, weight: .semibold))
+                                    .scaledFont(size: 32, weight: .semibold)
                                     .foregroundStyle(
                                         LinearGradient(
                                             colors: [Color.white, DesignTokens.accentMint],
@@ -109,7 +112,7 @@ struct StandUpChoreographyView: View {
 
                                 // Cadence pill text with high-contrast legibility over bright mint orb
                                 Text(cadencePhases[min(cadenceIndex, cadencePhases.count - 1)])
-                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                    .scaledFont(size: 11, weight: .bold, design: .rounded)
                                     .tracking(0.8)
                                     .textCase(.uppercase)
                                     .foregroundStyle(Color.white.opacity(0.96))
@@ -134,10 +137,7 @@ struct StandUpChoreographyView: View {
             .scaleEffect(scale)
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting && !showsCheckOff {
-                    isResting = false
-                    triggerExit()
-                }
+                syncTimerPauseState()
             }
 
             if !forPreview {
@@ -158,12 +158,20 @@ struct StandUpChoreographyView: View {
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
+        .accessibilityFocused($isAccessibilityFocused)
         .onAppear {
             startIfNeeded()
         }
         .onDisappear {
             sequenceTask?.cancel()
             sequenceTask = nil
+            dismissTimer.cancel()
+        }
+        .onChange(of: isHoveringExternal) { _, _ in
+            syncTimerPauseState()
+        }
+        .onChange(of: isAccessibilityFocused) { _, _ in
+            syncTimerPauseState()
         }
         .onChange(of: effectivePlaying) { _, active in
             if active {
@@ -171,6 +179,7 @@ struct StandUpChoreographyView: View {
             } else {
                 sequenceTask?.cancel()
                 sequenceTask = nil
+                dismissTimer.cancel()
                 applyStaticPreviewRest()
             }
         }
@@ -184,6 +193,7 @@ struct StandUpChoreographyView: View {
     private func handleCheckOff() {
         guard !wasCheckedOff else { return }
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         withAnimation(a11y.isReduceMotionEnabled ? .easeOut(duration: 0.2) : MotionTokens.customTicked) {
             wasCheckedOff = true
         }
@@ -200,6 +210,7 @@ struct StandUpChoreographyView: View {
 
     private func startIfNeeded() {
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         wasCheckedOff = false
         if a11y.isReduceMotionEnabled {
             showOrb = true
@@ -212,11 +223,7 @@ struct StandUpChoreographyView: View {
                     SoundEngine.shared.playCue(.standUp, volume: soundVolume, respectsSyncDelay: false)
                 }
                 if !showsCheckOff {
-                    sequenceTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        guard !Task.isCancelled else { return }
-                        onFinished?()
-                    }
+                    scheduleAutoDismissIfEnabled(duration: TimeInterval(max(1, displayDurationSeconds)))
                 }
             }
             return
@@ -238,7 +245,28 @@ struct StandUpChoreographyView: View {
         horizonProgress = 0.85
         figureLift = 0.85
         cadenceIndex = 1
-        isResting = false
+    }
+
+    private func syncTimerPauseState() {
+        if isHovered {
+            dismissTimer.pause(reason: "hover")
+        } else {
+            dismissTimer.resume(reason: "hover")
+        }
+        if isAccessibilityFocused {
+            dismissTimer.pause(reason: "focus")
+        } else {
+            dismissTimer.resume(reason: "focus")
+        }
+    }
+
+    private func scheduleAutoDismissIfEnabled(duration: TimeInterval) {
+        dismissTimer.cancel()
+        guard autoDismissEnabled, !showsCheckOff else { return }
+        dismissTimer.start(duration: max(0.5, duration)) {
+            triggerExit()
+        }
+        syncTimerPauseState()
     }
 
     private func runChoreographyLoop() async {
@@ -248,7 +276,6 @@ struct StandUpChoreographyView: View {
             horizonProgress = 0.0
             figureLift = 0.0
             cadenceIndex = 0
-            isResting = false
 
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled else { return }
@@ -294,27 +321,26 @@ struct StandUpChoreographyView: View {
             }
 
             // t = 2.95s: hold / check-off / exit gate
+            if !forPreview {
+                if !showsCheckOff {
+                    let remainingHold = max(1.35, TimeInterval(displayDurationSeconds) - 1.60)
+                    scheduleAutoDismissIfEnabled(duration: remainingHold)
+                }
+                return
+            }
+
             try? await Task.sleep(nanoseconds: 1_350_000_000)
             guard !Task.isCancelled else { return }
 
-            if (isHovered || showsCheckOff) && !forPreview {
-                isResting = true
-                return
-            }
-
             await performExit()
             guard !Task.isCancelled else { return }
-
-            if !forPreview {
-                onFinished?()
-                return
-            }
 
             try? await Task.sleep(nanoseconds: 1_100_000_000)
         } while forPreview && effectivePlaying && !Task.isCancelled
     }
 
     private func triggerExit() {
+        dismissTimer.cancel()
         Task { @MainActor in
             await performExit()
             if !forPreview {

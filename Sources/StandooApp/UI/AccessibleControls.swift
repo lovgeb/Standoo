@@ -79,24 +79,118 @@ struct AccessibleIconButton<LabelContent: View>: View {
 // MARK: - Dismiss Icon Button (WCAG 2.2 SC 1.1.1, SC 2.5.8)
 
 struct DismissIconButton: View {
+    enum Style {
+        case card
+        case overlayCircle
+    }
+
     let label: String
+    let style: Style
     let action: () -> Void
 
-    init(label: String = "Dismiss", action: @escaping () -> Void) {
+    init(label: String = "Dismiss", style: Style = .card, action: @escaping () -> Void) {
         self.label = label
+        self.style = style
         self.action = action
     }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-                .minimumHitTarget(minSize: 24)
+        switch style {
+        case .card:
+            Button(action: action) {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .minimumHitTarget(minSize: 24)
+            }
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+            .accessibilityLabel(label)
+            .help(label)
+        case .overlayCircle:
+            Button(action: action) {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.primary.opacity(0.06)))
+                    .minimumHitTarget(minSize: 24)
+            }
+            .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
+            .accessibilityLabel(label)
+            .help(label)
         }
-        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-        .accessibilityLabel(label)
-        .help(label)
+    }
+}
+
+// MARK: - Synchronized Pausable Dismiss Progress Model (WCAG 2.2 SC 1.3.1, SC 2.2.1)
+
+@MainActor
+final class PausableTimerProgressModel: ObservableObject {
+    @Published private(set) var progress: CGFloat = 1.0
+    @Published private(set) var isPaused: Bool = false
+    @Published private(set) var isActive: Bool = false
+
+    private weak var timer: PausableDismissTimer?
+    private var tickTimer: Timer?
+
+    func bind(to timer: PausableDismissTimer) {
+        self.timer = timer
+        timer.onStateChange = { [weak self] in
+            Task { @MainActor in
+                self?.syncFromTimer()
+            }
+        }
+        syncFromTimer()
+    }
+
+    func syncFromTimer() {
+        guard let timer else {
+            stopTicking()
+            isActive = false
+            isPaused = false
+            progress = 0
+            return
+        }
+        isActive = timer.isActive
+        isPaused = timer.isPaused
+        progress = timer.isActive ? CGFloat(timer.remainingFraction()) : 0
+        if timer.isActive && !timer.isPaused {
+            startTicking()
+        } else {
+            stopTicking()
+        }
+    }
+
+    func reset() {
+        stopTicking()
+        isActive = false
+        isPaused = false
+        progress = 1.0
+    }
+
+    private func startTicking() {
+        guard tickTimer == nil else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let timer = self.timer else { return }
+                self.isActive = timer.isActive
+                self.isPaused = timer.isPaused
+                if timer.isActive {
+                    self.progress = CGFloat(timer.remainingFraction())
+                } else {
+                    self.progress = 0
+                    self.stopTicking()
+                }
+            }
+        }
+        t.tolerance = 0.015
+        RunLoop.main.add(t, forMode: .common)
+        tickTimer = t
+    }
+
+    private func stopTicking() {
+        tickTimer?.invalidate()
+        tickTimer = nil
     }
 }
 

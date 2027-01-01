@@ -43,16 +43,19 @@ struct SoundsAndShortcutsSettingsView: View {
                 SettingsRow(title: "Master Volume", subtitle: "Fine-tuned in 1/128 increments.") {
                     HStack(spacing: 10) {
                         Image(systemName: volumeSymbol)
-                            .font(.system(size: 13, weight: .semibold))
+                            .scaledFont(size: 13, weight: .semibold)
                             .foregroundStyle(DesignTokens.accentWarmAmber)
                             .frame(width: 20)
+                            .decorativeAccessibilityHidden()
                         Slider(value: $coordinator.settings.soundVolume, in: 0.0...1.0, step: 0.0078125)
                             .frame(width: 220)
                             .tint(DesignTokens.accentTeal)
+                            .accessibilityLabel("Master Volume")
+                            .accessibilityValue("\(Int(round(coordinator.settings.soundVolume * 100)))%")
                         Text("\(Int(round(coordinator.settings.soundVolume * 100)))%")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
                             .monospacedDigit()
-                            .frame(width: 38, alignment: .trailing)
+                            .frame(minWidth: 38, alignment: .trailing)
                     }
                 }
 
@@ -88,10 +91,12 @@ struct SoundsAndShortcutsSettingsView: View {
                         stopRecording()
                         validationErrors.removeAll()
                         coordinator.settings.hotKeys = .default
+                        AccessibilityAnnouncer.shared.announce("All keyboard shortcuts reset to defaults.", priority: .medium)
                     }
                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                     .foregroundStyle(DesignTokens.accentTeal)
+                    .minimumHitTarget(minSize: 24)
                 },
                 content: {
                     ForEach(Array(HotKeySlot.allCases.enumerated()), id: \.element.id) { idx, slot in
@@ -131,7 +136,7 @@ struct SoundsAndShortcutsSettingsView: View {
                     SoundEngine.shared.play(selection.wrappedValue, volume: coordinator.settings.soundVolume)
                 } label: {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 10, weight: .bold))
+                        .scaledFont(size: 10, weight: .bold)
                         .foregroundStyle(color)
                         .frame(width: 28, height: 24)
                         .background(Capsule(style: .continuous).fill(color.opacity(0.14)))
@@ -149,11 +154,11 @@ struct SoundsAndShortcutsSettingsView: View {
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(color)
                     .decorativeAccessibilityHidden()
                 Text(label)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 11, weight: .semibold, design: .rounded)
                     .foregroundStyle(.primary)
             }
             .frame(maxWidth: .infinity)
@@ -196,10 +201,10 @@ struct SoundsAndShortcutsSettingsView: View {
 
                 HStack(spacing: 6) {
                     Text(slot.displayName)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                     if case .conflict(let osStatus) = status {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(DesignTokens.accentAmber)
                             .help("Global shortcut conflict (OSStatus \(osStatus)). This chord is already claimed by macOS or another app.")
                     }
@@ -210,12 +215,13 @@ struct SoundsAndShortcutsSettingsView: View {
                 Button {
                     if isRecording {
                         stopRecording()
+                        AccessibilityAnnouncer.shared.announce("Cancelled shortcut recording for \(slot.displayName).", priority: .medium)
                     } else {
                         startRecording(for: slot)
                     }
                 } label: {
                     Text(pillTitle(binding: binding, isRecording: isRecording))
-                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
                         .foregroundStyle(isRecording ? DesignTokens.accentTeal : (binding.isAssigned && binding.isEnabled ? .primary : .secondary))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -297,6 +303,10 @@ struct SoundsAndShortcutsSettingsView: View {
     private func startRecording(for slot: HotKeySlot) {
         validationErrors[slot] = nil
         coordinator.setHotKeysSuspended(true)
+        AccessibilityAnnouncer.shared.announce(
+            "Recording shortcut for \(slot.displayName). Press a modifier and key combination, or press Escape to cancel.",
+            priority: .high
+        )
         recorder.beginRecording(slot: slot) { keyCode, carbonModifiers in
             let validation = ShortcutValidator.validate(
                 keyCode: keyCode,
@@ -314,12 +324,24 @@ struct SoundsAndShortcutsSettingsView: View {
                     displayLabel: label,
                     isEnabled: true
                 )
+                AccessibilityAnnouncer.shared.announce(
+                    "\(slot.displayName) shortcut set to \(label).",
+                    priority: .medium
+                )
             case .failure(let error):
                 validationErrors[slot] = error.message
+                AccessibilityAnnouncer.shared.announce(
+                    "\(slot.displayName) shortcut error: \(error.message)",
+                    priority: .high
+                )
             }
             stopRecording()
         } onCancel: {
             stopRecording()
+            AccessibilityAnnouncer.shared.announce(
+                "Cancelled shortcut recording for \(slot.displayName).",
+                priority: .medium
+            )
         }
     }
 

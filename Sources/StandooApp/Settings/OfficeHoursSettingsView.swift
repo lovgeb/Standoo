@@ -29,15 +29,16 @@ struct OfficeHoursSettingsView: View {
                     VStack(spacing: 0) {
                         HStack {
                             Text("Visual coverage across 24 hours")
-                                .font(.system(size: 11.5))
+                                .scaledFont(size: 11.5)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Button("Copy Monday to Weekdays") {
                                 applyMondayToWeekdays()
                             }
                             .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                             .foregroundStyle(DesignTokens.accentTeal)
+                            .minimumHitTarget(minSize: 24)
                         }
                         .padding(.vertical, 8)
 
@@ -63,14 +64,14 @@ struct OfficeHoursSettingsView: View {
                     .tint(DesignTokens.accentTeal)
 
                 Text(day.weekdayName)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 13, weight: .semibold, design: .rounded)
                     .foregroundStyle(day.isEnabled ? .primary : .secondary)
                     .frame(minWidth: weekdayMinWidth, alignment: .leading)
 
                 if day.isEnabled {
                     timePicker(dayName: day.weekdayName, boundary: "start", hour: schedule.startHour, minute: schedule.startMinute)
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 10, weight: .bold))
+                        .scaledFont(size: 10, weight: .bold)
                         .foregroundStyle(.secondary)
                         .decorativeAccessibilityHidden()
                     timePicker(dayName: day.weekdayName, boundary: "end", hour: schedule.endHour, minute: schedule.endMinute)
@@ -79,7 +80,7 @@ struct OfficeHoursSettingsView: View {
                     }
                 } else {
                     Text("Day off · reminders paused")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                 }
 
@@ -137,7 +138,7 @@ struct OfficeHoursSettingsView: View {
             .frame(minWidth: timePickerMinWidth)
 
             Text(":")
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(.secondary)
                 .decorativeAccessibilityHidden()
 
@@ -162,5 +163,6 @@ struct OfficeHoursSettingsView: View {
                 coordinator.settings.officeHours.schedules[idx].endMinute = monday.endMinute
             }
         }
+        AccessibilityAnnouncer.shared.announce("Copied Monday schedule to all weekdays.", priority: .medium)
     }
 }

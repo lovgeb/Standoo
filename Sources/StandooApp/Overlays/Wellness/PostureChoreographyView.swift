@@ -15,21 +15,24 @@ struct PostureChoreographyView: View {
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var autoDismissEnabled: Bool = true
+    var displayDurationSeconds: Int = 6
     var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
+    @AccessibilityFocusState private var isAccessibilityFocused: Bool
 
     @State private var showCapsule: Bool = false
     @State private var showArrow: Bool = false
     @State private var expandCapsule: Bool = false
     @State private var moveArrow: Bool = false
     @State private var openArrow: Bool = false
-    @State private var isResting: Bool = false
     @State private var rippleTrigger: Int = 0
     @State private var isHoveringLocal: Bool = false
     @State private var sequenceTask: Task<Void, Never>?
+    @State private var dismissTimer = PausableDismissTimer()
 
     private var effectivePlaying: Bool {
         if forPreview {
@@ -58,6 +61,7 @@ struct PostureChoreographyView: View {
                     bottomGlowColor: DesignTokens.accentMint,
                     showAmbientLight: showCapsule,
                     rippleTrigger: rippleTrigger,
+                    onTap: (!forPreview && !autoDismissEnabled) ? triggerExit : nil,
                     content: {
                         ZStack {
                         RoundedRectangle(cornerRadius: 58, style: .continuous)
@@ -93,10 +97,7 @@ struct PostureChoreographyView: View {
             .scaleEffect(scale)
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting {
-                    isResting = false
-                    triggerExit()
-                }
+                syncTimerPauseState()
             }
 
             if let message, !message.isEmpty, !forPreview {
@@ -114,12 +115,20 @@ struct PostureChoreographyView: View {
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
+        .accessibilityFocused($isAccessibilityFocused)
         .onAppear {
             startIfNeeded()
         }
         .onDisappear {
             sequenceTask?.cancel()
             sequenceTask = nil
+            dismissTimer.cancel()
+        }
+        .onChange(of: isHoveringExternal) { _, _ in
+            syncTimerPauseState()
+        }
+        .onChange(of: isAccessibilityFocused) { _, _ in
+            syncTimerPauseState()
         }
         .onChange(of: effectivePlaying) { _, active in
             if active {
@@ -127,6 +136,7 @@ struct PostureChoreographyView: View {
             } else {
                 sequenceTask?.cancel()
                 sequenceTask = nil
+                dismissTimer.cancel()
                 applyStaticPreviewRest()
             }
         }
@@ -139,6 +149,7 @@ struct PostureChoreographyView: View {
 
     private func startIfNeeded() {
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         if a11y.isReduceMotionEnabled {
             showCapsule = true
             showArrow = true
@@ -149,11 +160,7 @@ struct PostureChoreographyView: View {
                 if playsAudio {
                     SoundEngine.shared.playCue(.posture, volume: soundVolume, respectsSyncDelay: false)
                 }
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_600_000_000)
-                    guard !Task.isCancelled else { return }
-                    onFinished?()
-                }
+                scheduleAutoDismissIfEnabled(duration: TimeInterval(max(1, displayDurationSeconds)))
             }
             return
         }
@@ -174,7 +181,28 @@ struct PostureChoreographyView: View {
         expandCapsule = false
         moveArrow = true
         openArrow = true
-        isResting = false
+    }
+
+    private func syncTimerPauseState() {
+        if isHovered {
+            dismissTimer.pause(reason: "hover")
+        } else {
+            dismissTimer.resume(reason: "hover")
+        }
+        if isAccessibilityFocused {
+            dismissTimer.pause(reason: "focus")
+        } else {
+            dismissTimer.resume(reason: "focus")
+        }
+    }
+
+    private func scheduleAutoDismissIfEnabled(duration: TimeInterval) {
+        dismissTimer.cancel()
+        guard autoDismissEnabled else { return }
+        dismissTimer.start(duration: max(0.5, duration)) {
+            triggerExit()
+        }
+        syncTimerPauseState()
     }
 
     private func runChoreographyLoop() async {
@@ -185,7 +213,6 @@ struct PostureChoreographyView: View {
             expandCapsule = false
             showArrow = false
             showCapsule = false
-            isResting = false
 
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled else { return }
@@ -229,27 +256,24 @@ struct PostureChoreographyView: View {
             }
 
             // t = 2.25s: hover / exit check
+            if !forPreview {
+                let remainingHold = max(1.10, TimeInterval(displayDurationSeconds) - 1.15)
+                scheduleAutoDismissIfEnabled(duration: remainingHold)
+                return
+            }
+
             try? await Task.sleep(nanoseconds: 1_100_000_000)
             guard !Task.isCancelled else { return }
 
-            if isHovered && !forPreview {
-                isResting = true
-                return
-            }
-
             await performExit()
             guard !Task.isCancelled else { return }
-
-            if !forPreview {
-                onFinished?()
-                return
-            }
 
             try? await Task.sleep(nanoseconds: 1_100_000_000)
         } while forPreview && effectivePlaying && !Task.isCancelled
     }
 
     private func triggerExit() {
+        dismissTimer.cancel()
         Task { @MainActor in
             await performExit()
             if !forPreview {

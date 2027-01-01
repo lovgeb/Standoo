@@ -150,7 +150,7 @@ struct SmartPauseSettingsView: View {
             ) {
                 if audioDevices.isEmpty && disconnectedIgnoredMicUIDs.isEmpty {
                     Text("No audio input devices detected.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 12)
                 } else {
@@ -220,16 +220,18 @@ struct SmartPauseSettingsView: View {
                             }
                         } label: {
                             Label("Add…", systemImage: "plus")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                 .foregroundStyle(DesignTokens.accentTeal)
                         }
                         .buttonStyle(.plain)
+                        .minimumHitTarget(minSize: 24)
+                        .accessibilityLabel("Add excluded meeting app")
                     }
                 },
                 content: {
                     if coordinator.settings.excludedMeetingBundleIDs.isEmpty {
                     Text("No excluded meeting apps.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 10)
                 } else {
@@ -284,16 +286,18 @@ struct SmartPauseSettingsView: View {
                             }
                         } label: {
                             Label("Add…", systemImage: "plus")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                 .foregroundStyle(DesignTokens.accentTeal)
                         }
                         .buttonStyle(.plain)
+                        .minimumHitTarget(minSize: 24)
+                        .accessibilityLabel("Add excluded screen recorder")
                     }
                 },
                 content: {
                     if coordinator.settings.excludedRecordingBundleIDs.isEmpty {
                     Text("No excluded screen recorders.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 10)
                 } else {
@@ -324,14 +328,14 @@ struct SmartPauseSettingsView: View {
                 "Deep Focus Apps",
                 headerTrailing: {
                     Text("\(coordinator.settings.deepFocusRules.count) rules")
-                        .font(.system(size: 11, weight: .medium))
+                        .scaledFont(size: 11, weight: .medium)
                         .foregroundStyle(.secondary)
                 },
                 content: {
                     VStack(alignment: .leading, spacing: 8) {
                     if coordinator.settings.deepFocusRules.isEmpty {
                         Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 10)
                     } else {
@@ -342,9 +346,9 @@ struct SmartPauseSettingsView: View {
                                 SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(rule.appName)
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        .scaledFont(size: 13, weight: .semibold, design: .rounded)
                                     Text(rule.bundleIdentifier)
-                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .scaledFont(size: 10.5, design: .monospaced)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -363,7 +367,7 @@ struct SmartPauseSettingsView: View {
                                     coordinator.settings.deepFocusRules.removeAll { $0.id == ruleID }
                                 } label: {
                                     Image(systemName: "trash")
-                                        .font(.system(size: 12))
+                                        .scaledFont(size: 12)
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
@@ -392,7 +396,7 @@ struct SmartPauseSettingsView: View {
                             Image(systemName: "plus.circle.fill")
                                 .foregroundStyle(DesignTokens.accentTeal)
                             Text("Add Deep Focus App…")
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                         }
                         .padding(.vertical, 8)
                     }

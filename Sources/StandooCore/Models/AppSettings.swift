@@ -717,6 +717,14 @@ public struct BrowserTrackingPreference: Codable, Equatable, Identifiable {
 
 public struct AppSettings: Codable, Equatable {
     public static let currentSchemaVersion = 1
+    public static let minimumTextScale: Double = 1.0
+    public static let maximumTextScale: Double = 2.0
+
+    public static func clampTextScale(_ value: Double) -> Double {
+        guard value.isFinite else { return minimumTextScale }
+        let clamped = min(maximumTextScale, max(minimumTextScale, value))
+        return (clamped * 10.0).rounded() / 10.0
+    }
 
     public var schemaVersion: Int = AppSettings.currentSchemaVersion
 
@@ -724,6 +732,7 @@ public struct AppSettings: Codable, Equatable {
     public var hasCompletedOnboarding: Bool
     public var launchAtLogin: Bool
     public var menuBarDisplayMode: MenuBarDisplayMode
+    public var textScale: Double
 
     // Break Engine
     public var preset: BreakPreset
@@ -817,6 +826,7 @@ public struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: Bool,
         launchAtLogin: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
+        textScale: Double = 1.0,
         preset: BreakPreset,
         workIntervalMinutes: Int,
         shortBreakSeconds: Int,
@@ -889,6 +899,7 @@ public struct AppSettings: Codable, Equatable {
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.launchAtLogin = launchAtLogin
         self.menuBarDisplayMode = menuBarDisplayMode
+        self.textScale = Self.clampTextScale(textScale)
         self.preset = preset
         self.workIntervalMinutes = workIntervalMinutes
         self.shortBreakSeconds = shortBreakSeconds
@@ -960,7 +971,7 @@ public struct AppSettings: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
-        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode
+        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode, textScale
         case preset, workIntervalMinutes, shortBreakSeconds, longBreakEnabled, longBreakEveryNBreaks, longBreakSeconds
         case standBreakEnabled, standBreakEveryNBreaks, standBreakSeconds
         case showPreBreakWarning, preBreakWarningSeconds, preBreakVisibleSeconds, showCursorCountdown
@@ -984,6 +995,7 @@ public struct AppSettings: Codable, Equatable {
         hasCompletedOnboarding: false,
         launchAtLogin: false,
         menuBarDisplayMode: .iconAndTime,
+        textScale: 1.0,
         preset: .standooErgonomic,
         workIntervalMinutes: 20,
         shortBreakSeconds: 20,
@@ -1075,6 +1087,8 @@ extension AppSettings {
         self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? d.hasCompletedOnboarding
         self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         self.menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? d.menuBarDisplayMode
+        let decodedTextScale = try container.decodeIfPresent(Double.self, forKey: .textScale) ?? d.textScale
+        self.textScale = Self.clampTextScale(decodedTextScale)
 
         // Break Engine
         self.preset = try container.decodeIfPresent(BreakPreset.self, forKey: .preset) ?? d.preset

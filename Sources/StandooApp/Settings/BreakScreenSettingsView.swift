@@ -25,9 +25,10 @@ struct BreakScreenSettingsView: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
+                        .decorativeAccessibilityHidden()
                     Text("Preview Break (8s)")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                 }
                 .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
                 .padding(.horizontal, 14)
@@ -223,15 +224,16 @@ struct BreakScreenSettingsView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(style.displayName)
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                         Text(style == .cover ? "Full atmospheric immersion" : "Physical split desktop curtain")
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(isSelected ? DesignTokens.accentTeal : .secondary.opacity(0.45))
+                        .decorativeAccessibilityHidden()
                 }
                 .padding(.horizontal, 2)
             }
@@ -307,9 +309,9 @@ struct BreakScreenSettingsView: View {
                             .accessibilityLabel("Veil blur intensity")
                             .accessibilityValue("\(Int(round(coordinator.settings.blurIntensity * 100))) percent")
                         Text("\(Int(round(coordinator.settings.blurIntensity * 100)))%")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
                             .monospacedDigit()
-                            .frame(width: 38, alignment: .trailing)
+                            .frame(minWidth: 38, alignment: .trailing)
                     }
                 }
             }
@@ -324,7 +326,8 @@ struct BreakScreenSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("Tactile Band Textures")
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     let hasScreenRecording = permissions.screenRecordingGranted
                     SettingsPillBadge(
@@ -355,13 +358,14 @@ struct BreakScreenSettingsView: View {
                                     .decorativeAccessibilityHidden()
                                 HStack {
                                     Text(texture.displayName)
-                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                        .scaledFont(size: 12, weight: .semibold, design: .rounded)
                                         .lineLimit(1)
                                     Spacer()
                                     if isSelected {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 13, weight: .bold))
+                                            .scaledFont(size: 13, weight: .bold)
                                             .foregroundStyle(DesignTokens.accentTeal)
+                                            .decorativeAccessibilityHidden()
                                     }
                                 }
                                 .padding(.horizontal, 2)
@@ -393,7 +397,7 @@ struct BreakScreenSettingsView: View {
         let granted = permissions.screenRecordingGranted
         return HStack(alignment: .center, spacing: 12) {
             Image(systemName: granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                .font(.system(size: 18))
+                .scaledFont(size: 18)
                 .foregroundStyle(granted ? DesignTokens.accentMint : DesignTokens.accentAmber)
                 .decorativeAccessibilityHidden()
 
@@ -433,10 +437,11 @@ struct BreakScreenSettingsView: View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(isSelected ? DesignTokens.accentTeal : .secondary)
+                    .decorativeAccessibilityHidden()
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12, weight: .semibold, design: .rounded)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -449,6 +454,8 @@ struct BreakScreenSettingsView: View {
             .selectableTile(isSelected: isSelected, cornerRadius: 10, accentColor: DesignTokens.accentTeal)
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
+        .accessibilityLabel("\(title) cover surface")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func messageEditorCard(
@@ -465,14 +472,14 @@ struct BreakScreenSettingsView: View {
                 HStack {
                     SettingsIconBadge(symbol: icon, color: color, size: 22, isActive: true)
                     Text("\(count) prompts")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 11, weight: .semibold, design: .rounded)
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(.top, 6)
 
                 TextEditor(text: text)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .scrollContentBackground(.hidden)
                     .padding(8)
                     .frame(height: 108)
@@ -551,13 +558,14 @@ private struct ShaderThumbnailCard: View {
 
                 HStack {
                     Text(preset.displayName)
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(.white)
                     Spacer()
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .scaledFont(size: 13, weight: .bold)
                             .foregroundStyle(DesignTokens.accentMint)
+                            .decorativeAccessibilityHidden()
                     }
                 }
                 .padding(.horizontal, 10)
@@ -567,5 +575,7 @@ private struct ShaderThumbnailCard: View {
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
         .previewAnimationGate(forPreview: true, forcePlay: isSelected)
+        .accessibilityLabel("\(preset.displayName) animated background")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -79,6 +79,7 @@ struct SettingsRootView: View {
             )
         }
         .frame(minWidth: 820, minHeight: 560)
+        .environment(\.appTextScale, CGFloat(coordinator.settings.textScale))
     }
 
     private var sidebarHeader: some View {
@@ -89,15 +90,15 @@ struct SettingsRootView: View {
                     .frame(width: 30, height: 30)
                     .shadow(color: DesignTokens.accentTeal.opacity(0.32), radius: 6, x: 0, y: 2)
                 Image(systemName: "eye.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(.white)
             }
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("Standoo")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 14, weight: .semibold, design: .rounded)
                 Text(coordinator.engineState.statusLabel)
-                    .font(.system(size: 10.5, weight: .medium))
+                    .scaledFont(size: 10.5, weight: .medium)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -120,23 +121,23 @@ struct SettingsRootView: View {
                         .stroke(DesignTokens.scoreColor(for: score), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(score)")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .scaledFont(size: 10, weight: .bold, design: .rounded)
                         .monospacedDigit()
                 }
                 .frame(width: 28, height: 28)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Screen Score")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                     Text("\(coordinator.todayStats.completedBreaks) breaks today")
-                        .font(.system(size: 10))
+                        .scaledFont(size: 10)
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
+                    .scaledFont(size: 9, weight: .bold)
                     .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 10)
@@ -169,9 +170,10 @@ struct SettingsRootView: View {
 
     private func sectionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .scaledFont(size: 10, weight: .semibold, design: .rounded)
             .tracking(0.6)
             .foregroundStyle(.secondary.opacity(0.85))
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func sidebarRow(for tab: SettingsTab) -> some View {
@@ -190,7 +192,7 @@ struct SettingsRootView: View {
                     isActive: isSelected || isHovered
                 )
                 Text(tab.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    .scaledFont(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded)
                     .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.84))
                 Spacer(minLength: 0)
             }
@@ -332,9 +334,10 @@ struct SettingsPageHeader<Trailing: View>: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(tab.title)
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 24, weight: .semibold, design: .rounded)
+                    .accessibilityAddTraits(.isHeader)
                 Text(tab.subtitle)
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -376,7 +379,7 @@ struct SettingsIconBadge: View {
                     lineWidth: 0.75
                 )
             Image(systemName: symbol)
-                .font(.system(size: size * 0.46, weight: .semibold))
+                .scaledFont(size: size * 0.46, weight: .semibold)
                 .foregroundStyle(isActive ? color : color.opacity(0.82))
         }
         .frame(width: size, height: size)
@@ -410,8 +413,9 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
                 HStack(alignment: .firstTextBaseline) {
                     if let title {
                         Text(title)
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                             .foregroundStyle(.primary.opacity(0.92))
+                            .accessibilityAddTraits(.isHeader)
                     }
                     Spacer()
                     headerTrailing()
@@ -457,7 +461,7 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
 
             if let footer, !footer.isEmpty {
                 Text(footer)
-                    .font(.system(size: 11.5))
+                    .scaledFont(size: 11.5)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .fixedSize(horizontal: false, vertical: true)
@@ -504,10 +508,10 @@ struct SettingsRow<Control: View>: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .scaledFont(size: 13, weight: .medium)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .scaledFont(size: 11.5)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -556,17 +560,18 @@ struct SettingsStepperRow: View {
                     value = max(range.lowerBound, value - step)
                 } label: {
                     Image(systemName: "minus")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .frame(width: 24, height: 22)
+                        .scaledFont(size: 10.5, weight: .bold)
+                        .frame(minWidth: 24, minHeight: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressShrink(scale: 0.88, reduceMotion: a11y.isReduceMotionEnabled))
+                .minimumHitTarget(minSize: 24)
                 .disabled(value <= range.lowerBound)
                 .opacity(value <= range.lowerBound ? 0.35 : 1.0)
                 .accessibilityLabel("Decrease \(title)")
 
                 Text(formatValue(value))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .contentTransition(a11y.isReduceMotionEnabled ? .identity : .numericText())
                     .frame(minWidth: 52)
@@ -576,11 +581,12 @@ struct SettingsStepperRow: View {
                     value = min(range.upperBound, value + step)
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .frame(width: 24, height: 22)
+                        .scaledFont(size: 10.5, weight: .bold)
+                        .frame(minWidth: 24, minHeight: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressShrink(scale: 0.88, reduceMotion: a11y.isReduceMotionEnabled))
+                .minimumHitTarget(minSize: 24)
                 .disabled(value >= range.upperBound)
                 .opacity(value >= range.upperBound ? 0.35 : 1.0)
                 .accessibilityLabel("Increase \(title)")
@@ -608,10 +614,10 @@ struct SettingsPillBadge: View {
         HStack(spacing: 4) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 9.5, weight: .bold))
+                    .scaledFont(size: 9.5, weight: .bold)
             }
             Text(text)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .scaledFont(size: 10.5, weight: .semibold, design: .rounded)
         }
         .foregroundStyle(color)
         .padding(.horizontal, 8)

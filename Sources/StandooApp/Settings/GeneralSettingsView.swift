@@ -25,9 +25,9 @@ struct GeneralSettingsView: View {
                                 .decorativeAccessibilityHidden()
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Previous settings.json was corrupted and reset to defaults")
-                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 13, weight: .semibold, design: .rounded)
                                 Text("Backup saved to \(backupURL.lastPathComponent).")
-                                    .font(.system(size: 11.5))
+                                    .scaledFont(size: 11.5)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -55,9 +55,9 @@ struct GeneralSettingsView: View {
                             .decorativeAccessibilityHidden()
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Could not save settings to disk")
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 13, weight: .semibold, design: .rounded)
                             Text(saveError)
-                                .font(.system(size: 11.5))
+                                .scaledFont(size: 11.5)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -106,7 +106,7 @@ struct GeneralSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Menu Bar Display")
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .padding(.top, 8)
 
                     HStack(spacing: 10) {
@@ -121,11 +121,11 @@ struct GeneralSettingsView: View {
                                     HStack(spacing: 5) {
                                         if mode != .timeOnly {
                                             Image(systemName: "eye")
-                                                .font(.system(size: 12, weight: .semibold))
+                                                .scaledFont(size: 12, weight: .semibold)
                                         }
                                         if mode != .iconOnly {
                                             Text("14:20")
-                                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                                 .monospacedDigit()
                                         }
                                     }
@@ -135,7 +135,7 @@ struct GeneralSettingsView: View {
                                     .decorativeAccessibilityHidden()
 
                                     Text(mode.displayName)
-                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                        .scaledFont(size: 11, weight: .semibold, design: .rounded)
                                         .foregroundStyle(selected ? .primary : .secondary)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -169,10 +169,55 @@ struct GeneralSettingsView: View {
                         coordinator.showOnboarding()
                     }
                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12, weight: .semibold, design: .rounded)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .minimumHitTarget(minSize: 24)
+                }
+            }
+
+            // Appearance & Text Size
+            SettingsSectionCard(
+                "Appearance & Text Size",
+                footer: "Scale interface text up to 200% across Settings, Quick Look, and break overlays without clipping."
+            ) {
+                SettingsRow(
+                    title: "Text Size",
+                    subtitle: "Adjusts typography scale across Standoo.",
+                    icon: "textformat.size",
+                    iconColor: DesignTokens.accentTeal
+                ) {
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { coordinator.settings.textScale },
+                                set: { coordinator.settings.textScale = AppSettings.clampTextScale($0) }
+                            ),
+                            in: AppSettings.minimumTextScale...AppSettings.maximumTextScale,
+                            step: 0.1
+                        )
+                        .frame(width: 150)
+                        .tint(DesignTokens.accentTeal)
+                        .accessibilityLabel("Text Size")
+                        .accessibilityValue("\(Int((coordinator.settings.textScale * 100).rounded()))%")
+
+                        Text("\(Int((coordinator.settings.textScale * 100).rounded()))%")
+                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
+                            .monospacedDigit()
+                            .frame(minWidth: 42, alignment: .trailing)
+
+                        Button("Reset") {
+                            coordinator.settings.textScale = AppSettings.minimumTextScale
+                            AccessibilityAnnouncer.shared.announce("Text size reset to 100 percent.", priority: .medium)
+                        }
+                        .buttonStyle(.plain)
+                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                        .foregroundStyle(coordinator.settings.textScale > AppSettings.minimumTextScale ? DesignTokens.accentTeal : .secondary)
+                        .minimumHitTarget(minSize: 24)
+                        .disabled(coordinator.settings.textScale <= AppSettings.minimumTextScale)
+                        .accessibilityLabel("Reset text size to 100%")
+                    }
                 }
             }
 
@@ -182,10 +227,12 @@ struct GeneralSettingsView: View {
                 headerTrailing: {
                     Button("Refresh") {
                         permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
+                        AccessibilityAnnouncer.shared.announce("Permissions status refreshed.", priority: .medium)
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                     .foregroundStyle(DesignTokens.accentTeal)
+                    .minimumHitTarget(minSize: 24)
                 },
                 content: {
                     // Screen Recording
@@ -202,14 +249,19 @@ struct GeneralSettingsView: View {
                         if !permissions.screenRecordingGranted {
                             Button("Request Access") {
                                 permissions.requestScreenRecordingAccess()
+                                AccessibilityAnnouncer.shared.announce("Requested Screen Recording access.", priority: .medium)
                             }
                             .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                            .minimumHitTarget(minSize: 24)
                         }
-                        settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+                        settingsOpenButton(
+                            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+                            accessibilityLabel: "Open Screen Recording Settings"
+                        )
                     }
                 }
 
@@ -229,14 +281,19 @@ struct GeneralSettingsView: View {
                         if permissions.calendarState == .notDetermined {
                             Button("Grant Access") {
                                 permissions.requestCalendarAccess()
+                                AccessibilityAnnouncer.shared.announce("Requested Calendar access.", priority: .medium)
                             }
                             .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                            .minimumHitTarget(minSize: 24)
                         }
-                        settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                        settingsOpenButton(
+                            "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars",
+                            accessibilityLabel: "Open Calendar Settings"
+                        )
                     }
                 }
 
@@ -257,14 +314,19 @@ struct GeneralSettingsView: View {
                             if permissions.aggregateAutomationState == .denied {
                                 Button("Retry") {
                                     permissions.retryAutomation()
+                                    AccessibilityAnnouncer.shared.announce("Retrying Automation permission check.", priority: .medium)
                                 }
                                 .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
+                                .minimumHitTarget(minSize: 24)
                             }
-                            settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                            settingsOpenButton(
+                                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+                                accessibilityLabel: "Open Automation Settings"
+                            )
                         }
                     }
 
@@ -295,10 +357,11 @@ struct GeneralSettingsView: View {
                         NSWorkspace.shared.open(SettingsStore.defaultBaseDirectory())
                     }
                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12, weight: .semibold, design: .rounded)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .minimumHitTarget(minSize: 24)
                 }
             }
 
@@ -311,17 +374,18 @@ struct GeneralSettingsView: View {
                             .frame(width: 52, height: 52)
                             .shadow(color: DesignTokens.accentTeal.opacity(0.32), radius: 10, x: 0, y: 4)
                         Image(systemName: "eye.fill")
-                            .font(.system(size: 24, weight: .semibold))
+                            .scaledFont(size: 24, weight: .semibold)
                             .foregroundStyle(.white)
+                            .decorativeAccessibilityHidden()
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
                             Text("Standoo")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .scaledFont(size: 16, weight: .bold, design: .rounded)
                             SettingsPillBadge(text: "v1.0.0", color: DesignTokens.accentTeal)
                         }
                         Text("Native macOS 14.0+ · 20-20-20 Eye Care & Stand-Up Wellness")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -332,17 +396,29 @@ struct GeneralSettingsView: View {
         .onAppear {
             permissions.refreshAll(browserPreferences: coordinator.settings.browserTracking)
         }
+        .onChange(of: permissions.calendarState) { _, newValue in
+            AccessibilityAnnouncer.shared.announce("Calendar permission: \(calendarBadgeText).", priority: .medium)
+            _ = newValue
+        }
+        .onChange(of: permissions.screenRecordingGranted) { _, granted in
+            AccessibilityAnnouncer.shared.announce(
+                "Screen Recording permission: \(granted ? "Granted" : "Not granted").",
+                priority: .medium
+            )
+        }
     }
 
-    private func settingsOpenButton(_ urlString: String) -> some View {
+    private func settingsOpenButton(_ urlString: String, accessibilityLabel: String) -> some View {
         Button("Open Settings") {
             permissions.openSystemSettings(urlString)
         }
         .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
-        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+        .minimumHitTarget(minSize: 24)
+        .accessibilityLabel(accessibilityLabel)
     }
 
     private var calendarIcon: String {

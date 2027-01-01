@@ -14,20 +14,23 @@ struct BlinkChoreographyView: View {
     var isHoveringExternal: Bool = false
     var playsAudio: Bool = true
     var soundVolume: Double = 0.65
+    var autoDismissEnabled: Bool = true
+    var displayDurationSeconds: Int = 6
     var onFinished: (() -> Void)?
 
     @ObservedObject private var a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
+    @AccessibilityFocusState private var isAccessibilityFocused: Bool
 
     @State private var showCapsule: Bool = false
     @State private var showFace: Bool = false
     @State private var blinkEyes: Bool = false
     @State private var showSmile: Bool = false
-    @State private var isResting: Bool = false
     @State private var rippleTrigger: Int = 0
     @State private var isHoveringLocal: Bool = false
     @State private var sequenceTask: Task<Void, Never>?
+    @State private var dismissTimer = PausableDismissTimer()
 
     private var effectivePlaying: Bool {
         if forPreview {
@@ -56,6 +59,7 @@ struct BlinkChoreographyView: View {
                     bottomGlowColor: DesignTokens.accentWarmAmber,
                     showAmbientLight: showCapsule,
                     rippleTrigger: rippleTrigger,
+                    onTap: (!forPreview && !autoDismissEnabled) ? triggerExit : nil,
                     content: {
                         ZStack {
                         // Subtle inner contrast backing matching LookAway 0x1004d0d70
@@ -111,10 +115,7 @@ struct BlinkChoreographyView: View {
             .scaleEffect(scale)
             .onHover { hovering in
                 isHoveringLocal = hovering
-                if !hovering && isResting {
-                    isResting = false
-                    triggerExit()
-                }
+                syncTimerPauseState()
             }
 
             if let message, !message.isEmpty, !forPreview {
@@ -132,12 +133,20 @@ struct BlinkChoreographyView: View {
             }
         }
         .padding(forPreview ? 8 : 60 * scale)
+        .accessibilityFocused($isAccessibilityFocused)
         .onAppear {
             startIfNeeded()
         }
         .onDisappear {
             sequenceTask?.cancel()
             sequenceTask = nil
+            dismissTimer.cancel()
+        }
+        .onChange(of: isHoveringExternal) { _, _ in
+            syncTimerPauseState()
+        }
+        .onChange(of: isAccessibilityFocused) { _, _ in
+            syncTimerPauseState()
         }
         .onChange(of: effectivePlaying) { _, active in
             if active {
@@ -145,6 +154,7 @@ struct BlinkChoreographyView: View {
             } else {
                 sequenceTask?.cancel()
                 sequenceTask = nil
+                dismissTimer.cancel()
                 applyStaticPreviewRest()
             }
         }
@@ -157,6 +167,7 @@ struct BlinkChoreographyView: View {
 
     private func startIfNeeded() {
         sequenceTask?.cancel()
+        dismissTimer.cancel()
         if a11y.isReduceMotionEnabled {
             showCapsule = true
             showFace = true
@@ -166,11 +177,7 @@ struct BlinkChoreographyView: View {
                 if playsAudio {
                     SoundEngine.shared.playCue(.blink, volume: soundVolume, respectsSyncDelay: false)
                 }
-                sequenceTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_600_000_000)
-                    guard !Task.isCancelled else { return }
-                    onFinished?()
-                }
+                scheduleAutoDismissIfEnabled(duration: TimeInterval(max(1, displayDurationSeconds)))
             }
             return
         }
@@ -190,7 +197,28 @@ struct BlinkChoreographyView: View {
         showFace = true
         blinkEyes = false
         showSmile = false
-        isResting = false
+    }
+
+    private func syncTimerPauseState() {
+        if isHovered {
+            dismissTimer.pause(reason: "hover")
+        } else {
+            dismissTimer.resume(reason: "hover")
+        }
+        if isAccessibilityFocused {
+            dismissTimer.pause(reason: "focus")
+        } else {
+            dismissTimer.resume(reason: "focus")
+        }
+    }
+
+    private func scheduleAutoDismissIfEnabled(duration: TimeInterval) {
+        dismissTimer.cancel()
+        guard autoDismissEnabled else { return }
+        dismissTimer.start(duration: max(0.5, duration)) {
+            triggerExit()
+        }
+        syncTimerPauseState()
     }
 
     private func runChoreographyLoop() async {
@@ -198,7 +226,6 @@ struct BlinkChoreographyView: View {
         repeat {
             // Keep capsule & eyes softly present on preview loop turnaround so it never flashes an empty dark frame.
             blinkEyes = false
-            isResting = false
             if isFirstCycle || !forPreview {
                 showSmile = false
                 showFace = false
@@ -295,17 +322,8 @@ struct BlinkChoreographyView: View {
             }
 
             // t = 2.25s: hold / exit gate
-            try? await Task.sleep(nanoseconds: 950_000_000)
-            guard !Task.isCancelled else { return }
-
-            if isHovered && !forPreview {
-                isResting = true
-                return
-            }
-
             if forPreview {
-                // Smooth turnaround without collapsing the capsule to an empty dark frame.
-                try? await Task.sleep(nanoseconds: 900_000_000)
+                try? await Task.sleep(nanoseconds: 1_850_000_000)
                 guard !Task.isCancelled else { return }
                 withAnimation(MotionTokens.blinkEyelidFadeOut) {
                     showSmile = false
@@ -315,15 +333,14 @@ struct BlinkChoreographyView: View {
                 continue
             }
 
-            await performExit()
-            guard !Task.isCancelled else { return }
-
-            onFinished?()
+            let remainingHold = max(0.95, TimeInterval(displayDurationSeconds) - 1.30)
+            scheduleAutoDismissIfEnabled(duration: remainingHold)
             return
         } while forPreview && effectivePlaying && !Task.isCancelled
     }
 
     private func triggerExit() {
+        dismissTimer.cancel()
         Task { @MainActor in
             await performExit()
             if !forPreview {

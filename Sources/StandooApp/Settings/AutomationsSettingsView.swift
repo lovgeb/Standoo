@@ -32,10 +32,10 @@ struct AutomationsSettingsView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .decorativeAccessibilityHidden()
                     Text("Add Automation")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                 }
                 .foregroundStyle(Color(red: 0.027, green: 0.102, blue: 0.098))
                 .padding(.horizontal, 14)
@@ -55,13 +55,13 @@ struct AutomationsSettingsView: View {
                 if coordinator.settings.automations.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "bolt.horizontal")
-                            .font(.system(size: 26, weight: .light))
+                            .scaledFont(size: 26, weight: .light)
                             .foregroundStyle(.secondary)
                             .decorativeAccessibilityHidden()
                         Text("No automations configured")
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                         Text("Trigger Apple Shortcuts, AppleScripts, or Shell commands when breaks start or finish.")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
@@ -81,7 +81,7 @@ struct AutomationsSettingsView: View {
                             )
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(rule.name)
-                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 13, weight: .semibold, design: .rounded)
                                 HStack(spacing: 6) {
                                     SettingsPillBadge(text: rule.trigger.displayName, color: DesignTokens.accentTeal)
                                     SettingsPillBadge(text: rule.kind.displayName, color: .secondary)
@@ -89,10 +89,11 @@ struct AutomationsSettingsView: View {
                             }
                             Spacer()
                             ScopedRowActionButton("Run", accessibilityLabel: "Run \(ruleSnapshot.name)") {
+                                AccessibilityAnnouncer.shared.announce("Running automation \(ruleSnapshot.name).", priority: .medium)
                                 executor.testRun(rule: ruleSnapshot)
                             }
                             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -102,7 +103,7 @@ struct AutomationsSettingsView: View {
                                 sheetMode = .edit(ruleSnapshot)
                             }
                             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -116,7 +117,7 @@ struct AutomationsSettingsView: View {
                                 coordinator.settings.automations.removeAll { $0.id == ruleID }
                             } label: {
                                 Image(systemName: "trash")
-                                    .font(.system(size: 12))
+                                    .scaledFont(size: 12)
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
@@ -177,21 +178,29 @@ struct AutomationsSettingsView: View {
                             AccessibleStatusIcon(status: log.succeeded ? .succeeded : .failed, showsBadgeText: false)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(log.ruleName)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                                 Text(log.message)
-                                    .font(.system(size: 11))
+                                    .scaledFont(size: 11)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
                             Spacer()
                             Text(log.timestamp, style: .time)
-                                .font(.system(size: 11, design: .monospaced))
+                                .scaledFont(size: 11, design: .monospaced)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 8)
                     }
                 }
             }
+        }
+        .onChange(of: executor.recentLogs.first?.id) { _, _ in
+            guard let latest = executor.recentLogs.first else { return }
+            let outcome = latest.succeeded ? "succeeded" : "failed"
+            AccessibilityAnnouncer.shared.announce(
+                "Automation \(latest.ruleName) \(outcome). \(latest.message)",
+                priority: latest.succeeded ? .medium : .high
+            )
         }
         .sheet(item: $sheetMode) { mode in
             let existing: AutomationRule? = {
@@ -215,29 +224,32 @@ struct AutomationsSettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 12, weight: .semibold, design: .rounded)
                 Spacer()
                 Button {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
                     pasteboard.setString(copyValue ?? code, forType: .string)
                     copiedTag = tag
+                    AccessibilityAnnouncer.shared.announce("Copied \(title) to clipboard.", priority: .medium)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
                         if copiedTag == tag { copiedTag = nil }
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: copiedTag == tag ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 10, weight: .semibold))
+                            .scaledFont(size: 10, weight: .semibold)
                         Text(copiedTag == tag ? "Copied" : "Copy")
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 10.5, weight: .semibold, design: .rounded)
                     }
                     .foregroundStyle(copiedTag == tag ? DesignTokens.accentMint : .secondary)
                 }
                 .buttonStyle(.plain)
+                .minimumHitTarget(minSize: 24)
+                .accessibilityLabel(copiedTag == tag ? "Copied \(title)" : "Copy \(title)")
             }
             Text(code)
-                .font(.system(size: 11, design: .monospaced))
+                .scaledFont(size: 11, design: .monospaced)
                 .foregroundStyle(.primary.opacity(0.88))
                 .textSelection(.enabled)
                 .padding(10)
@@ -337,7 +349,7 @@ private struct NewAutomationSheet: View {
                 HStack(spacing: 10) {
                     SettingsIconBadge(symbol: "bolt.horizontal.fill", color: DesignTokens.accentCoral, size: 30, isActive: true)
                     Text(isEditing ? "Edit Automation" : "Add Automation")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 16, weight: .semibold, design: .rounded)
                         .accessibilityAddTraits(.isHeader)
                 }
 
@@ -355,7 +367,7 @@ private struct NewAutomationSheet: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(kind == .shortcut ? "Shortcut Name" : "Script Content")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(.secondary)
                     TextEditor(text: $payload)
                         .font(DesignTokens.Typography.monospacedCode)

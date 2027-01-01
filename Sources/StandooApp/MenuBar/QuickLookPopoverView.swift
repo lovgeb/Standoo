@@ -73,6 +73,22 @@ struct QuickLookPopoverView: View {
                 }
             }
         }
+        .onChange(of: coordinator.lastNaturalBreakDecision) { _, decision in
+            guard let decision else { return }
+            AccessibilityAnnouncer.shared.announce(
+                "\(decision.headline). \(decision.undoLabel) available.",
+                priority: .medium
+            )
+        }
+        .onChange(of: coordinator.deferredPlannedBreak) { _, deferred in
+            guard let deferred else { return }
+            let reasons = deferred.reasons.map { $0.displayName }.sorted().joined(separator: ", ")
+            let detail = reasons.isEmpty ? "deferred" : "deferred due to \(reasons)"
+            AccessibilityAnnouncer.shared.announce(
+                "\(deferred.plannedBreak.name) waiting, \(detail).",
+                priority: .medium
+            )
+        }
     }
 
     // MARK: - Background
@@ -103,15 +119,16 @@ struct QuickLookPopoverView: View {
                         .decorativeAccessibilityHidden()
                 }
                 Text("Standoo")
-                    .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 14.5, weight: .semibold, design: .rounded)
                 Text(headerStatusText)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .scaledFont(size: 11, weight: .medium, design: .rounded)
                     .foregroundStyle(Color.primary.opacity(0.76))
                     .monospacedDigit()
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -126,7 +143,7 @@ struct QuickLookPopoverView: View {
                 coordinator.togglePauseOrResume()
             } label: {
                 Image(systemName: isPausedOrStopped ? "play.fill" : "pause.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(isPausedOrStopped ? DesignTokens.accentMint : Color.primary.opacity(0.86))
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -177,24 +194,25 @@ struct QuickLookPopoverView: View {
                 VStack(spacing: 3) {
                     HStack(spacing: 4) {
                         Image(systemName: coordinator.nextBreakKind.symbolName)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .scaledFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(heroAccent)
                             .decorativeAccessibilityHidden()
                         Text(coordinator.nextBreakKind.displayTitle)
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 10.5, weight: .semibold, design: .rounded)
                             .foregroundStyle(Color.primary.opacity(0.76))
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
                     }
 
                     // Crisp identity transition eliminates ghosted/double-exposed digits mid-tick
                     Text(TimeFormatting.formatCountdown(coordinator.secondsUntilNextBreak))
-                        .font(.system(size: 32, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 32, weight: .semibold, design: .rounded)
                         .monospacedDigit()
                         .contentTransition(.identity)
                         .animation(nil, value: coordinator.secondsUntilNextBreak)
 
                     Text("Focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))")
-                        .font(.system(size: 10, weight: .medium))
+                        .scaledFont(size: 10, weight: .medium)
                         .foregroundStyle(Color.primary.opacity(0.72))
                         .monospacedDigit()
                 }
@@ -207,11 +225,22 @@ struct QuickLookPopoverView: View {
         .padding(.horizontal, 12)
         .opticalGlass(.clear, cornerRadius: 16, showsSpecularRim: true, showsDropShadow: true, showsAmbientGlow: false)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
+        .accessibilityLabel(nextBreakAccessibilitySummary)
+    }
+
+    private var nextBreakAccessibilitySummary: String {
+        var parts = [
             "Next break: \(coordinator.nextBreakKind.displayTitle) in "
-                + "\(TimeFormatting.formatDurationSummary(coordinator.secondsUntilNextBreak)), "
-                + "focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))"
-        )
+                + TimeFormatting.formatDurationSummary(coordinator.secondsUntilNextBreak),
+            "focused \(TimeFormatting.formatDurationSummary(coordinator.todayStats.currentSessionSeconds))"
+        ]
+        let cycleTarget = activeCycleLength
+        if cycleTarget > 1 {
+            let filled = coordinator.completedBreaksInCycle % cycleTarget
+            let label = coordinator.settings.standBreakEnabled ? "Stand-Up Cycle" : "Long Break Cycle"
+            parts.append("\(label) \(filled + 1) of \(cycleTarget)")
+        }
+        return parts.joined(separator: ", ")
     }
 
     @ViewBuilder
@@ -222,7 +251,7 @@ struct QuickLookPopoverView: View {
             let label = coordinator.settings.standBreakEnabled ? "Stand-Up Cycle" : "Long Break Cycle"
             HStack(spacing: 8) {
                 Text(label)
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .scaledFont(size: 10, weight: .medium, design: .rounded)
                     .foregroundStyle(Color.primary.opacity(0.76))
                 HStack(spacing: 5) {
                     ForEach(0..<cycleTarget, id: \.self) { idx in
@@ -245,7 +274,7 @@ struct QuickLookPopoverView: View {
                     }
                 }
                 Text("\(filled + 1)/\(cycleTarget)")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 10, weight: .semibold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(Color.primary.opacity(0.78))
             }
@@ -282,11 +311,11 @@ struct QuickLookPopoverView: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(tint)
                     .decorativeAccessibilityHidden()
                 Text(title)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                     .foregroundStyle(Color.primary.opacity(0.90))
             }
             .frame(maxWidth: .infinity)
@@ -315,7 +344,7 @@ struct QuickLookPopoverView: View {
                     .stroke(scoreTint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(score.hasActivity ? "\(score.totalScore)" : "--")
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .scaledFont(size: 13.5, weight: .bold, design: .rounded)
                     .monospacedDigit()
             }
             .frame(width: 42, height: 42)
@@ -324,9 +353,9 @@ struct QuickLookPopoverView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("Screen Score")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                     Text(score.gradeLabel)
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .scaledFont(size: 9.5, weight: .bold, design: .rounded)
                         .foregroundStyle(scoreTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
@@ -335,24 +364,24 @@ struct QuickLookPopoverView: View {
                 HStack(spacing: 6) {
                     HStack(spacing: 3.5) {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .scaledFont(size: 9.5, weight: .semibold)
                             .foregroundStyle(DesignTokens.textTeal)
                             .decorativeAccessibilityHidden()
                         Text("\(coordinator.todayStats.completedBreaks) taken")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .scaledFont(size: 10, weight: .medium, design: .rounded)
                             .monospacedDigit()
                             .foregroundStyle(Color.primary.opacity(0.76))
                     }
                     Text("·")
-                        .font(.system(size: 10, weight: .bold))
+                        .scaledFont(size: 10, weight: .bold)
                         .foregroundStyle(Color.primary.opacity(0.55))
                     HStack(spacing: 3.5) {
                         Image(systemName: "figure.stand")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .scaledFont(size: 9.5, weight: .semibold)
                             .foregroundStyle(DesignTokens.textIndigo)
                             .decorativeAccessibilityHidden()
                         Text("\(coordinator.todayStats.standBreaksCompleted) stand")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .scaledFont(size: 10, weight: .medium, design: .rounded)
                             .monospacedDigit()
                             .foregroundStyle(Color.primary.opacity(0.76))
                     }
@@ -376,7 +405,19 @@ struct QuickLookPopoverView: View {
                 + (score.hasActivity ? "\(score.totalScore) out of 100, \(score.gradeLabel)" : score.gradeLabel)
                 + ", \(coordinator.todayStats.completedBreaks) breaks taken, "
                 + "\(coordinator.todayStats.standBreaksCompleted) stand breaks"
+                + sevenDayTrendAccessibilitySummary(values: recentScores)
         )
+    }
+
+    private func sevenDayTrendAccessibilitySummary(values: [Double]) -> String {
+        guard !values.isEmpty else { return "" }
+        let average = Int((values.reduce(0, +) / Double(values.count)).rounded())
+        if values.count >= 2, let first = values.first, let last = values.last {
+            let delta = Int((last - first).rounded())
+            let direction = delta > 2 ? "trending up" : (delta < -2 ? "trending down" : "steady")
+            return ", 7-day average \(average), \(direction)"
+        }
+        return ", 7-day average \(average)"
     }
 
     private var sevenDayScoreValues: [Double] {
@@ -405,11 +446,11 @@ struct QuickLookPopoverView: View {
     private func naturalBreakUndoBanner(_ decision: NaturalBreakDecision) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.counterclockwise.circle.fill")
-                .font(.system(size: 13))
+                .scaledFont(size: 13)
                 .foregroundStyle(DesignTokens.textMint)
                 .decorativeAccessibilityHidden()
             Text(decision.headline)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .scaledFont(size: 11, weight: .semibold, design: .rounded)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button(decision.undoLabel) {
@@ -436,14 +477,14 @@ struct QuickLookPopoverView: View {
 
         return HStack(spacing: 8) {
             Image(systemName: info.plannedBreak.icon)
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(DesignTokens.textAmber)
                 .decorativeAccessibilityHidden()
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(info.plannedBreak.name) waiting")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .scaledFont(size: 11, weight: .semibold, design: .rounded)
                 Text(detailText)
-                    .font(.system(size: 9.5))
+                    .scaledFont(size: 9.5)
                     .foregroundStyle(Color.primary.opacity(0.76))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -466,15 +507,15 @@ struct QuickLookPopoverView: View {
     private func upcomingPlannedRow(_ item: PlannedBreak) -> some View {
         HStack(spacing: 8) {
             Image(systemName: item.icon)
-                .font(.system(size: 11))
+                .scaledFont(size: 11)
                 .foregroundStyle(DesignTokens.textAmber)
                 .decorativeAccessibilityHidden()
             Text(item.name)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .scaledFont(size: 11, weight: .medium, design: .rounded)
                 .foregroundStyle(Color.primary.opacity(0.84))
             Spacer()
             Text(item.formattedTime)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .scaledFont(size: 11, weight: .semibold, design: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(Color.primary.opacity(0.76))
         }
@@ -494,10 +535,10 @@ struct QuickLookPopoverView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "eye")
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(size: 12, weight: .semibold)
                             .decorativeAccessibilityHidden()
                         Text("Start Break")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                     }
                     .foregroundStyle(Color.black.opacity(0.88))
                     .frame(maxWidth: .infinity)
@@ -522,11 +563,11 @@ struct QuickLookPopoverView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "figure.stand")
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(size: 12, weight: .semibold)
                             .foregroundStyle(DesignTokens.accentIndigo)
                             .decorativeAccessibilityHidden()
                         Text("Stand")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8.5)
@@ -570,10 +611,10 @@ struct QuickLookPopoverView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 10, weight: .semibold))
+                                .scaledFont(size: 10, weight: .semibold)
                                 .decorativeAccessibilityHidden()
                             Text("Resume")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
                         }
                         .foregroundStyle(Color.black.opacity(0.86))
                         .frame(maxWidth: .infinity)
@@ -592,7 +633,7 @@ struct QuickLookPopoverView: View {
                         Button("Until I resume") { coordinator.pauseManual(for: nil) }
                     } label: {
                         Text("Pause")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                             .frame(maxWidth: .infinity)
                             .padding(.trailing, 10)
                     }
@@ -602,7 +643,7 @@ struct QuickLookPopoverView: View {
                     .padding(.vertical, 6)
                     .overlay(alignment: .trailing) {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 8.5, weight: .bold))
+                            .scaledFont(size: 8.5, weight: .bold)
                             .foregroundStyle(Color.primary.opacity(0.72))
                             .padding(.trailing, 10)
                             .allowsHitTesting(false)
@@ -626,7 +667,7 @@ struct QuickLookPopoverView: View {
                     }
                 } label: {
                     Image(systemName: "timer")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .scaledFont(size: 11.5, weight: .semibold)
                         .foregroundStyle(showingCustomBreakPicker ? DesignTokens.accentMint : Color.primary.opacity(0.85))
                         .frame(width: 30, height: 26)
                         .background(
@@ -639,16 +680,17 @@ struct QuickLookPopoverView: View {
                         )
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
+                .accessibilityValue(showingCustomBreakPicker ? "Expanded" : "Collapsed")
             }
 
             if showingCustomBreakPicker {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text("Custom")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .scaledFont(size: 11, weight: .semibold, design: .rounded)
                             .foregroundStyle(Color.primary.opacity(0.78))
                         Stepper("\(customMinutes) min", value: $customMinutes, in: 1...60)
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .scaledFont(size: 11, weight: .medium, design: .rounded)
                             .monospacedDigit()
                         Spacer()
                         Button("Start") {
@@ -688,7 +730,7 @@ struct QuickLookPopoverView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
@@ -728,10 +770,10 @@ struct QuickLookPopoverView: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 10.5, weight: .medium))
+                    .scaledFont(size: 10.5, weight: .medium)
                     .decorativeAccessibilityHidden()
                 Text(title)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .scaledFont(size: 11, weight: .medium, design: .rounded)
             }
             .foregroundStyle(Color.primary.opacity(0.76))
             .padding(.horizontal, 7)
