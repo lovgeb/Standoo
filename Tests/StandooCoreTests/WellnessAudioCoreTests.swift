@@ -1,3 +1,4 @@
+import Dispatch
 import XCTest
 
 @testable import StandooCore
@@ -432,5 +433,92 @@ final class WellnessAudioCoreTests: XCTestCase {
         }
 
         XCTAssertEqual(preBreakSounds, [.softChime], "Pre-break warning .playSound must still be emitted")
+    }
+
+    // MARK: - Screen-Capture Audio Gating
+
+    func testActivitySnapshotIsScreenRecordingReflectsBundleIDAndSkippedMonitors() {
+        let skippedMonitorSnapshot = ActivitySnapshot(
+            idleSeconds: 12,
+            isScreenLocked: true,
+            isSystemAsleep: false,
+            isFocusFilterPaused: false
+        )
+        XCTAssertFalse(skippedMonitorSnapshot.isScreenRecording)
+
+        let activeBundleSnapshot = ActivitySnapshot(
+            screenRecordingBundleID: "com.obsproject.obs-studio"
+        )
+        XCTAssertTrue(activeBundleSnapshot.isScreenRecording)
+
+        let activeAppNameSnapshot = ActivitySnapshot(
+            screenRecordingAppName: "OBS Studio"
+        )
+        XCTAssertTrue(activeAppNameSnapshot.isScreenRecording)
+    }
+
+    func testScreenCaptureMuteGateGatingRules() {
+        let gate = ScreenCaptureMuteGate()
+        XCTAssertTrue(gate.muteNonCriticalDuringScreenRecording)
+        XCTAssertFalse(gate.isScreenCaptureActive)
+        XCTAssertFalse(gate.shouldMute(isWellnessCue: true))
+        XCTAssertFalse(gate.shouldMute(.waterDrop, isWellnessCue: true))
+        XCTAssertTrue(gate.shouldMute(.none, isWellnessCue: false))
+
+        gate.setScreenCaptureActive(true)
+        XCTAssertTrue(gate.isScreenCaptureActive)
+        XCTAssertTrue(gate.shouldMute(isWellnessCue: true))
+        XCTAssertFalse(gate.shouldMute(isWellnessCue: false))
+        XCTAssertTrue(gate.shouldMute(.waterDrop, isWellnessCue: true))
+        XCTAssertFalse(gate.shouldMute(.softChime, isWellnessCue: false))
+
+        gate.muteNonCriticalDuringScreenRecording = false
+        XCTAssertFalse(gate.shouldMute(isWellnessCue: true))
+        XCTAssertFalse(gate.shouldMute(.waterDrop, isWellnessCue: true))
+        XCTAssertTrue(gate.shouldMute(.none, isWellnessCue: true))
+
+        gate.muteNonCriticalDuringScreenRecording = true
+        gate.setScreenCaptureActive(false)
+        XCTAssertFalse(gate.isScreenCaptureActive)
+        XCTAssertFalse(gate.shouldMute(isWellnessCue: true))
+    }
+
+    func testScreenCaptureMuteGateConcurrentReadWriteSafety() {
+        let gate = ScreenCaptureMuteGate()
+        let writerQueue = DispatchQueue(label: "com.lovgeb.Standoo.tests.captureGate.writer")
+        let readerQueue = DispatchQueue(
+            label: "com.lovgeb.Standoo.tests.captureGate.reader",
+            attributes: .concurrent
+        )
+        let group = DispatchGroup()
+
+        group.enter()
+        writerQueue.async {
+            defer { group.leave() }
+            for index in 0..<500 {
+                gate.setScreenCaptureActive(index.isMultiple(of: 2))
+                gate.muteNonCriticalDuringScreenRecording = !index.isMultiple(of: 7)
+            }
+            gate.setScreenCaptureActive(true)
+            gate.muteNonCriticalDuringScreenRecording = true
+        }
+
+        for _ in 0..<4 {
+            group.enter()
+            readerQueue.async {
+                defer { group.leave() }
+                for _ in 0..<500 {
+                    _ = gate.isScreenCaptureActive
+                    _ = gate.shouldMute(isWellnessCue: true)
+                    XCTAssertFalse(gate.shouldMute(isWellnessCue: false))
+                    XCTAssertTrue(gate.shouldMute(.none, isWellnessCue: false))
+                }
+            }
+        }
+
+        XCTAssertEqual(group.wait(timeout: .now() + 5.0), .success)
+        XCTAssertTrue(gate.isScreenCaptureActive)
+        XCTAssertTrue(gate.shouldMute(isWellnessCue: true))
+        XCTAssertFalse(gate.shouldMute(isWellnessCue: false))
     }
 }
