@@ -10,11 +10,7 @@ public enum ScreenScoreCalculator {
         stats: DailyStats,
         targetIntervalMinutes: Int
     ) -> ScreenScoreBreakdown {
-        let hasActivity =
-            stats.totalActiveSeconds > 0 || stats.currentSessionSeconds > 0 || !stats.completedSessionLengths.isEmpty || stats.completedBreaks > 0
-            || stats.skippedBreaks > 0 || stats.advanceSkipsUsed > 0 || stats.postponesUsed > 0
-
-        guard hasActivity else {
+        guard stats.hasActivity else {
             return ScreenScoreBreakdown(
                 totalScore: 0,
                 sessionDisciplineScore: 0,
@@ -135,16 +131,7 @@ public struct ScreenScoreCache {
     }
 
     private mutating func inputKey(for stats: DailyStats, targetIntervalMinutes: Int) -> ScoreInputKey {
-        let hasActivity =
-            stats.totalActiveSeconds > 0
-            || stats.currentSessionSeconds > 0
-            || !stats.completedSessionLengths.isEmpty
-            || stats.completedBreaks > 0
-            || stats.skippedBreaks > 0
-            || stats.advanceSkipsUsed > 0
-            || stats.postponesUsed > 0
-
-        guard hasActivity else {
+        guard stats.hasActivity else {
             return ScoreInputKey(
                 workIntervalMinutes: targetIntervalMinutes,
                 hasActivity: false,

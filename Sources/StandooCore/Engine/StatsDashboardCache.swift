@@ -3,13 +3,61 @@ import Foundation
 public struct DailyScoreEntry: Equatable, Identifiable {
     public let dateKey: String
     public let totalScore: Int
+    public let hasActivity: Bool
 
     public var id: String { dateKey }
     public var shortLabel: String { String(dateKey.suffix(5)) }
 
-    public init(dateKey: String, totalScore: Int) {
+    public init(dateKey: String, totalScore: Int, hasActivity: Bool = true) {
         self.dateKey = dateKey
         self.totalScore = totalScore
+        self.hasActivity = hasActivity
+    }
+}
+
+public enum SevenDayWindowMerger {
+    /// Merges `todayStats` into `cachedRecentStats` without overwriting yesterday's slot at midnight.
+    public static func merging(
+        cachedRecentStats: [DailyStats],
+        todayStats: DailyStats,
+        windowSize: Int = 7
+    ) -> [DailyStats] {
+        guard !cachedRecentStats.isEmpty else {
+            return [todayStats]
+        }
+        var list = cachedRecentStats
+        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
+            list[idx] = todayStats
+            return list
+        }
+        if let last = list.last, todayStats.dateKey > last.dateKey {
+            list.append(todayStats)
+            let maxCount = max(1, windowSize)
+            if list.count > maxCount {
+                list = Array(list.suffix(maxCount))
+            }
+        }
+        return list
+    }
+}
+
+public struct WeeklyStatsSummary: Equatable {
+    public let activeDaysCount: Int
+    public let averageScore: Int?
+    public let totalActiveSeconds: Int
+    public let totalCompletedBreaks: Int
+
+    public init(recentStats: [DailyStats], scoreEntries: [DailyScoreEntry]) {
+        let activeEntries = scoreEntries.filter(\.hasActivity)
+        self.activeDaysCount = activeEntries.count
+        if activeEntries.isEmpty {
+            self.averageScore = nil
+        } else {
+            let sum = activeEntries.reduce(0) { $0 + $1.totalScore }
+            self.averageScore = Int((Double(sum) / Double(activeEntries.count)).rounded())
+        }
+        self.totalActiveSeconds = recentStats.reduce(0) { $0 + $1.totalActiveSeconds }
+        self.totalCompletedBreaks = recentStats.reduce(0) { $0 + $1.completedBreaks }
     }
 }
 
@@ -32,6 +80,7 @@ public final class SevenDayScoreCache {
         recentStatsRevision: Int? = nil,
         todayDateKey: String,
         todayScore: Int,
+        todayHasActivity: Bool? = nil,
         targetIntervalMinutes: Int
     ) -> [DailyScoreEntry] {
         let needsRebuild: Bool
@@ -58,11 +107,22 @@ public final class SevenDayScoreCache {
             )
         }
 
+        let resolvedTodayHasActivity = todayHasActivity ?? (todayScore > 0)
         var result = cachedEntriesTemplate
         if let idx = cachedTodaySlotIndex, idx < result.count {
-            result[idx] = DailyScoreEntry(dateKey: todayDateKey, totalScore: todayScore)
+            result[idx] = DailyScoreEntry(
+                dateKey: todayDateKey,
+                totalScore: todayScore,
+                hasActivity: resolvedTodayHasActivity
+            )
         } else if result.isEmpty {
-            result = [DailyScoreEntry(dateKey: todayDateKey, totalScore: todayScore)]
+            result = [
+                DailyScoreEntry(
+                    dateKey: todayDateKey,
+                    totalScore: todayScore,
+                    hasActivity: resolvedTodayHasActivity
+                )
+            ]
         }
         return result
     }
@@ -96,7 +156,7 @@ public final class SevenDayScoreCache {
         entries.reserveCapacity(recentStats.count)
         for (index, day) in recentStats.enumerated() {
             if index == todaySlotIndex {
-                entries.append(DailyScoreEntry(dateKey: todayDateKey, totalScore: 0))
+                entries.append(DailyScoreEntry(dateKey: todayDateKey, totalScore: 0, hasActivity: false))
             } else {
                 historicalCalculationCount += 1
                 let breakdown = ScreenScoreCalculator.calculate(
@@ -104,7 +164,13 @@ public final class SevenDayScoreCache {
                     targetIntervalMinutes: targetIntervalMinutes
                 )
                 cachedBreakdownsByDateKey[day.dateKey] = breakdown
-                entries.append(DailyScoreEntry(dateKey: day.dateKey, totalScore: breakdown.totalScore))
+                entries.append(
+                    DailyScoreEntry(
+                        dateKey: day.dateKey,
+                        totalScore: breakdown.totalScore,
+                        hasActivity: breakdown.hasActivity
+                    )
+                )
             }
         }
         cachedEntriesTemplate = entries

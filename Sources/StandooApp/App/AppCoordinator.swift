@@ -73,9 +73,10 @@ public final class AppCoordinator {
     public var settingsSaveErrorMessage: String?
     public private(set) var cachedRecentStats: [DailyStats] = []
     public private(set) var recentStatsRevision: Int = 0
+    public private(set) var earliestRecordedDateKey: String?
 
     @ObservationIgnored internal let settingsStore = SettingsStore()
-    @ObservationIgnored private let statsStore = StatsStore()
+    @ObservationIgnored internal let statsStore = StatsStore()
     @ObservationIgnored private let engine: BreakSchedulerEngine
     @ObservationIgnored private let overlayController = MultiDisplayOverlayController()
     @ObservationIgnored private let preBreakHUDController = PreBreakHUDController()
@@ -96,6 +97,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var previewBreakStyleOverride: BreakScreenStyle?
     @ObservationIgnored private var lastSyncedStatsRevision: Int = -1
     @ObservationIgnored private var cachedExcludedMeetingBundleIDs: Set<String> = []
+    @ObservationIgnored private var recentStatsTask: Task<Void, Never>?
 
     private static let cachedLockScreenFn: (@convention(c) () -> Void)? = {
         typealias LockScreenFn = @convention(c) () -> Void
@@ -128,7 +130,8 @@ public final class AppCoordinator {
         self.effectiveIntervalTargetSeconds = engine.effectiveIntervalTargetSeconds
         self.nextBreakKind = engine.nextBreakKind
         self.completedBreaksInCycle = engine.completedBreaksInCycle
-        self.cachedRecentStats = statsStore.loadRecentDays(count: 7)
+        self.cachedRecentStats = [loadedStats]
+        self.earliestRecordedDateKey = loadedStats.hasActivity ? loadedStats.dateKey : nil
         MotionPolicy.shared.pauseAnimations = loadedSettings.pauseAnimations
     }
 
@@ -165,6 +168,7 @@ public final class AppCoordinator {
         }
 
         syncPublishedState()
+        hydrateRecentStatsAsync(forceRescanEarliest: false)
         presentCorruptSettingsAlertIfNeeded()
         performAutomaticUpdateCheckIfNeeded()
     }
@@ -945,11 +949,30 @@ public final class AppCoordinator {
             case .lockScreen:
                 lockMacScreen()
             case .statsUpdated:
+                if engine.dailyStats.hasActivity {
+                    recordEarliestDateKeyIfNeeded(engine.dailyStats.dateKey)
+                }
                 statsDirtyTicks += 1
                 if statsDirtyTicks >= 15 {
                     statsDirtyTicks = 0
                     statsStore.save(engine.dailyStats)
                 }
+            case .dayRolledOver(let previousDayStats, _):
+                statsDirtyTicks = 0
+                statsStore.save(previousDayStats)
+                if previousDayStats.hasActivity {
+                    recordEarliestDateKeyIfNeeded(previousDayStats.dateKey)
+                }
+                let withPrevious = SevenDayWindowMerger.merging(
+                    cachedRecentStats: cachedRecentStats,
+                    todayStats: previousDayStats
+                )
+                cachedRecentStats = SevenDayWindowMerger.merging(
+                    cachedRecentStats: withPrevious,
+                    todayStats: engine.dailyStats
+                )
+                recentStatsRevision &+= 1
+                hydrateRecentStatsAsync(forceRescanEarliest: false)
             }
         }
     }
@@ -1074,15 +1097,10 @@ extension AppCoordinator {
     }
 
     public func recentSevenDaysStats() -> [DailyStats] {
-        var list = cachedRecentStats
-        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
-            list[idx] = todayStats
-        } else if !list.isEmpty {
-            list[list.count - 1] = todayStats
-        } else {
-            list = [todayStats]
-        }
-        return list
+        SevenDayWindowMerger.merging(
+            cachedRecentStats: cachedRecentStats,
+            todayStats: todayStats
+        )
     }
 
     public func statsWeekWindow(
@@ -1099,20 +1117,89 @@ extension AppCoordinator {
         return list
     }
 
+    public func statsWeekWindowAsync(
+        weekOffset: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) async -> [DailyStats] {
+        let clampedOffset = min(0, weekOffset)
+        let endDate = calendar.date(byAdding: .day, value: clampedOffset * 7, to: now) ?? now
+        var list = await statsStore.loadRecentDaysAsync(count: 7, endingAt: endDate, calendar: calendar)
+        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
+            list[idx] = todayStats
+        }
+        return list
+    }
+
     public func hasStatsBefore(dateKey: String) -> Bool {
-        guard let earliest = statsStore.earliestRecordedDateKey() else {
+        guard let earliest = earliestRecordedDateKey else {
             return false
         }
         return earliest < dateKey
     }
 
-    public func refreshRecentStats() {
+    public func refreshRecentStats(forceRescanEarliest: Bool = true) {
         statsStore.save(engine.dailyStats)
-        let loaded = statsStore.loadRecentDays(count: 7)
-        if cachedRecentStats != loaded {
-            cachedRecentStats = loaded
-            recentStatsRevision &+= 1
+        if engine.dailyStats.hasActivity {
+            recordEarliestDateKeyIfNeeded(engine.dailyStats.dateKey)
         }
+        hydrateRecentStatsAsync(forceRescanEarliest: forceRescanEarliest)
         syncPublishedState()
+    }
+
+    internal func hydrateRecentStatsAsync(forceRescanEarliest: Bool) {
+        recentStatsTask?.cancel()
+        recentStatsTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let loaded = await self.statsStore.loadRecentDaysAsync(count: 7)
+            let earliest = await self.statsStore.earliestRecordedDateKeyAsync(forceRescan: forceRescanEarliest)
+            guard !Task.isCancelled else { return }
+            if self.cachedRecentStats != loaded {
+                self.cachedRecentStats = loaded
+                self.recentStatsRevision &+= 1
+            }
+            if self.earliestRecordedDateKey != earliest {
+                self.earliestRecordedDateKey = earliest
+            }
+        }
+    }
+
+    internal func flushTodayStatsForExport() {
+        statsDirtyTicks = 0
+        statsStore.save(engine.dailyStats)
+        statsStore.flush()
+    }
+
+    internal func clearStatsDay(dateKey: String) throws {
+        try statsStore.clearDay(dateKey: dateKey)
+        if dateKey == engine.dailyStats.dateKey {
+            engine.resetDailyStats(for: dateKey)
+            statsDirtyTicks = 0
+        }
+        let loaded = statsStore.loadRecentDays(count: 7)
+        cachedRecentStats = loaded
+        recentStatsRevision &+= 1
+        earliestRecordedDateKey = statsStore.earliestRecordedDateKey(forceRescan: true)
+        syncPublishedState()
+    }
+
+    internal func clearAllRecordedStats() throws {
+        try statsStore.clearAllStats()
+        engine.resetDailyStats(for: engine.dailyStats.dateKey)
+        statsDirtyTicks = 0
+        cachedRecentStats = [engine.dailyStats]
+        recentStatsRevision &+= 1
+        earliestRecordedDateKey = nil
+        syncPublishedState()
+    }
+
+    private func recordEarliestDateKeyIfNeeded(_ candidate: String) {
+        if let current = earliestRecordedDateKey {
+            if candidate < current {
+                earliestRecordedDateKey = candidate
+            }
+        } else {
+            earliestRecordedDateKey = candidate
+        }
     }
 }

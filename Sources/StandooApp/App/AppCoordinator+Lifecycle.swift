@@ -124,6 +124,86 @@ extension AppCoordinator {
         }
     }
 
+    public func exportStatsInteractive(format: StatsExportFormat) {
+        flushTodayStatsForExport()
+
+        let panel = NSSavePanel()
+        panel.title = format == .json ? "Export Standoo Stats (JSON)" : "Export Standoo Stats (CSV)"
+        panel.allowedContentTypes = [format == .json ? .json : .commaSeparatedText]
+        panel.nameFieldStringValue = "standoo-stats-\(Self.exportDateStamp()).\(format.fileExtension)"
+        panel.canCreateDirectories = true
+
+        NSApp.activate()
+        guard panel.runModal() == .OK, let destinationURL = panel.url else { return }
+
+        do {
+            try statsStore.exportStats(
+                to: destinationURL,
+                format: format,
+                targetIntervalMinutes: settings.workIntervalMinutes
+            )
+            NSWorkspace.shared.activateFileViewerSelecting([destinationURL])
+        } catch {
+            presentLifecycleAlert(
+                style: .warning,
+                title: "Could Not Export Stats",
+                message: error.localizedDescription
+            )
+        }
+    }
+
+    @discardableResult
+    public func clearStatsDayInteractive(dateKey: String) -> Bool {
+        let confirm = NSAlert()
+        confirm.alertStyle = .warning
+        confirm.messageText = "Clear Stats for \(dateKey)?"
+        confirm.informativeText =
+            "This permanently removes recorded screen time, app usage, website domains, and break history for \(dateKey)."
+        confirm.addButton(withTitle: "Clear Day")
+        confirm.addButton(withTitle: "Cancel")
+
+        NSApp.activate()
+        guard confirm.runModal() == .alertFirstButtonReturn else { return false }
+
+        do {
+            try clearStatsDay(dateKey: dateKey)
+            return true
+        } catch {
+            presentLifecycleAlert(
+                style: .warning,
+                title: "Could Not Clear Day Stats",
+                message: error.localizedDescription
+            )
+            return false
+        }
+    }
+
+    @discardableResult
+    public func clearAllStatsInteractive() -> Bool {
+        let confirm = NSAlert()
+        confirm.alertStyle = .warning
+        confirm.messageText = "Clear All Recorded Stats?"
+        confirm.informativeText =
+            "This permanently deletes all saved daily Screen Score history, app usage, website domains, and break history from your Mac."
+        confirm.addButton(withTitle: "Clear All Stats")
+        confirm.addButton(withTitle: "Cancel")
+
+        NSApp.activate()
+        guard confirm.runModal() == .alertFirstButtonReturn else { return false }
+
+        do {
+            try clearAllRecordedStats()
+            return true
+        } catch {
+            presentLifecycleAlert(
+                style: .warning,
+                title: "Could Not Clear Stats",
+                message: error.localizedDescription
+            )
+            return false
+        }
+    }
+
     private func presentLifecycleAlert(style: NSAlert.Style, title: String, message: String) {
         let alert = NSAlert()
         alert.alertStyle = style
