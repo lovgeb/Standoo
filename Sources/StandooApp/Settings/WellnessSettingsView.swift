@@ -459,40 +459,11 @@ struct WellnessSettingsView: View {
                 )
 
                 // Styled neutral Menu pill matching the interval pill (replaces bright-blue stock Picker chrome)
-                AccessibleMenuButton(
-                    accessibilityLabel: "\(selectedBuiltIn.title) sound: \(binding.wrappedValue.sound.displayName)",
-                    cornerRadius: 14
-                ) {
-                    ForEach(SoundChoice.allCases) { sound in
-                        Button {
-                            binding.wrappedValue.sound = sound
-                        } label: {
-                            if binding.wrappedValue.sound == sound {
-                                Label(sound.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(sound.displayName)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(binding.wrappedValue.sound.displayName)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.primary)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background {
-                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-                    }
-                    .overlay {
-                        Capsule(style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
-                    }
-                }
-                .fixedSize()
+                SoundChoiceMenuPicker(
+                    title: "\(selectedBuiltIn.title) sound",
+                    selection: binding.sound,
+                    minWidth: nil
+                )
 
                 AccessibleIconButton(
                     accessibilityLabel: "Preview \(selectedBuiltIn.title) sound",

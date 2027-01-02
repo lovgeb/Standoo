@@ -109,8 +109,10 @@ public final class SoundEngine: @unchecked Sendable {
 
     private let sampleRate: Double = 48_000
     private let idleStopDelaySeconds: TimeInterval = 30.0
+    private let maxCustomCachedBuffers: Int = 16
     private let format: AVAudioFormat
     private var bufferCache: [BufferCacheKey: AVAudioPCMBuffer] = [:]
+    private var customBufferKeyOrder: [BufferCacheKey] = []
 
     private var stopWorkItem: DispatchWorkItem?
     private var scheduledWorkItems: [DispatchWorkItem] = []
@@ -187,19 +189,25 @@ public final class SoundEngine: @unchecked Sendable {
 
         let token = currentToken()
         let safeDelay = max(0.0, syncDelay)
-        let cacheKey = "choice.\(choice.rawValue)"
 
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
             guard !self.shouldMute(choice, isWellnessCue: isWellnessCue) else { return }
-            let buffer = self.cachedOrSynthesize(key: cacheKey) {
-                SoundSynthesizer.synthesizeChoice(choice, format: self.format, sampleRate: self.sampleRate)
-            }
+            let buffer = self.resolveBuffer(for: choice)
             guard let buffer else { return }
             self.scheduleOnVoice(buffer: buffer, volume: clampedVol, token: token, onComplete: nil)
         }
 
         enqueue(work: work, delay: safeDelay)
+    }
+
+    public func invalidateCustomBuffer(id: String) {
+        audioQueue.async { [weak self] in
+            guard let self = self else { return }
+            let cacheKey = BufferCacheKey(key: "custom.\(id)", sampleRate: self.sampleRate)
+            self.bufferCache.removeValue(forKey: cacheKey)
+            self.customBufferKeyOrder.removeAll { $0 == cacheKey }
+        }
     }
 
     /// Plays a phase-locked `AcousticCue` with optional visual beat callbacks and completion handler.
@@ -325,6 +333,106 @@ public final class SoundEngine: @unchecked Sendable {
         } else {
             audioQueue.asyncAfter(deadline: .now() + delay, execute: work)
         }
+    }
+
+    private func resolveBuffer(for choice: SoundChoice) -> AVAudioPCMBuffer? {
+        if case .custom(let id) = choice {
+            let cacheKey = BufferCacheKey(key: "custom.\(id)", sampleRate: sampleRate)
+            if let existing = bufferCache[cacheKey] {
+                return existing
+            }
+            if let loaded = loadCustomAudioBuffer(id: id) {
+                cacheCustomBuffer(loaded, forKey: cacheKey)
+                return loaded
+            }
+            // Fall back to softChime without caching a broken custom entry.
+            return cachedOrSynthesize(key: "choice.softChime") {
+                SoundSynthesizer.synthesizeChoice(.softChime, format: self.format, sampleRate: self.sampleRate)
+            }
+        }
+
+        let cacheKey = "choice.\(choice.rawValue)"
+        return cachedOrSynthesize(key: cacheKey) {
+            SoundSynthesizer.synthesizeChoice(choice, format: self.format, sampleRate: self.sampleRate)
+        }
+    }
+
+    private func cacheCustomBuffer(_ buffer: AVAudioPCMBuffer, forKey key: BufferCacheKey) {
+        bufferCache[key] = buffer
+        customBufferKeyOrder.removeAll { $0 == key }
+        customBufferKeyOrder.append(key)
+        while customBufferKeyOrder.count > maxCustomCachedBuffers {
+            let evicted = customBufferKeyOrder.removeFirst()
+            bufferCache.removeValue(forKey: evicted)
+        }
+    }
+
+    private func loadCustomAudioBuffer(id: String) -> AVAudioPCMBuffer? {
+        guard let fileURL = CustomSoundLibrary.shared.fileURL(for: id),
+            let audioFile = try? AVAudioFile(forReading: fileURL)
+        else {
+            return nil
+        }
+
+        let sourceFormat = audioFile.processingFormat
+        guard sourceFormat.sampleRate > 0, audioFile.length > 0 else {
+            return nil
+        }
+
+        let maxSeconds = CustomSoundLibrary.maxDurationSeconds
+        let duration = Double(audioFile.length) / sourceFormat.sampleRate
+        guard duration.isFinite, duration > 0, duration <= maxSeconds else {
+            return nil
+        }
+
+        let maxInputFrames = AVAudioFrameCount(
+            min(Int64(audioFile.length), Int64(ceil(maxSeconds * sourceFormat.sampleRate)))
+        )
+        guard maxInputFrames > 0,
+            let sourceBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: maxInputFrames)
+        else {
+            return nil
+        }
+
+        do {
+            try audioFile.read(into: sourceBuffer, frameCount: maxInputFrames)
+        } catch {
+            return nil
+        }
+        guard sourceBuffer.frameLength > 0 else { return nil }
+
+        if sourceFormat == format {
+            return sourceBuffer
+        }
+
+        guard let converter = AVAudioConverter(from: sourceFormat, to: format) else {
+            return nil
+        }
+
+        let ratio = format.sampleRate / sourceFormat.sampleRate
+        let maxOutputFrames = AVAudioFrameCount(ceil(maxSeconds * format.sampleRate)) + 1024
+        let estimatedFrames = AVAudioFrameCount(ceil(Double(sourceBuffer.frameLength) * ratio)) + 1024
+        let outputCapacity = min(maxOutputFrames, max(1, estimatedFrames))
+        guard let convertedBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: outputCapacity) else {
+            return nil
+        }
+
+        var providedInput = false
+        var conversionError: NSError?
+        let status = converter.convert(to: convertedBuffer, error: &conversionError) { _, outStatus in
+            if providedInput {
+                outStatus.pointee = .endOfStream
+                return nil
+            }
+            providedInput = true
+            outStatus.pointee = .haveData
+            return sourceBuffer
+        }
+
+        guard conversionError == nil, status != .error, convertedBuffer.frameLength > 0 else {
+            return nil
+        }
+        return convertedBuffer
     }
 
     private func cachedOrSynthesize(key: String, builder: () -> AVAudioPCMBuffer?) -> AVAudioPCMBuffer? {
@@ -1007,6 +1115,8 @@ private enum SoundSynthesizer {
                         start: 0.06, duration: 1.04, frequency: 659.25, amplitude: 0.16, pan: 0.12,
                         attack: 0.20, decayRate: 1.8, cutoffHz: 1900, timbre: .warmPad)
                 ], format: format, sampleRate: sampleRate)
+        case .custom:
+            return synthesizeChoice(.softChime, format: format, sampleRate: sampleRate)
         }
     }
 }

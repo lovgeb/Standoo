@@ -191,7 +191,7 @@ public enum SplitTexturePreset: String, Codable, CaseIterable, Identifiable, Sen
     }
 }
 
-public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
+public enum SoundChoice: Codable, Equatable, Hashable, Identifiable, Sendable {
     case none
     case softChime
     case crystalReturn
@@ -203,8 +203,62 @@ public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
     case zenGong
     case glassPing
     case gentlePulse
+    case custom(id: String)
+
+    public static let builtInCases: [SoundChoice] = [
+        .none, .softChime, .crystalReturn, .singingBowl, .waterDrop, .woodTap,
+        .windBreeze, .morningHarp, .zenGong, .glassPing, .gentlePulse
+    ]
+
+    public static var allCases: [SoundChoice] { builtInCases }
+
+    public var rawValue: String {
+        switch self {
+        case .none: return "none"
+        case .softChime: return "softChime"
+        case .crystalReturn: return "crystalReturn"
+        case .singingBowl: return "singingBowl"
+        case .waterDrop: return "waterDrop"
+        case .woodTap: return "woodTap"
+        case .windBreeze: return "windBreeze"
+        case .morningHarp: return "morningHarp"
+        case .zenGong: return "zenGong"
+        case .glassPing: return "glassPing"
+        case .gentlePulse: return "gentlePulse"
+        case .custom(let id): return "custom:\(id)"
+        }
+    }
+
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "none": self = .none
+        case "softChime": self = .softChime
+        case "crystalReturn": self = .crystalReturn
+        case "singingBowl": self = .singingBowl
+        case "waterDrop": self = .waterDrop
+        case "woodTap": self = .woodTap
+        case "windBreeze": self = .windBreeze
+        case "morningHarp": self = .morningHarp
+        case "zenGong": self = .zenGong
+        case "glassPing": self = .glassPing
+        case "gentlePulse": self = .gentlePulse
+        default:
+            if rawValue.hasPrefix("custom:") {
+                let id = String(rawValue.dropFirst("custom:".count))
+                guard !id.isEmpty else { return nil }
+                self = .custom(id: id)
+            } else {
+                return nil
+            }
+        }
+    }
 
     public var id: String { rawValue }
+
+    public var isCustom: Bool {
+        if case .custom = self { return true }
+        return false
+    }
 
     public var displayName: String {
         switch self {
@@ -219,7 +273,25 @@ public enum SoundChoice: String, Codable, CaseIterable, Identifiable {
         case .zenGong: return "Zen Gong"
         case .glassPing: return "Glass Ping"
         case .gentlePulse: return "Gentle Pulse"
+        case .custom: return "Custom Sound"
         }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let parsed = SoundChoice(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown SoundChoice value: \(raw)"
+            )
+        }
+        self = parsed
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -294,6 +366,8 @@ public enum MenuBarDisplayMode: String, Codable, CaseIterable, Identifiable {
 public enum HotKeySlot: String, Codable, CaseIterable, Identifiable {
     case toggleQuickLook
     case startNextBreak
+    case startStandBreak
+    case startLongBreak
     case startCustomBreak
     case togglePause
     case restartCycle
@@ -307,11 +381,13 @@ public enum HotKeySlot: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .toggleQuickLook: return "Toggle Quick Look Popover"
         case .startNextBreak: return "Start Next Break"
-        case .startCustomBreak: return "Start Custom Break (2m)"
+        case .startStandBreak: return "Start Stand-Up Break"
+        case .startLongBreak: return "Start Long Break"
+        case .startCustomBreak: return "Start Custom Break"
         case .togglePause: return "Pause / Resume Standoo"
         case .restartCycle: return "Restart Session Cycle"
         case .skipOrEndBreak: return "Skip / End Current Break"
-        case .postponeBreak: return "Postpone Break (+5m)"
+        case .postponeBreak: return "Postpone Break"
         case .focusActiveHUD: return "Focus Active HUD"
         }
     }
@@ -345,31 +421,43 @@ public struct HotKeysConfig: Codable, Equatable {
     // Carbon modifier masks: cmdKey=256, shiftKey=512, optionKey=2048, controlKey=4096
     public var toggleQuickLook: HotKeyBinding
     public var startNextBreak: HotKeyBinding
+    public var startStandBreak: HotKeyBinding
+    public var startLongBreak: HotKeyBinding
     public var startCustomBreak: HotKeyBinding
     public var togglePause: HotKeyBinding
     public var restartCycle: HotKeyBinding
     public var skipOrEndBreak: HotKeyBinding
     public var postponeBreak: HotKeyBinding
     public var focusActiveHUD: HotKeyBinding
+    public var customBreakShortcutSeconds: Int
+    public var postponeShortcutSeconds: Int
 
     public init(
         toggleQuickLook: HotKeyBinding,
         startNextBreak: HotKeyBinding,
+        startStandBreak: HotKeyBinding = .unassigned,
+        startLongBreak: HotKeyBinding = .unassigned,
         startCustomBreak: HotKeyBinding,
         togglePause: HotKeyBinding,
         restartCycle: HotKeyBinding,
         skipOrEndBreak: HotKeyBinding = HotKeysConfig.defaultSkipOrEndBreak,
         postponeBreak: HotKeyBinding = HotKeysConfig.defaultPostponeBreak,
-        focusActiveHUD: HotKeyBinding = HotKeysConfig.defaultFocusActiveHUD
+        focusActiveHUD: HotKeyBinding = HotKeysConfig.defaultFocusActiveHUD,
+        customBreakShortcutSeconds: Int = 120,
+        postponeShortcutSeconds: Int = 300
     ) {
         self.toggleQuickLook = toggleQuickLook
         self.startNextBreak = startNextBreak
+        self.startStandBreak = startStandBreak
+        self.startLongBreak = startLongBreak
         self.startCustomBreak = startCustomBreak
         self.togglePause = togglePause
         self.restartCycle = restartCycle
         self.skipOrEndBreak = skipOrEndBreak
         self.postponeBreak = postponeBreak
         self.focusActiveHUD = focusActiveHUD
+        self.customBreakShortcutSeconds = max(15, customBreakShortcutSeconds)
+        self.postponeShortcutSeconds = max(60, postponeShortcutSeconds)
     }
 
     public subscript(slot: HotKeySlot) -> HotKeyBinding {
@@ -377,6 +465,8 @@ public struct HotKeysConfig: Codable, Equatable {
             switch slot {
             case .toggleQuickLook: return toggleQuickLook
             case .startNextBreak: return startNextBreak
+            case .startStandBreak: return startStandBreak
+            case .startLongBreak: return startLongBreak
             case .startCustomBreak: return startCustomBreak
             case .togglePause: return togglePause
             case .restartCycle: return restartCycle
@@ -389,6 +479,8 @@ public struct HotKeysConfig: Codable, Equatable {
             switch slot {
             case .toggleQuickLook: toggleQuickLook = newValue
             case .startNextBreak: startNextBreak = newValue
+            case .startStandBreak: startStandBreak = newValue
+            case .startLongBreak: startLongBreak = newValue
             case .startCustomBreak: startCustomBreak = newValue
             case .togglePause: togglePause = newValue
             case .restartCycle: restartCycle = newValue
@@ -418,23 +510,22 @@ public struct HotKeysConfig: Codable, Equatable {
     public static let `default` = HotKeysConfig(
         toggleQuickLook: HotKeyBinding(keyCode: 37, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘L"),
         startNextBreak: HotKeyBinding(keyCode: 11, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘B"),
+        startStandBreak: .unassigned,
+        startLongBreak: .unassigned,
         startCustomBreak: HotKeyBinding(keyCode: 8, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘C"),
         togglePause: HotKeyBinding(keyCode: 35, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘P"),
         restartCycle: HotKeyBinding(keyCode: 15, modifiers: 256 | 2048 | 4096, displayLabel: "⌃⌥⌘R"),
         skipOrEndBreak: defaultSkipOrEndBreak,
         postponeBreak: defaultPostponeBreak,
-        focusActiveHUD: defaultFocusActiveHUD
+        focusActiveHUD: defaultFocusActiveHUD,
+        customBreakShortcutSeconds: 120,
+        postponeShortcutSeconds: 300
     )
 
     private enum CodingKeys: String, CodingKey {
-        case toggleQuickLook
-        case startNextBreak
-        case startCustomBreak
-        case togglePause
-        case restartCycle
-        case skipOrEndBreak
-        case postponeBreak
-        case focusActiveHUD
+        case toggleQuickLook, startNextBreak, startStandBreak, startLongBreak
+        case startCustomBreak, togglePause, restartCycle, skipOrEndBreak
+        case postponeBreak, focusActiveHUD, customBreakShortcutSeconds, postponeShortcutSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -442,12 +533,22 @@ public struct HotKeysConfig: Codable, Equatable {
         let d = HotKeysConfig.default
         self.toggleQuickLook = try c.decodeIfPresent(HotKeyBinding.self, forKey: .toggleQuickLook) ?? d.toggleQuickLook
         self.startNextBreak = try c.decodeIfPresent(HotKeyBinding.self, forKey: .startNextBreak) ?? d.startNextBreak
+        self.startStandBreak = try c.decodeIfPresent(HotKeyBinding.self, forKey: .startStandBreak) ?? .unassigned
+        self.startLongBreak = try c.decodeIfPresent(HotKeyBinding.self, forKey: .startLongBreak) ?? .unassigned
         self.startCustomBreak = try c.decodeIfPresent(HotKeyBinding.self, forKey: .startCustomBreak) ?? d.startCustomBreak
         self.togglePause = try c.decodeIfPresent(HotKeyBinding.self, forKey: .togglePause) ?? d.togglePause
         self.restartCycle = try c.decodeIfPresent(HotKeyBinding.self, forKey: .restartCycle) ?? d.restartCycle
         self.skipOrEndBreak = try c.decodeIfPresent(HotKeyBinding.self, forKey: .skipOrEndBreak) ?? d.skipOrEndBreak
         self.postponeBreak = try c.decodeIfPresent(HotKeyBinding.self, forKey: .postponeBreak) ?? d.postponeBreak
         self.focusActiveHUD = try c.decodeIfPresent(HotKeyBinding.self, forKey: .focusActiveHUD) ?? d.focusActiveHUD
+        self.customBreakShortcutSeconds = max(
+            15,
+            try c.decodeIfPresent(Int.self, forKey: .customBreakShortcutSeconds) ?? d.customBreakShortcutSeconds
+        )
+        self.postponeShortcutSeconds = max(
+            60,
+            try c.decodeIfPresent(Int.self, forKey: .postponeShortcutSeconds) ?? d.postponeShortcutSeconds
+        )
     }
 }
 
@@ -819,7 +920,7 @@ public struct AppSettings: Codable, Equatable {
     public var hotKeys: HotKeysConfig
     public var enableURLSchemeControl: Bool
     public var confirmPrivilegedURLActions: Bool
-    public var allowURLTriggeredAutomations: Bool
+    public var allowUnconfirmedURLSideEffects: Bool
 
     // Updates
     public var automaticallyCheckForUpdates: Bool
@@ -898,7 +999,7 @@ public struct AppSettings: Codable, Equatable {
         hotKeys: HotKeysConfig,
         enableURLSchemeControl: Bool = false,
         confirmPrivilegedURLActions: Bool = true,
-        allowURLTriggeredAutomations: Bool = true,
+        allowUnconfirmedURLSideEffects: Bool = false,
         automaticallyCheckForUpdates: Bool = false,
         lastUpdateCheckTimestamp: TimeInterval? = nil
     ) {
@@ -974,7 +1075,7 @@ public struct AppSettings: Codable, Equatable {
         self.hotKeys = hotKeys
         self.enableURLSchemeControl = enableURLSchemeControl
         self.confirmPrivilegedURLActions = confirmPrivilegedURLActions
-        self.allowURLTriggeredAutomations = allowURLTriggeredAutomations
+        self.allowUnconfirmedURLSideEffects = allowUnconfirmedURLSideEffects
         self.automaticallyCheckForUpdates = automaticallyCheckForUpdates
         self.lastUpdateCheckTimestamp = lastUpdateCheckTimestamp
     }
@@ -998,7 +1099,7 @@ public struct AppSettings: Codable, Equatable {
         case wellness
         case breakStartSound, breakEndSound, preBreakSound, soundVolume
         case trackAppUsage, browserTracking
-        case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions, allowURLTriggeredAutomations
+        case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions, allowUnconfirmedURLSideEffects
         case automaticallyCheckForUpdates, lastUpdateCheckTimestamp
     }
 
@@ -1084,7 +1185,7 @@ public struct AppSettings: Codable, Equatable {
         hotKeys: .default,
         enableURLSchemeControl: false,
         confirmPrivilegedURLActions: true,
-        allowURLTriggeredAutomations: true
+        allowUnconfirmedURLSideEffects: false
     )
 }
 
@@ -1204,8 +1305,8 @@ extension AppSettings {
         self.hotKeys = try container.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
         self.enableURLSchemeControl = try container.decodeIfPresent(Bool.self, forKey: .enableURLSchemeControl) ?? d.enableURLSchemeControl
         self.confirmPrivilegedURLActions = try container.decodeIfPresent(Bool.self, forKey: .confirmPrivilegedURLActions) ?? d.confirmPrivilegedURLActions
-        self.allowURLTriggeredAutomations =
-            try container.decodeIfPresent(Bool.self, forKey: .allowURLTriggeredAutomations) ?? d.allowURLTriggeredAutomations
+        self.allowUnconfirmedURLSideEffects =
+            try container.decodeIfPresent(Bool.self, forKey: .allowUnconfirmedURLSideEffects) ?? d.allowUnconfirmedURLSideEffects
         self.automaticallyCheckForUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyCheckForUpdates) ?? d.automaticallyCheckForUpdates
         self.lastUpdateCheckTimestamp = try container.decodeIfPresent(TimeInterval.self, forKey: .lastUpdateCheckTimestamp)
     }

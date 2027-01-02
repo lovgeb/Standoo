@@ -154,7 +154,7 @@ final class WellnessAndURLCommandTests: XCTestCase {
         XCTAssertEqual(decoded.shortBreakSeconds, 30)
         XCTAssertFalse(decoded.enableURLSchemeControl)
         XCTAssertTrue(decoded.confirmPrivilegedURLActions)
-        XCTAssertTrue(decoded.allowURLTriggeredAutomations)
+        XCTAssertFalse(decoded.allowUnconfirmedURLSideEffects)
     }
 
     func testPreviewRoutesAreRejectedByURLCommandParserAndSharedHelpers() {

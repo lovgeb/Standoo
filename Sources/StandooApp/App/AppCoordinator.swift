@@ -500,10 +500,19 @@ public final class AppCoordinator {
             return
         }
 
-        if isPrivilegedURLCommand(cmd), settings.confirmPrivilegedURLActions {
-            guard confirmURLCommand(cmd) else { return }
+        let confirmed: Bool
+        if isPrivilegedURLCommand(cmd) {
+            if settings.confirmPrivilegedURLActions {
+                guard confirmURLCommand(cmd) else { return }
+                confirmed = true
+            } else {
+                confirmed = false
+            }
+        } else {
+            confirmed = false
         }
-        let allowSideEffects = settings.allowURLTriggeredAutomations
+
+        let allowSideEffects = confirmed || settings.allowUnconfirmedURLSideEffects
 
         switch cmd {
         case .startNextBreak:
@@ -763,11 +772,15 @@ public final class AppCoordinator {
             switch action {
             case .toggleQuickLook: self.toggleQuickLook()
             case .startNextBreak: self.startNextBreakNow()
-            case .startCustomBreak: self.startCustomBreak(seconds: 120, message: nil)
+            case .startStandBreak: self.startStandBreakNow()
+            case .startLongBreak: self.startLongBreakNow()
+            case .startCustomBreak:
+                self.startCustomBreak(seconds: self.settings.hotKeys.customBreakShortcutSeconds, message: nil)
             case .togglePause: self.togglePauseOrResume()
             case .restartCycle: self.restartCycle()
             case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
-            case .postponeBreak: self.postponeBreak(by: 300)
+            case .postponeBreak:
+                self.postponeBreak(by: self.settings.hotKeys.postponeShortcutSeconds)
             case .focusActiveHUD: self.focusActiveHUD()
             }
         }

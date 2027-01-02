@@ -206,14 +206,28 @@ public enum ReleaseUpdateEvaluator {
 }
 
 public enum DiagnosticsRedactor {
+    private static func redactedSoundChoice(_ choice: SoundChoice) -> SoundChoice {
+        if case .custom = choice {
+            return .custom(id: "[REDACTED_CUSTOM_SOUND]")
+        }
+        return choice
+    }
+
     /// Returns a privacy-safe copy of `AppSettings` suitable for diagnostic export,
-    /// redacting custom automation payloads, custom image file paths, custom messages,
-    /// planned break details, wellness reminder text, deep-focus rules, and excluded app IDs.
+    /// redacting custom automation payloads, custom image file paths, custom sound IDs,
+    /// custom messages, planned break details, wellness reminder text, deep-focus rules,
+    /// and excluded app IDs.
     public static func redactedSettings(_ settings: AppSettings) -> AppSettings {
         var copy = settings
         if case .customImage = copy.coverBackground {
             copy.coverBackground = .customImage(path: "[REDACTED_PATH]")
         }
+        copy.breakStartSound = redactedSoundChoice(copy.breakStartSound)
+        copy.breakEndSound = redactedSoundChoice(copy.breakEndSound)
+        copy.preBreakSound = redactedSoundChoice(copy.preBreakSound)
+        copy.wellness.blink.sound = redactedSoundChoice(copy.wellness.blink.sound)
+        copy.wellness.posture.sound = redactedSoundChoice(copy.wellness.posture.sound)
+        copy.wellness.standUp.sound = redactedSoundChoice(copy.wellness.standUp.sound)
         copy.customBreakMessages = copy.customBreakMessages.map { _ in "[REDACTED_MESSAGE]" }
         copy.standBreakMessages = copy.standBreakMessages.map { _ in "[REDACTED_MESSAGE]" }
         copy.plannedBreaks = copy.plannedBreaks.map { planned in
@@ -236,6 +250,7 @@ public enum DiagnosticsRedactor {
             var redactedReminder = reminder
             redactedReminder.title = "[REDACTED_TITLE]"
             redactedReminder.message = "[REDACTED_MESSAGE]"
+            redactedReminder.sound = redactedSoundChoice(redactedReminder.sound)
             return redactedReminder
         }
         copy.ignoredMicUIDs = copy.ignoredMicUIDs.map { _ in "[REDACTED_MIC]" }
