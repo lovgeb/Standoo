@@ -254,6 +254,15 @@ final class ObservableAndCachingTests: XCTestCase {
         XCTAssertNotEqual(idleAway.symbolName, offHours.symbolName)
         XCTAssertEqual(offHours.title, " Off Hours")
         XCTAssertTrue(offHours.appearsDisabled)
+
+        let holding = StatusBarDisplayState.compute(
+            mode: .iconAndTime,
+            state: .holdingForInput(nextKind: .short),
+            secondsUntilNextBreak: 120
+        )
+        XCTAssertEqual(holding.symbolName, "hand.raised")
+        XCTAssertEqual(holding.title, " Hold")
+        XCTAssertFalse(holding.appearsDisabled)
     }
 
     // MARK: - SevenDayScoreCache Memoization Tests
@@ -764,5 +773,125 @@ final class ObservableAndCachingTests: XCTestCase {
         XCTAssertEqual(scoreCache.deepComparisonCount, 0)
         XCTAssertLessThanOrEqual(usageCache.appSortCount, 31)
         XCTAssertLessThanOrEqual(usageCache.websiteSortCount, 31)
+    }
+
+    // MARK: - Quick Look 1 Hz Leaf Observation Isolation Tests
+
+    @Observable
+    final class MockQuickLookCoordinator {
+        var engineState: EngineState = .running
+        var secondsUntilNextBreak: Int = 1200
+        var effectiveIntervalTargetSeconds: Int = 1200
+        var nextBreakKind: BreakKind = .short
+        var todayCurrentSessionSeconds: Int = 0
+        var manualPauseRemainingSeconds: Int?
+        var nextOfficeHoursResumeDate: Date?
+
+        func timerStatePresentation() -> TimerStatePresentation {
+            TimerStatePresentation(
+                state: engineState,
+                nextBreakKind: nextBreakKind,
+                nextOfficeHoursResumeDate: nextOfficeHoursResumeDate
+            )
+        }
+
+        func timerLiveReadout(now: Date = Date(), calendar: Calendar = .current) -> TimerLiveReadout {
+            TimerLiveReadout(
+                state: engineState,
+                secondsUntilNextBreak: secondsUntilNextBreak,
+                effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
+                nextBreakKind: nextBreakKind,
+                currentSessionSeconds: todayCurrentSessionSeconds,
+                manualPauseRemainingSeconds: manualPauseRemainingSeconds,
+                nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+                now: now,
+                calendar: calendar
+            )
+        }
+
+        func headerBadgeText(now: Date = Date()) -> String {
+            let state = engineState
+            let pauseRemaining: Int?
+            if case .manualPaused = state {
+                pauseRemaining = manualPauseRemainingSeconds
+            } else {
+                pauseRemaining = nil
+            }
+            return TimerLiveReadout.headerStatusText(
+                state: state,
+                manualPauseRemainingSeconds: pauseRemaining,
+                now: now
+            )
+        }
+    }
+
+    func testThreeHundredActiveOneHzTicksIsolateStaticStateFromLiveReadout() {
+        let coordinator = MockQuickLookCoordinator()
+        let staticChanges = ChangeCounter()
+        let headerChanges = ChangeCounter()
+        let liveChanges = ChangeCounter()
+
+        withObservationTracking {
+            _ = coordinator.timerStatePresentation()
+        } onChange: {
+            staticChanges.increment()
+        }
+
+        withObservationTracking {
+            _ = coordinator.headerBadgeText()
+        } onChange: {
+            headerChanges.increment()
+        }
+
+        for tick in 1...300 {
+            withObservationTracking {
+                _ = coordinator.timerLiveReadout()
+            } onChange: {
+                liveChanges.increment()
+            }
+            coordinator.secondsUntilNextBreak = 1200 - tick
+            coordinator.todayCurrentSessionSeconds = tick
+        }
+
+        XCTAssertEqual(staticChanges.count, 0)
+        XCTAssertEqual(headerChanges.count, 0)
+        XCTAssertEqual(liveChanges.count, 300)
+    }
+
+    func testManualPauseRemainingSecondsTicksInvalidateLiveReadoutAndHeaderBadgeOnly() {
+        let now = Date(timeIntervalSince1970: 1_798_632_000)
+        let coordinator = MockQuickLookCoordinator()
+        coordinator.engineState = .manualPaused(until: now.addingTimeInterval(600))
+        coordinator.manualPauseRemainingSeconds = 600
+
+        let staticChanges = ChangeCounter()
+        let headerChanges = ChangeCounter()
+        let liveChanges = ChangeCounter()
+
+        withObservationTracking {
+            _ = coordinator.timerStatePresentation()
+        } onChange: {
+            staticChanges.increment()
+        }
+
+        withObservationTracking {
+            _ = coordinator.headerBadgeText(now: now)
+        } onChange: {
+            headerChanges.increment()
+        }
+
+        withObservationTracking {
+            _ = coordinator.timerLiveReadout(now: now)
+        } onChange: {
+            liveChanges.increment()
+        }
+
+        coordinator.manualPauseRemainingSeconds = 599
+
+        XCTAssertEqual(staticChanges.count, 0)
+        XCTAssertEqual(headerChanges.count, 1)
+        XCTAssertEqual(liveChanges.count, 1)
+        XCTAssertEqual(coordinator.headerBadgeText(now: now), "Paused · 09:59")
+        XCTAssertEqual(coordinator.timerLiveReadout(now: now).primaryReadout, "09:59")
     }
 }

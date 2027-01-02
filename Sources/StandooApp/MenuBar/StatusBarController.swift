@@ -140,7 +140,10 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
 
     @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp {
+        let isContextClick =
+            event?.type == .rightMouseUp
+            || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+        if isContextClick {
             popover.performClose(nil)
             showContextMenu()
         } else {
@@ -151,6 +154,7 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
     private func showContextMenu() {
         let presentation = coordinator.timerPresentation()
         let menu = NSMenu()
+        menu.autoenablesItems = false
         menu.addItem(withTitle: "Standoo · \(presentation.headerStatusText)", action: nil, keyEquivalent: "").isEnabled = false
         menu.addItem(.separator())
 
@@ -162,9 +166,11 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         startStand.isEnabled = presentation.canStartBreakNow
         menu.addItem(startStand)
 
-        let startLong = makeItem("Start Long Break", action: #selector(menuStartLong))
-        startLong.isEnabled = presentation.canStartBreakNow
-        menu.addItem(startLong)
+        if coordinator.settings.longBreakEnabled {
+            let startLong = makeItem("Start Long Break", action: #selector(menuStartLong))
+            startLong.isEnabled = presentation.canStartBreakNow
+            menu.addItem(startLong)
+        }
 
         let wellnessMenu = NSMenu()
         wellnessMenu.addItem(makeItem("Blink Cue", action: #selector(menuTriggerBlink)))
@@ -175,13 +181,16 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         menu.addItem(wellnessParent)
 
         let customMenu = NSMenu()
+        customMenu.autoenablesItems = false
         for mins in [2, 5, 10, 15, 20] {
             let item = NSMenuItem(title: "\(mins) minutes", action: #selector(menuCustomBreak(_:)), keyEquivalent: "")
             item.target = self
             item.tag = mins * 60
+            item.isEnabled = presentation.canStartBreakNow
             customMenu.addItem(item)
         }
         let customParent = NSMenuItem(title: "Take a break for", action: nil, keyEquivalent: "")
+        customParent.isEnabled = presentation.canStartBreakNow
         customParent.submenu = customMenu
         menu.addItem(customParent)
 

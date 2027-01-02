@@ -65,8 +65,10 @@ public enum MenuBarStateFormatter {
         now: Date = Date()
     ) -> String {
         switch state {
-        case .running, .preBreakWarning, .holdingForInput:
+        case .running, .preBreakWarning:
             return TimeFormatting.formatCompactMenuBar(secondsUntilNextBreak)
+        case .holdingForInput:
+            return "Hold"
         case .onBreak(let session):
             return "Break \(TimeFormatting.formatCompactMenuBar(session.remainingSeconds))"
         case .manualPaused:

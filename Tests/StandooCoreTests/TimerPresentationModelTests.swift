@@ -144,6 +144,7 @@ final class TimerPresentationModelTests: XCTestCase {
         XCTAssertTrue(timed.isMutedRing)
         XCTAssertFalse(timed.isActivePulse)
         XCTAssertEqual(timed.visualTone, .paused)
+        XCTAssertEqual(timed.heroTitle, "Manual Pause")
         XCTAssertEqual(timed.headerStatusText, "Paused · 15:00")
         XCTAssertEqual(timed.primaryReadout, "15:00")
         XCTAssertFalse(timed.subtitle.contains("Focused"))
@@ -151,6 +152,34 @@ final class TimerPresentationModelTests: XCTestCase {
         XCTAssertFalse(timed.canAdvanceSkip)
         XCTAssertFalse(timed.canPause)
         XCTAssertTrue(timed.showsResume)
+
+        let explicitCountdown = TimerPresentationModel(
+            state: .manualPaused(until: now.addingTimeInterval(900)),
+            secondsUntilNextBreak: 600,
+            effectiveIntervalTargetSeconds: 1200,
+            nextBreakKind: .short,
+            currentSessionSeconds: 600,
+            manualPauseRemainingSeconds: 425,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(explicitCountdown.headerStatusText, "Paused · 07:05")
+        XCTAssertEqual(explicitCountdown.primaryReadout, "07:05")
+        XCTAssertEqual(explicitCountdown.subtitle, "Resumes in 7m")
+
+        let zeroRemaining = TimerPresentationModel(
+            state: .manualPaused(until: now.addingTimeInterval(900)),
+            secondsUntilNextBreak: 600,
+            effectiveIntervalTargetSeconds: 1200,
+            nextBreakKind: .short,
+            currentSessionSeconds: 600,
+            manualPauseRemainingSeconds: 0,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(zeroRemaining.headerStatusText, "Paused")
+        XCTAssertEqual(zeroRemaining.primaryReadout, "Indefinite")
+        XCTAssertEqual(zeroRemaining.subtitle, "Resume anytime")
 
         let indef = TimerPresentationModel(
             state: .manualPaused(until: nil),
@@ -162,9 +191,15 @@ final class TimerPresentationModelTests: XCTestCase {
             calendar: calendar
         )
         XCTAssertTrue(indef.isMutedRing)
-        XCTAssertEqual(indef.primaryReadout, "Paused")
-        XCTAssertEqual(indef.subtitle, "Breaks paused indefinitely")
+        XCTAssertEqual(indef.headerStatusText, "Paused")
+        XCTAssertEqual(indef.heroTitle, "Manual Pause")
+        XCTAssertEqual(indef.primaryReadout, "Indefinite")
+        XCTAssertEqual(indef.subtitle, "Resume anytime")
         XCTAssertTrue(indef.showsResume)
+        let pausedMentions = [indef.headerStatusText, indef.heroTitle, indef.primaryReadout, indef.subtitle]
+            .filter { $0.localizedCaseInsensitiveContains("paused") }
+            .count
+        XCTAssertLessThanOrEqual(pausedMentions, 1)
     }
 
     func testSmartPausedSurfacesAllReasonsAndCooldownInBanner() {
@@ -234,13 +269,28 @@ final class TimerPresentationModelTests: XCTestCase {
         )
         XCTAssertTrue(offHours.isMutedRing)
         XCTAssertEqual(offHours.ringProgress, 0.0)
+        XCTAssertEqual(offHours.heroTitle, "Office Hours")
         XCTAssertEqual(offHours.primaryReadout, "Off Hours")
         XCTAssertEqual(offHours.subtitle, "Resumes tomorrow at 09:00")
-        XCTAssertEqual(offHours.contextBanner?.title, "Office Hours Paused")
-        XCTAssertEqual(offHours.contextBanner?.detail, "Breaks resume tomorrow at 09:00.")
+        XCTAssertNil(offHours.contextBanner)
         XCTAssertFalse(offHours.canPostpone)
         XCTAssertFalse(offHours.canAdvanceSkip)
         XCTAssertFalse(offHours.canPause)
+
+        let offHoursNoSchedule = TimerPresentationModel(
+            state: .outsideOfficeHours,
+            secondsUntilNextBreak: 1200,
+            effectiveIntervalTargetSeconds: 1200,
+            nextBreakKind: .short,
+            currentSessionSeconds: 0,
+            nextOfficeHoursResumeDate: nil,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(offHoursNoSchedule.heroTitle, "Office Hours")
+        XCTAssertEqual(offHoursNoSchedule.subtitle, "Outside scheduled hours")
+        XCTAssertEqual(offHoursNoSchedule.contextBanner?.title, "Office Hours Paused")
+        XCTAssertEqual(offHoursNoSchedule.contextBanner?.detail, "No upcoming office hours scheduled.")
 
         let stopped = TimerPresentationModel(
             state: .stopped,
@@ -294,6 +344,122 @@ final class TimerPresentationModelTests: XCTestCase {
         XCTAssertEqual(
             MenuBarStateFormatter.advanceSkipHelpText(remaining: 2, isStateEligible: false),
             "Skip is only available while focus timer is running."
+        )
+    }
+
+    func testStatePresentationAndLiveReadoutMatchPresentationModelAcrossAllStates() {
+        let now = utcDate(year: 2026, month: 12, day: 30, hour: 19, minute: 0)
+        let tomorrowNine = utcDate(year: 2026, month: 12, day: 31, hour: 9, minute: 0)
+        let activeSession = ActiveBreakSession(
+            kind: .standUp,
+            title: "Stand & Stretch",
+            subtitle: "Roll your shoulders",
+            startedAt: now,
+            totalDuration: 180,
+            remainingSeconds: 60
+        )
+
+        struct ParityCase {
+            let state: EngineState
+            let pauseRemaining: Int?
+            let resumeDate: Date?
+        }
+
+        let cases: [ParityCase] = [
+            ParityCase(state: .running, pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .preBreakWarning(nextKind: .long, secondsRemaining: 12), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .holdingForInput(nextKind: .short), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .onBreak(activeSession), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .manualPaused(until: now.addingTimeInterval(600)), pauseRemaining: 540, resumeDate: nil),
+            ParityCase(state: .manualPaused(until: nil), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .smartPaused(reasons: [.meeting, .videoPlayback], cooldownRemaining: nil), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .smartPaused(reasons: [.meeting], cooldownRemaining: 30), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .idleAway(since: now.addingTimeInterval(-120)), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .outsideOfficeHours, pauseRemaining: nil, resumeDate: tomorrowNine),
+            ParityCase(state: .outsideOfficeHours, pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .stopped, pauseRemaining: nil, resumeDate: nil)
+        ]
+
+        for testCase in cases {
+            let full = TimerPresentationModel(
+                state: testCase.state,
+                secondsUntilNextBreak: 480,
+                effectiveIntervalTargetSeconds: 1200,
+                nextBreakKind: .standUp,
+                currentSessionSeconds: 720,
+                manualPauseRemainingSeconds: testCase.pauseRemaining,
+                nextOfficeHoursResumeDate: testCase.resumeDate,
+                now: now,
+                calendar: calendar
+            )
+            let stateModel = TimerStatePresentation(
+                state: testCase.state,
+                nextBreakKind: .standUp,
+                nextOfficeHoursResumeDate: testCase.resumeDate
+            )
+            let readout = TimerLiveReadout(
+                state: testCase.state,
+                secondsUntilNextBreak: 480,
+                effectiveIntervalTargetSeconds: 1200,
+                nextBreakKind: .standUp,
+                currentSessionSeconds: 720,
+                manualPauseRemainingSeconds: testCase.pauseRemaining,
+                nextOfficeHoursResumeDate: testCase.resumeDate,
+                now: now,
+                calendar: calendar
+            )
+
+            XCTAssertEqual(stateModel.visualTone, full.visualTone)
+            XCTAssertEqual(stateModel.isMutedRing, full.isMutedRing)
+            XCTAssertEqual(stateModel.isActivePulse, full.isActivePulse)
+            XCTAssertEqual(stateModel.heroSymbolName, full.heroSymbolName)
+            XCTAssertEqual(stateModel.heroTitle, full.heroTitle)
+            XCTAssertEqual(stateModel.contextBanner, full.contextBanner)
+            XCTAssertEqual(stateModel.canPostpone, full.canPostpone)
+            XCTAssertEqual(stateModel.canAdvanceSkip, full.canAdvanceSkip)
+            XCTAssertEqual(stateModel.canPause, full.canPause)
+            XCTAssertEqual(stateModel.showsResume, full.showsResume)
+            XCTAssertEqual(stateModel.canStartBreakNow, full.canStartBreakNow)
+            XCTAssertEqual(stateModel.canRestartCycle, full.canRestartCycle)
+
+            XCTAssertEqual(readout.ringProgress, full.ringProgress, accuracy: 0.0001)
+            XCTAssertEqual(readout.primaryReadout, full.primaryReadout)
+            XCTAssertEqual(readout.subtitle, full.subtitle)
+            XCTAssertEqual(readout.headerStatusText, full.headerStatusText)
+            XCTAssertEqual(readout.heroAccessibilityLabel, full.heroAccessibilityLabel)
+            XCTAssertEqual(
+                TimerLiveReadout.ringProgress(
+                    state: testCase.state,
+                    secondsUntilNextBreak: 480,
+                    effectiveIntervalTargetSeconds: 1200
+                ),
+                full.ringProgress,
+                accuracy: 0.0001
+            )
+            XCTAssertEqual(
+                TimerLiveReadout.headerStatusText(
+                    state: testCase.state,
+                    manualPauseRemainingSeconds: testCase.pauseRemaining,
+                    now: now
+                ),
+                full.headerStatusText
+            )
+        }
+    }
+
+    func testMenuBarStateFormatterHoldingForInputShowsHold() {
+        let state = EngineState.holdingForInput(nextKind: .short)
+        XCTAssertEqual(
+            MenuBarStateFormatter.stateLabel(state: state, secondsUntilNextBreak: 120, includeOffLabel: true),
+            "Hold"
+        )
+        XCTAssertEqual(
+            MenuBarStateFormatter.title(mode: .iconAndTime, state: state, secondsUntilNextBreak: 120),
+            " Hold"
+        )
+        XCTAssertEqual(
+            MenuBarStateFormatter.title(mode: .timeOnly, state: state, secondsUntilNextBreak: 120),
+            "Hold"
         )
     }
 }
