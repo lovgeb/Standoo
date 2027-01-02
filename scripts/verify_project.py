@@ -2,9 +2,11 @@
 """Static integrity verifier for the Standoo macOS Swift project."""
 
 import argparse
+import json
 import plistlib
 import re
 import struct
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -242,6 +244,39 @@ def check_xml_and_sdef() -> None:
             print(f"[OK] Verified {len(sdef_classes)} AppleScript command bindings match @objc classes")
 
 
+def check_workflow_upload_retention(wf_path: Path, data: object) -> None:
+    if not isinstance(data, dict):
+        return
+    jobs = data.get("jobs")
+    if not isinstance(jobs, dict):
+        return
+    rel = wf_path.relative_to(ROOT)
+    upload_count = 0
+    for job_name, job_cfg in jobs.items():
+        if not isinstance(job_cfg, dict):
+            continue
+        steps = job_cfg.get("steps")
+        if not isinstance(steps, list):
+            continue
+        for idx, step in enumerate(steps, start=1):
+            if not isinstance(step, dict):
+                continue
+            uses = step.get("uses")
+            if not isinstance(uses, str) or not uses.startswith("actions/upload-artifact@"):
+                continue
+            upload_count += 1
+            step_label = step.get("name") or f"step #{idx}"
+            with_cfg = step.get("with")
+            retention = with_cfg.get("retention-days") if isinstance(with_cfg, dict) else None
+            if not isinstance(retention, int) or isinstance(retention, bool) or retention <= 0:
+                error(
+                    f"{rel}: job '{job_name}' step '{step_label}' uses actions/upload-artifact "
+                    "without a positive integer 'retention-days'"
+                )
+    if upload_count > 0:
+        print(f"[OK] Verified retention-days on {upload_count} artifact upload(s) in {rel}")
+
+
 def check_yaml_files(require_yaml: bool = False) -> None:
     workflows_dir = ROOT / ".github" / "workflows"
     workflow_files = []
@@ -250,7 +285,13 @@ def check_yaml_files(require_yaml: bool = False) -> None:
     if not workflow_files:
         error("No workflow YAML files found in .github/workflows/")
 
-    yaml_files = [ROOT / "project.yml", *workflow_files]
+    yaml_files = [
+        ROOT / "project.yml",
+        ROOT / ".pre-commit-config.yaml",
+        ROOT / ".swiftlint.yml",
+        *workflow_files,
+    ]
+    workflow_set = set(workflow_files)
 
     try:
         import yaml  # type: ignore
@@ -273,8 +314,10 @@ def check_yaml_files(require_yaml: bool = False) -> None:
         raw = yf.read_text(encoding="utf-8")
         if yaml is not None:
             try:
-                yaml.safe_load(raw)
+                parsed = yaml.safe_load(raw)
                 print(f"[OK] Valid YAML: {yf.relative_to(ROOT)}")
+                if yf in workflow_set:
+                    check_workflow_upload_retention(yf, parsed)
             except Exception as exc:
                 error(f"{yf.relative_to(ROOT)}: invalid YAML ({exc})")
         else:
@@ -282,6 +325,71 @@ def check_yaml_files(require_yaml: bool = False) -> None:
                 error(f"{yf.relative_to(ROOT)}: contains tab indentation")
             else:
                 print(f"[OK] Basic YAML check passed (PyYAML not installed): {yf.relative_to(ROOT)}")
+
+
+def check_json_files() -> None:
+    json_files = [ROOT / ".swift-format"]
+    for jf in json_files:
+        if not jf.exists():
+            error(f"Missing JSON file: {jf.relative_to(ROOT)}")
+            continue
+        try:
+            json.loads(jf.read_text(encoding="utf-8"))
+            print(f"[OK] Valid JSON: {jf.relative_to(ROOT)}")
+        except Exception as exc:
+            error(f"{jf.relative_to(ROOT)}: invalid JSON ({exc})")
+
+
+def check_repo_hygiene() -> None:
+    binary_extensions = {
+        ".png", ".jpg", ".jpeg", ".gif", ".icns", ".ico", ".pdf",
+        ".zip", ".dmg", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".wav", ".m4a",
+    }
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+        )
+    except Exception as exc:
+        error(f"Failed to enumerate tracked files with 'git ls-files -z': {exc}")
+        return
+
+    entries = [p for p in proc.stdout.decode("utf-8", errors="surrogateescape").split("\x00") if p]
+    scanned = 0
+    for rel_str in entries:
+        path = ROOT / rel_str
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.suffix.lower() in binary_extensions:
+            continue
+        data = path.read_bytes()
+        if b"\x00" in data:
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+
+        scanned += 1
+        if len(data) > 0 and not data.endswith(b"\n"):
+            error(f"{rel_str}: missing final newline at end of file")
+
+        for line_no, raw_line in enumerate(text.splitlines(), start=1):
+            stripped_cr = raw_line.rstrip("\r")
+            if (
+                stripped_cr.startswith("<<<<<<< ")
+                or stripped_cr.startswith(">>>>>>> ")
+                or stripped_cr.startswith("||||||| ")
+                or stripped_cr == "======="
+                or stripped_cr.startswith("======= ")
+            ):
+                error(f"{rel_str}:{line_no}: merge conflict marker found")
+            if stripped_cr != stripped_cr.rstrip(" \t"):
+                error(f"{rel_str}:{line_no}: trailing whitespace found")
+
+    print(f"[OK] Checked repository text hygiene across {scanned} tracked text files")
 
 
 def check_icon_pngs() -> None:
@@ -378,6 +486,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Fail with non-zero exit status if PyYAML is unavailable instead of falling back to basic checks.",
     )
+    parser.add_argument(
+        "--check-hygiene",
+        action="store_true",
+        help="Scan git-tracked text files for merge conflict markers, trailing whitespace, and missing final newlines.",
+    )
     return parser.parse_args()
 
 
@@ -395,8 +508,11 @@ def main() -> None:
     print(f"[OK] Scanned {len(swift_files)} Swift files")
     check_xml_and_sdef()
     check_yaml_files(require_yaml=args.require_yaml)
+    check_json_files()
     check_version_single_source()
     check_icon_pngs()
+    if args.check_hygiene:
+        check_repo_hygiene()
 
     if ERRORS:
         print(f"\nFAILED with {len(ERRORS)} error(s).")

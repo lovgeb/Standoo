@@ -28,6 +28,9 @@
 ```text
 Standoo/
 ├── AGENTS.md                     # 本地校验、测试、覆盖率与打包命令指南
+├── .pre-commit-config.yaml       # 本地 Git pre-commit 钩子配置（YAML/JSON/空白/ShellCheck/Swift）
+├── .swiftlint.yml                # SwiftLint 严格静态规则配置
+├── .swift-format                 # Xcode swift-format 格式化与 lint 规则配置
 ├── Package.swift                 # SwiftPM 清单 (StandooCore + macOS-only StandooApp + Tests)
 ├── project.yml                   # XcodeGen 项目定义 (macOS 14.0+, Swift 5.10)
 ├── Resources/                    # Info.plist, Entitlements, Standoo.sdef, Assets.xcassets
@@ -41,8 +44,9 @@ Standoo/
 │   ├── build_app.sh              # 构建并调用 sign_app.sh 签名 dist/Standoo.app
 │   ├── sign_app.sh               # Hardened Runtime 签名、校验与可选公证脚本
 │   ├── package_dmg.sh            # 打包 dist/Standoo.dmg
-│   └── verify_project.py         # 静态语法、XML/YAML、sdef、API 安全检查脚本
+│   └── verify_project.py         # 静态语法、XML/YAML/JSON、sdef、API 安全与仓库卫生检查脚本
 ├── .github/workflows/
+│   ├── lint.yml                  # Linux 静态/卫生/ShellCheck/Python 检查 + macOS SwiftLint/swift-format
 │   ├── build-macos.yml           # Linux 核心校验 + macos-15-intel 自动测试与打包流程
 │   └── release.yml               # v*.*.* 标签自动发布、SHA256 校验与 SLSA 溯源证明
 └── docs/
@@ -79,6 +83,7 @@ swift build -c release
 ### 方式 3：通过 GitHub Actions 云端自动构建与发布
 
 仓库包含拆分后的 CI 与发布工作流：
+- [`.github/workflows/lint.yml`](.github/workflows/lint.yml)：在每次 `push` / `pull_request` / 手动触发时，于 Linux 运行 `scripts/verify_project.py --require-yaml --check-hygiene`、`bash -n`、`shellcheck` 与 `py_compile`，并于 `macos-15-intel` 运行严格模式的 `swiftlint lint --strict` 与 `swift format lint --strict`。本地可通过 `.pre-commit-config.yaml` 运行相同检查（`pre-commit install && pre-commit run --all-files`）。
 - [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml)：
   1. **`verify-core`（`ubuntu-latest` / `swift:5.10-jammy` 容器）**：在每次 `push` / `pull_request` / 手动触发时运行 `scripts/verify_project.py --require-yaml`、`bash -n scripts/*.sh` 与 Swift 5.10 `swift test --enable-code-coverage`，输出覆盖率摘要并上传 `dist/coverage.lcov`。
   2. **`build-and-test`（`macos-15-intel`）**：校验下载固定版本 `XcodeGen`、`xcodegen generate`、`xcodebuild test`（`StandooCoreTests`）、通过 `./scripts/build_app.sh`（含 Hardened Runtime 签名与严格校验）与 `./scripts/package_dmg.sh` 构建打包，并在非 PR 构建时上传 `Standoo-macOS.zip`、`Standoo.dmg` 与 `SHA256SUMS.txt`。

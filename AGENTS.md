@@ -19,6 +19,8 @@ This repository uses a split CI pipeline (`.github/workflows/build-macos.yml`), 
 - Never use deprecated `codesign --deep`; always sign through `scripts/sign_app.sh` with Hardened Runtime (`--options runtime`) and `Resources/Standoo.entitlements`.
 - `swiftlint lint --strict`, `swift format lint --strict`, and `shellcheck` are strictly enforced in CI (including `.github/workflows/lint.yml` and `.github/workflows/release.yml`) and must exit `0` without disabling rules or adding `continue-on-error: true`.
 - Third-party GitHub Actions in `.github/workflows/` must be pinned to full commit SHAs with minimal `permissions` and `persist-credentials: false`.
+- CI workflows cache pinned external tools only (e.g., `~/.local/xcodegen`) and must not cache source-hashed build outputs (`.build` or `build`) while `Package.swift` and `project.yml` declare zero external dependencies.
+- All `actions/upload-artifact` steps in `.github/workflows/` must set explicit tiered `retention-days` (`7` for coverage, diagnostics, and release staging bundles; `14` for main build artifacts); `scripts/verify_project.py` enforces this.
 
 ## Tool Installation (macOS)
 
@@ -49,7 +51,7 @@ Strict mode (matches `pre-commit`, `.github/workflows/lint.yml`, `.github/workfl
 ```bash
 python3 -m venv /tmp/verify-venv
 /tmp/verify-venv/bin/pip install --quiet --require-hashes -r scripts/requirements-verify.txt
-/tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml
+/tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml --check-hygiene
 ```
 
 Basic fallback mode (applies only to manual local runs when `PyYAML` is not installed; prints a warning and skips full YAML parsing):
