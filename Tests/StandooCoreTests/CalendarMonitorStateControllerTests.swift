@@ -178,4 +178,13 @@ final class CalendarMonitorStateControllerTests: XCTestCase {
         XCTAssertFalse(controller.currentIsInMeeting)
         XCTAssertEqual(controller.lastRefreshDate, t1)
     }
+
+    func testDefaultSettingsKeepCalendarPauseDisabledUntilExplicitOptIn() {
+        let defaults = AppSettings.default
+        XCTAssertFalse(defaults.pauseDuringCalendarEvents)
+
+        var optedIn = defaults
+        optedIn.pauseDuringCalendarEvents = true
+        XCTAssertTrue(optedIn.pauseDuringCalendarEvents)
+    }
 }

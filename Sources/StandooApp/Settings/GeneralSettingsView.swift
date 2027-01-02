@@ -167,7 +167,7 @@ struct GeneralSettingsView: View {
                     iconColor: DesignTokens.accentOrchid
                 ) {
                     Button("Show Again") {
-                        coordinator.showOnboarding()
+                        coordinator.showOnboarding(reopenedFromSettings: true)
                     }
                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -190,27 +190,42 @@ struct GeneralSettingsView: View {
                 },
                 content: {
                     // Screen Recording
-                    SettingsRow(
-                        title: "Screen Recording (Optional)",
-                        subtitle: "Used only by Split the Screen to slide your live desktop apart."
-                    ) {
-                        HStack(spacing: 8) {
-                            SettingsPillBadge(
-                                text: permissions.screenRecordingGranted ? "Granted" : "Optional",
-                                color: permissions.screenRecordingGranted ? DesignTokens.accentMint : .secondary,
-                                icon: permissions.screenRecordingGranted ? "checkmark.circle.fill" : "circle.dashed"
-                            )
-                            if !permissions.screenRecordingGranted {
-                                Button("Request Access") {
-                                    permissions.requestScreenRecordingAccess()
+                    VStack(alignment: .leading, spacing: 6) {
+                        SettingsRow(
+                            title: "Screen Recording (Optional)",
+                            subtitle: "Used only by Split the Screen to slide your live desktop apart."
+                        ) {
+                            HStack(spacing: 8) {
+                                SettingsPillBadge(
+                                    text: permissions.screenRecordingGranted ? "Granted" : "Optional",
+                                    color: permissions.screenRecordingGranted ? DesignTokens.accentMint : .secondary,
+                                    icon: permissions.screenRecordingGranted ? "checkmark.circle.fill" : "circle.dashed"
+                                )
+                                if !permissions.screenRecordingGranted {
+                                    Button("Request Access") {
+                                        permissions.requestScreenRecordingAccess()
+                                    }
+                                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
+                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
                                 }
-                                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                                settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
                             }
-                            settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+                        }
+
+                        if !permissions.screenRecordingGranted {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(DesignTokens.accentAmber)
+                                    .decorativeAccessibilityHidden()
+                                Text(SystemPermissionsManager.screenRecordingRelaunchGuidance)
+                                    .font(.caption)
+                                    .foregroundStyle(DesignTokens.accentAmber)
+                            }
+                            .padding(.bottom, 8)
                         }
                     }
 

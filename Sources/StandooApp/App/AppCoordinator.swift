@@ -157,11 +157,11 @@ public final class AppCoordinator {
             }
         }
 
+        statusBarController = StatusBarController(coordinator: self)
+        startTickLoop()
+
         if !settings.hasCompletedOnboarding {
-            settingsWindowController?.showOnboarding()
-        } else {
-            statusBarController = StatusBarController(coordinator: self)
-            startTickLoop()
+            showOnboarding(reopenedFromSettings: false)
         }
 
         syncPublishedState()
@@ -171,6 +171,7 @@ public final class AppCoordinator {
 
     public func completeOnboarding() {
         SoundEngine.shared.stopAll()
+        engine.suppressAutomaticBreaks = false
         if !settings.hasCompletedOnboarding {
             settings.hasCompletedOnboarding = true
         }
@@ -394,8 +395,9 @@ public final class AppCoordinator {
         settingsWindowController?.showSettings(tab: tab)
     }
 
-    public func showOnboarding() {
-        settingsWindowController?.showOnboarding()
+    public func showOnboarding(reopenedFromSettings: Bool = false) {
+        engine.suppressAutomaticBreaks = true
+        settingsWindowController?.showOnboarding(reopenedFromSettings: reopenedFromSettings)
     }
 
     public func toggleQuickLook() {

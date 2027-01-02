@@ -133,7 +133,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         NSApp.activate()
     }
 
-    public func showOnboarding() {
+    public func showOnboarding(reopenedFromSettings: Bool = false) {
         if let existing = onboardingWindow {
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate()
@@ -156,7 +156,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         window.center()
         window.contentView = NSHostingView(
-            rootView: OnboardingView(coordinator: coordinator) { [weak self] in
+            rootView: OnboardingView(coordinator: coordinator, reopenedFromSettings: reopenedFromSettings) { [weak self] in
                 self?.onboardingWindow?.close()
             }
         )

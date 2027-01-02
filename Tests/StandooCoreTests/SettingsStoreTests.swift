@@ -116,4 +116,29 @@ final class SettingsStoreTests: XCTestCase {
         let backupURL = try XCTUnwrap(result.backupURL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
     }
+
+    func testResetToDefaultsFollowedByOnboardingCompletionPersistsCompletedFlag() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("standoo-onboarding-defaults-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+
+        var editedDuringOnboarding = AppSettings.default
+        BreakPreset.deepFocus.apply(to: &editedDuringOnboarding)
+        editedDuringOnboarding.pauseDuringCalendarEvents = true
+        _ = store.saveSync(editedDuringOnboarding)
+
+        // Simulates clicking "Start with Defaults" then completing onboarding.
+        var resetSettings = AppSettings.default
+        resetSettings.hasCompletedOnboarding = true
+        _ = store.saveSync(resetSettings)
+
+        let loaded = store.load()
+        XCTAssertTrue(loaded.hasCompletedOnboarding)
+        XCTAssertEqual(loaded.preset, AppSettings.default.preset)
+        XCTAssertEqual(loaded.workIntervalMinutes, AppSettings.default.workIntervalMinutes)
+        XCTAssertFalse(loaded.pauseDuringCalendarEvents)
+    }
 }

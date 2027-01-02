@@ -12,6 +12,7 @@ public final class BreakSchedulerEngine {
         }
     }
 
+    public var suppressAutomaticBreaks: Bool = false
     public private(set) var state: EngineState = .running
     public private(set) var dailyStats: DailyStats {
         didSet {
@@ -545,29 +546,31 @@ public final class BreakSchedulerEngine {
 
         let activeDelta = isSleepGap ? 0 : delta
 
-        // 6. Check Planned Breaks (independent of interval timer, respects Smart Pause & cooldown).
-        let plannedEval = plannedBreakScheduler.evaluateTick(
-            now: now,
-            elapsedSeconds: activeDelta,
-            isUserAwayOrLocked: false,
-            smartPauseReasons: smartPause.reasons,
-            smartPauseCooldownRemaining: smartPause.cooldownRemaining,
-            plannedBreaks: settings.plannedBreaks,
-            calendar: calendar
-        )
-        switch plannedEval {
-        case .startNow(let item, let remaining):
-            if settings.holdWhileTypingOrDragging && (snapshot.isTyping || snapshot.isDragging) {
-                state = .holdingForInput(nextKind: .planned(id: item.id, name: item.name, icon: item.icon))
+        // 6. Check Planned Breaks (independent of interval timer, respects Smart Pause, cooldown, and onboarding suppression).
+        if !suppressAutomaticBreaks {
+            let plannedEval = plannedBreakScheduler.evaluateTick(
+                now: now,
+                elapsedSeconds: activeDelta,
+                isUserAwayOrLocked: false,
+                smartPauseReasons: smartPause.reasons,
+                smartPauseCooldownRemaining: smartPause.cooldownRemaining,
+                plannedBreaks: settings.plannedBreaks,
+                calendar: calendar
+            )
+            switch plannedEval {
+            case .startNow(let item, let remaining):
+                if settings.holdWhileTypingOrDragging && (snapshot.isTyping || snapshot.isDragging) {
+                    state = .holdingForInput(nextKind: .planned(id: item.id, name: item.name, icon: item.icon))
+                    return effects
+                }
+                let breakEffects = startPlannedBreakNow(item, remainingSeconds: remaining, now: now)
+                effects.append(contentsOf: breakEffects)
                 return effects
+            case .autoCompleted:
+                effects.append(.statsUpdated)
+            case .deferred, .none:
+                break
             }
-            let breakEffects = startPlannedBreakNow(item, remainingSeconds: remaining, now: now)
-            effects.append(contentsOf: breakEffects)
-            return effects
-        case .autoCompleted:
-            effects.append(.statsUpdated)
-        case .deferred, .none:
-            break
         }
 
         // 7. If Smart Paused or in Cooldown, track total screen time without advancing focused session or firing breaks/nudges.
@@ -582,7 +585,17 @@ public final class BreakSchedulerEngine {
         // 8. Active focused work tick.
         if activeDelta > 0 {
             elapsedWorkSeconds += activeDelta
+            if suppressAutomaticBreaks {
+                elapsedWorkSeconds = min(elapsedWorkSeconds, max(0, effectiveIntervalTargetSeconds - 1))
+            }
             recordActiveUsage(delta: activeDelta, snapshot: snapshot, includeSessionTime: true, effects: &effects)
+        }
+
+        if suppressAutomaticBreaks {
+            state = .running
+            effects.append(.hidePreBreakHUD)
+            effects.append(.updateCursorCountdown(secondsRemaining: nil))
+            return effects
         }
 
         // 9. Check if interval break should be suppressed due to imminent Planned Break.
