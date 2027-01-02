@@ -344,4 +344,259 @@ final class BreakOverlayPerformanceTests: XCTestCase {
         )
         XCTAssertFalse(hiddenAncestor)
     }
+
+    // MARK: - Backdrop Preload Policy Tests
+
+    func testBackdropPreloadPolicyCoversAllScreenStylesAndBackgroundTypes() {
+        var settings = AppSettings.default
+
+        // Default: .cover + .animated(.aurora) -> no preloads.
+        let defaultReqs = BackdropPreloadPolicy.requirements(for: settings, screenCaptureAvailable: true)
+        XCTAssertFalse(defaultReqs.shouldPreloadWallpapers)
+        XCTAssertFalse(defaultReqs.shouldPreloadCustomImage)
+        XCTAssertFalse(defaultReqs.requiresAnyPreload)
+
+        // .cover + .desktopBlur -> no preloads.
+        settings.coverBackground = .desktopBlur
+        let blurReqs = BackdropPreloadPolicy.requirements(for: settings, screenCaptureAvailable: false)
+        XCTAssertFalse(blurReqs.requiresAnyPreload)
+
+        // .cover + .wallpaper -> wallpapers only.
+        settings.coverBackground = .wallpaper
+        let wallpaperReqs = BackdropPreloadPolicy.requirements(for: settings, screenCaptureAvailable: true)
+        XCTAssertTrue(wallpaperReqs.shouldPreloadWallpapers)
+        XCTAssertFalse(wallpaperReqs.shouldPreloadCustomImage)
+        XCTAssertTrue(wallpaperReqs.requiresAnyPreload)
+
+        // .cover + .customImage(path: "") -> empty path requires no preload.
+        settings.coverBackground = .customImage(path: "")
+        let emptyCustomReqs = BackdropPreloadPolicy.requirements(for: settings, screenCaptureAvailable: true)
+        XCTAssertFalse(emptyCustomReqs.shouldPreloadWallpapers)
+        XCTAssertFalse(emptyCustomReqs.shouldPreloadCustomImage)
+        XCTAssertFalse(emptyCustomReqs.requiresAnyPreload)
+
+        // .cover + .customImage(path: "/tmp/bg.png") -> custom image only.
+        settings.coverBackground = .customImage(path: "/tmp/bg.png")
+        let customReqs = BackdropPreloadPolicy.requirements(for: settings, screenCaptureAvailable: true)
+        XCTAssertFalse(customReqs.shouldPreloadWallpapers)
+        XCTAssertTrue(customReqs.shouldPreloadCustomImage)
+        XCTAssertTrue(customReqs.requiresAnyPreload)
+
+        // .splitScreen with capture available and succeeded -> no preloads (even if coverBackground is .customImage).
+        settings.breakScreenStyle = .splitScreen
+        let splitCapturedReqs = BackdropPreloadPolicy.requirements(
+            for: settings,
+            screenCaptureAvailable: true,
+            splitScreenCaptureFailed: false
+        )
+        XCTAssertFalse(splitCapturedReqs.shouldPreloadWallpapers)
+        XCTAssertFalse(splitCapturedReqs.shouldPreloadCustomImage)
+        XCTAssertFalse(splitCapturedReqs.requiresAnyPreload)
+
+        // .splitScreen without capture permission -> fallback wallpaper preload only.
+        let splitNoPermissionReqs = BackdropPreloadPolicy.requirements(
+            for: settings,
+            screenCaptureAvailable: false,
+            splitScreenCaptureFailed: false
+        )
+        XCTAssertTrue(splitNoPermissionReqs.shouldPreloadWallpapers)
+        XCTAssertFalse(splitNoPermissionReqs.shouldPreloadCustomImage)
+        XCTAssertTrue(splitNoPermissionReqs.requiresAnyPreload)
+
+        // .splitScreen with capture permission but capture failed -> fallback wallpaper preload only.
+        let splitFailedReqs = BackdropPreloadPolicy.requirements(
+            for: settings,
+            screenCaptureAvailable: true,
+            splitScreenCaptureFailed: true
+        )
+        XCTAssertTrue(splitFailedReqs.shouldPreloadWallpapers)
+        XCTAssertFalse(splitFailedReqs.shouldPreloadCustomImage)
+        XCTAssertTrue(splitFailedReqs.requiresAnyPreload)
+    }
+
+    // MARK: - SplitTextureAsyncCache Tests
+
+    func testSplitTextureAsyncCacheLookupIsNonRenderingAndDeduplicatesConcurrentRenders() async throws {
+        let cache = SplitTextureAsyncCache<String>(countLimit: 4, totalCostLimit: 64 * 1024 * 1024)
+        let key = try XCTUnwrap(
+            SplitTextureCacheKey(preset: .leatherDark, logicalWidth: 1440, logicalHeight: 450, displayScale: 2.0)
+        )
+
+        // Synchronous lookup on a cold cache returns nil and launches zero renders.
+        XCTAssertNil(cache.cachedValue(for: key))
+        XCTAssertEqual(cache.renderLaunchCount, 0)
+        XCTAssertEqual(cache.missCount, 1)
+
+        // Concurrent loads for the same key execute the render closure only once.
+        let renderInvocations = ChangeCounter()
+        async let first = cache.loadValue(for: key) { cacheKey in
+            renderInvocations.increment()
+            try? await Task.sleep(nanoseconds: 25_000_000)
+            return "rendered-\(cacheKey.cacheIdentifier)"
+        }
+        async let second = cache.loadValue(for: key) { cacheKey in
+            renderInvocations.increment()
+            try? await Task.sleep(nanoseconds: 25_000_000)
+            return "rendered-\(cacheKey.cacheIdentifier)"
+        }
+        let (r1, r2) = await (first, second)
+        XCTAssertEqual(r1, "rendered-\(key.cacheIdentifier)")
+        XCTAssertEqual(r2, "rendered-\(key.cacheIdentifier)")
+        XCTAssertEqual(renderInvocations.count, 1)
+        XCTAssertEqual(cache.renderLaunchCount, 1)
+
+        // Subsequent synchronous lookup hits without rendering.
+        XCTAssertEqual(cache.cachedValue(for: key), "rendered-\(key.cacheIdentifier)")
+        XCTAssertEqual(renderInvocations.count, 1)
+    }
+
+    func testSplitTextureAsyncCacheEvictsByCountAndTotalCost() throws {
+        let keyA = try XCTUnwrap(
+            SplitTextureCacheKey(preset: .linen, logicalWidth: 100, logicalHeight: 100, displayScale: 1.0)
+        )
+        let keyB = try XCTUnwrap(
+            SplitTextureCacheKey(preset: .brushedMetal, logicalWidth: 100, logicalHeight: 100, displayScale: 1.0)
+        )
+        let keyC = try XCTUnwrap(
+            SplitTextureCacheKey(preset: .cuttingMatGreen, logicalWidth: 100, logicalHeight: 100, displayScale: 1.0)
+        )
+
+        // Each 100x100@1x entry costs 40,000 bytes; limit to 2 entries / 80,000 bytes.
+        let cache = SplitTextureAsyncCache<String>(countLimit: 2, totalCostLimit: keyA.estimatedByteCost * 2)
+        cache.insert("A", for: keyA)
+        cache.insert("B", for: keyB)
+        XCTAssertEqual(cache.count, 2)
+        XCTAssertEqual(cache.totalCost, keyA.estimatedByteCost * 2)
+
+        // Touch keyA so keyB becomes least-recently used, then insert keyC.
+        XCTAssertEqual(cache.cachedValue(for: keyA), "A")
+        cache.insert("C", for: keyC)
+
+        XCTAssertEqual(cache.count, 2)
+        XCTAssertEqual(cache.cachedValue(for: keyA), "A")
+        XCTAssertNil(cache.cachedValue(for: keyB))
+        XCTAssertEqual(cache.cachedValue(for: keyC), "C")
+    }
+
+    // MARK: - HUD Pulse Animation Policy & Isolation Tests
+
+    @Observable
+    final class MockPreBreakBannerModel {
+        var nextKind: BreakKind = .short
+        var secondsRemaining: Int = 60
+        var allowAdvanceSkip: Bool = false
+        var capabilities = PreBreakCapabilities(
+            canPostponeToday: true,
+            postponesRemainingToday: 2,
+            canAdvanceSkipToday: true,
+            advanceSkipsRemainingToday: 1
+        )
+        var pauseAnimations: Bool = false
+        var isVisible: Bool = true
+
+        func updateCountdown(nextKind: BreakKind, secondsRemaining: Int) {
+            if self.nextKind != nextKind { self.nextKind = nextKind }
+            if self.secondsRemaining != secondsRemaining { self.secondsRemaining = secondsRemaining }
+        }
+    }
+
+    func testHUDPulseAnimationPolicyRequiresVisibilityAndActiveMotion() {
+        XCTAssertTrue(
+            HUDPulseAnimationPolicy.shouldAnimatePulse(
+                isVisible: true,
+                reduceMotion: false,
+                pauseAnimations: false
+            )
+        )
+        XCTAssertFalse(
+            HUDPulseAnimationPolicy.shouldAnimatePulse(
+                isVisible: false,
+                reduceMotion: false,
+                pauseAnimations: false
+            )
+        )
+        XCTAssertFalse(
+            HUDPulseAnimationPolicy.shouldAnimatePulse(
+                isVisible: true,
+                reduceMotion: true,
+                pauseAnimations: false
+            )
+        )
+        XCTAssertFalse(
+            HUDPulseAnimationPolicy.shouldAnimatePulse(
+                isVisible: true,
+                reduceMotion: false,
+                pauseAnimations: true
+            )
+        )
+    }
+
+    func testPreBreakBannerCountdownTickIsolatesOuterObserversAndGuardsEqualWrites() {
+        let model = MockPreBreakBannerModel()
+        let outerChanges = ChangeCounter()
+        let countdownChanges = ChangeCounter()
+
+        withObservationTracking {
+            _ = model.nextKind
+            _ = model.capabilities
+            _ = model.allowAdvanceSkip
+            _ = model.pauseAnimations
+            _ = model.isVisible
+        } onChange: {
+            outerChanges.increment()
+        }
+
+        withObservationTracking {
+            _ = model.secondsRemaining
+        } onChange: {
+            countdownChanges.increment()
+        }
+
+        // Identical values trigger zero observation notifications.
+        model.updateCountdown(nextKind: .short, secondsRemaining: 60)
+        XCTAssertEqual(outerChanges.count, 0)
+        XCTAssertEqual(countdownChanges.count, 0)
+
+        // Mutating secondsRemaining notifies only the countdown leaf observer.
+        model.updateCountdown(nextKind: .short, secondsRemaining: 59)
+        XCTAssertEqual(outerChanges.count, 0)
+        XCTAssertEqual(countdownChanges.count, 1)
+    }
+
+    // MARK: - Overlay Focus Handoff Tracker Tests
+
+    func testOverlayFocusHandoffTrackerPreservesPreviousAppAcrossHotPlugAndTransientEmptyScreens() {
+        var tracker = OverlayFocusHandoffTracker<String, String>()
+
+        // Initial break presentation focuses primary panel on display 1 and records prior app.
+        tracker.focus(panelID: "panel-1", frontmostApp: "com.apple.Safari", isOwnApp: false)
+        XCTAssertEqual(tracker.previousFrontmostApp, "com.apple.Safari")
+        XCTAssertEqual(tracker.activeFocusedPanelIDs, ["panel-1"])
+
+        // Primary display disconnects: promote fallback panel-2 BEFORE releasing panel-1.
+        tracker.focus(panelID: "panel-2", frontmostApp: "com.lovgeb.Standoo", isOwnApp: true)
+        let restoredOnDisconnect = tracker.release(panelID: "panel-1")
+        XCTAssertNil(restoredOnDisconnect)
+        XCTAssertEqual(tracker.previousFrontmostApp, "com.apple.Safari")
+        XCTAssertEqual(tracker.activeFocusedPanelIDs, ["panel-2"])
+
+        // Transient empty screen list (lid close): release panel-2 without restoring prior app yet.
+        let restoredOnTransientEmpty = tracker.release(panelID: "panel-2", restorePreviousApp: false)
+        XCTAssertNil(restoredOnTransientEmpty)
+        XCTAssertEqual(tracker.previousFrontmostApp, "com.apple.Safari")
+        XCTAssertTrue(tracker.activeFocusedPanelIDs.isEmpty)
+
+        // Break ends while screens are still empty -> restorePreviousAppIfIdle returns Safari once.
+        XCTAssertEqual(tracker.restorePreviousAppIfIdle(), "com.apple.Safari")
+        XCTAssertNil(tracker.previousFrontmostApp)
+        XCTAssertNil(tracker.restorePreviousAppIfIdle())
+
+        // Normal close: releasing the last focused panel restores previousFrontmostApp.
+        tracker.focus(panelID: "panel-3", frontmostApp: "com.apple.dt.Xcode", isOwnApp: false)
+        tracker.transferFocus(from: "panel-3", to: "panel-4", frontmostApp: "com.lovgeb.Standoo", isOwnApp: true)
+        XCTAssertEqual(tracker.previousFrontmostApp, "com.apple.dt.Xcode")
+        XCTAssertEqual(tracker.activeFocusedPanelIDs, ["panel-4"])
+        XCTAssertEqual(tracker.release(panelID: "panel-4"), "com.apple.dt.Xcode")
+        XCTAssertNil(tracker.previousFrontmostApp)
+    }
 }

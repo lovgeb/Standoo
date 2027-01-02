@@ -100,3 +100,127 @@ public struct HoverHideDeadlineCoalescer: Sendable, Equatable {
         isTaskActive = false
     }
 }
+
+/// Pure-Foundation backdrop preloading requirements for a break overlay presentation.
+public struct BackdropPreloadRequirements: Equatable, Sendable {
+    public let shouldPreloadWallpapers: Bool
+    public let shouldPreloadCustomImage: Bool
+
+    public var requiresAnyPreload: Bool {
+        shouldPreloadWallpapers || shouldPreloadCustomImage
+    }
+
+    public init(shouldPreloadWallpapers: Bool, shouldPreloadCustomImage: Bool) {
+        self.shouldPreloadWallpapers = shouldPreloadWallpapers
+        self.shouldPreloadCustomImage = shouldPreloadCustomImage
+    }
+}
+
+/// Pure-Foundation policy determining which backdrop assets the active break screen style actually renders.
+public enum BackdropPreloadPolicy {
+    public static func requirements(
+        for settings: AppSettings,
+        screenCaptureAvailable: Bool,
+        splitScreenCaptureFailed: Bool = false
+    ) -> BackdropPreloadRequirements {
+        switch settings.breakScreenStyle {
+        case .cover:
+            switch settings.coverBackground {
+            case .wallpaper:
+                return BackdropPreloadRequirements(
+                    shouldPreloadWallpapers: true,
+                    shouldPreloadCustomImage: false
+                )
+            case .customImage(let path):
+                return BackdropPreloadRequirements(
+                    shouldPreloadWallpapers: false,
+                    shouldPreloadCustomImage: !path.isEmpty
+                )
+            case .desktopBlur, .animated:
+                return BackdropPreloadRequirements(
+                    shouldPreloadWallpapers: false,
+                    shouldPreloadCustomImage: false
+                )
+            }
+        case .splitScreen:
+            return BackdropPreloadRequirements(
+                shouldPreloadWallpapers: !screenCaptureAvailable || splitScreenCaptureFailed,
+                shouldPreloadCustomImage: false
+            )
+        }
+    }
+}
+
+/// Pure-Foundation pulse animation gate for floating HUD cards (`PreBreakBannerView`, `OvertimeNudgeView`).
+public enum HUDPulseAnimationPolicy {
+    /// Returns `true` only when the panel is visible and neither Reduce Motion nor `pauseAnimations` is active.
+    public static func shouldAnimatePulse(
+        isVisible: Bool,
+        reduceMotion: Bool,
+        pauseAnimations: Bool
+    ) -> Bool {
+        isVisible && !reduceMotion && !pauseAnimations
+    }
+}
+
+/// Pure-Foundation focus handoff state machine backing `OverlayFocusCoordinator`.
+/// Tracks focused panel identifiers and the previously frontmost app token so display hot-plug
+/// handoffs and transient empty-screen transitions preserve prior-app restoration until dismissal.
+public struct OverlayFocusHandoffTracker<PanelID: Hashable, AppToken: Equatable> {
+    public private(set) var previousFrontmostApp: AppToken?
+    public private(set) var activeFocusedPanelIDs: Set<PanelID> = []
+
+    public init() {}
+
+    /// Records the previously frontmost app if none is currently stored and it is not our own app.
+    public mutating func recordPreviousFrontmostAppIfNeeded(_ app: AppToken?, isOwnApp: Bool) {
+        guard previousFrontmostApp == nil, let app, !isOwnApp else { return }
+        previousFrontmostApp = app
+    }
+
+    /// Marks `panelID` as actively focused, optionally recording `frontmostApp` if not already tracked.
+    public mutating func focus(panelID: PanelID, frontmostApp: AppToken?, isOwnApp: Bool) {
+        recordPreviousFrontmostAppIfNeeded(frontmostApp, isOwnApp: isOwnApp)
+        activeFocusedPanelIDs.insert(panelID)
+    }
+
+    /// Releases focus for `panelID`.
+    /// When `restorePreviousApp` is `true` and the last focused panel is removed, clears and returns
+    /// the stored `previousFrontmostApp` token so the caller can re-activate it.
+    /// When `restorePreviousApp` is `false` (e.g. transiently empty screen list during lid-close),
+    /// removes `panelID` while preserving `previousFrontmostApp` until `restorePreviousAppIfIdle()`.
+    @discardableResult
+    public mutating func release(panelID: PanelID, restorePreviousApp: Bool = true) -> AppToken? {
+        let removed = activeFocusedPanelIDs.remove(panelID)
+        guard restorePreviousApp, removed != nil, activeFocusedPanelIDs.isEmpty else {
+            return nil
+        }
+        let appToRestore = previousFrontmostApp
+        previousFrontmostApp = nil
+        return appToRestore
+    }
+
+    /// Atomically transfers focus from `oldPanelID` to `newPanelID` without emptying `activeFocusedPanelIDs`,
+    /// preserving `previousFrontmostApp` across display hot-plug primary transitions.
+    public mutating func transferFocus(
+        from oldPanelID: PanelID,
+        to newPanelID: PanelID,
+        frontmostApp: AppToken?,
+        isOwnApp: Bool
+    ) {
+        recordPreviousFrontmostAppIfNeeded(frontmostApp, isOwnApp: isOwnApp)
+        activeFocusedPanelIDs.insert(newPanelID)
+        if oldPanelID != newPanelID {
+            activeFocusedPanelIDs.remove(oldPanelID)
+        }
+    }
+
+    /// Restores and clears `previousFrontmostApp` when no panels remain focused.
+    @discardableResult
+    public mutating func restorePreviousAppIfIdle() -> AppToken? {
+        guard activeFocusedPanelIDs.isEmpty else { return nil }
+        let appToRestore = previousFrontmostApp
+        previousFrontmostApp = nil
+        return appToRestore
+    }
+}

@@ -204,15 +204,7 @@ public final class MultiDisplayOverlayController {
             return
         }
 
-        presentationGeneration &+= 1
-        let generation = presentationGeneration
-
-        teardownActiveListeners()
-        presentationTask?.cancel()
-        presentationTask = nil
-        inFlightPresentationSessionID = nil
-        backdropLoadTask?.cancel()
-        backdropLoadTask = nil
+        let generation = advancePresentationGenerationAndResetTasks()
 
         currentSession = session
         currentSettings = settings
@@ -220,30 +212,77 @@ public final class MultiDisplayOverlayController {
         isSplitOpen = false
         isRevealed = false
 
-        // Kick off asynchronous off-MainActor wallpaper & custom image downscaling for any uncached/stale items.
-        let pendingBackdropTask = preloadBackdropsAsync(settings: settings, generation: generation)
+        let screenCaptureAvailable = CGPreflightScreenCaptureAccess()
+        let preloadRequirements = BackdropPreloadPolicy.requirements(
+            for: settings,
+            screenCaptureAvailable: screenCaptureAvailable
+        )
+        // Kick off asynchronous off-MainActor wallpaper & custom image downscaling only when required by the active style.
+        let pendingBackdropTask = preloadBackdropsAsync(
+            settings: settings,
+            generation: generation,
+            requirements: preloadRequirements
+        )
 
-        if settings.breakScreenStyle == .splitScreen && CGPreflightScreenCaptureAccess() {
+        if settings.breakScreenStyle == .splitScreen && screenCaptureAvailable {
             let scaleFactors = currentDisplayScaleFactors()
+            let prewarmTargets = currentSplitTextureTargets()
+            let texturePreset = settings.splitTexture
             inFlightPresentationSessionID = session.id
             presentationTask = Task { @MainActor [weak self] in
                 guard let self = self else { return }
-                let captured = await Self.captureAllDisplaysWithTimeout(
+                async let capturedTask = Self.captureAllDisplaysWithTimeout(
                     scaleFactors: scaleFactors,
                     timeoutNanoseconds: 1_500_000_000
                 )
-                guard !Task.isCancelled,
-                    self.presentationGeneration == generation,
-                    let latestSession = self.currentSession,
-                    latestSession.id == session.id
-                else {
+                async let prewarmTask: Void = SplitTextureCache.shared.prewarm(
+                    preset: texturePreset,
+                    sizes: prewarmTargets.sizes,
+                    displayScales: prewarmTargets.scales
+                )
+                let captured = await capturedTask
+                await prewarmTask
+                guard let latestSession = self.consumeInFlightPresentation(sessionID: session.id, generation: generation) else {
                     return
                 }
-                self.presentationTask = nil
-                self.inFlightPresentationSessionID = nil
                 self.capturedImages.removeAll()
                 for item in captured {
                     self.capturedImages[item.displayID] = NSImage(cgImage: item.cgImage, size: item.logicalSize)
+                }
+                let missingCapturedDisplay = NSScreen.screens.contains { self.capturedImages[$0.displayID] == nil }
+                if missingCapturedDisplay {
+                    let fallbackRequirements = BackdropPreloadPolicy.requirements(
+                        for: self.currentSettings,
+                        screenCaptureAvailable: screenCaptureAvailable,
+                        splitScreenCaptureFailed: true
+                    )
+                    self.backdropLoadTask?.cancel()
+                    self.backdropLoadTask = nil
+                    self.preloadBackdropsAsync(
+                        settings: self.currentSettings,
+                        generation: generation,
+                        requirements: fallbackRequirements
+                    )
+                }
+                self.presentWindows(session: latestSession, settings: self.currentSettings, generation: generation)
+            }
+        } else if settings.breakScreenStyle == .splitScreen {
+            capturedImages.removeAll()
+            let prewarmTargets = currentSplitTextureTargets()
+            let texturePreset = settings.splitTexture
+            let prewarmTask = Task.detached(priority: .userInitiated) {
+                await SplitTextureCache.shared.prewarm(
+                    preset: texturePreset,
+                    sizes: prewarmTargets.sizes,
+                    displayScales: prewarmTargets.scales
+                )
+            }
+            inFlightPresentationSessionID = session.id
+            presentationTask = Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                await Self.awaitTaskWithBudget(prewarmTask, timeoutNanoseconds: 80_000_000)
+                guard let latestSession = self.consumeInFlightPresentation(sessionID: session.id, generation: generation) else {
+                    return
                 }
                 self.presentWindows(session: latestSession, settings: self.currentSettings, generation: generation)
             }
@@ -253,15 +292,9 @@ public final class MultiDisplayOverlayController {
             presentationTask = Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 await Self.awaitTaskWithBudget(waitTask, timeoutNanoseconds: 80_000_000)
-                guard !Task.isCancelled,
-                    self.presentationGeneration == generation,
-                    let latestSession = self.currentSession,
-                    latestSession.id == session.id
-                else {
+                guard let latestSession = self.consumeInFlightPresentation(sessionID: session.id, generation: generation) else {
                     return
                 }
-                self.presentationTask = nil
-                self.inFlightPresentationSessionID = nil
                 self.presentWindows(session: latestSession, settings: self.currentSettings, generation: generation)
             }
         } else {
@@ -271,6 +304,7 @@ public final class MultiDisplayOverlayController {
     }
 
     public func update(session: ActiveBreakSession, settings: AppSettings, canPostpone: Bool) {
+        let previousSettings = currentSettings
         currentSession = session
         currentSettings = settings
         currentCanPostpone = canPostpone
@@ -281,6 +315,29 @@ public final class MultiDisplayOverlayController {
             }
             show(session: session, settings: settings, canPostpone: canPostpone)
             return
+        }
+
+        if previousSettings.breakScreenStyle != settings.breakScreenStyle
+            || previousSettings.coverBackground != settings.coverBackground
+        {
+            let screenCaptureAvailable = CGPreflightScreenCaptureAccess()
+            let splitScreenCaptureFailed =
+                settings.breakScreenStyle == .splitScreen
+                && NSScreen.screens.contains { capturedImages[$0.displayID] == nil }
+            let requirements = BackdropPreloadPolicy.requirements(
+                for: settings,
+                screenCaptureAvailable: screenCaptureAvailable,
+                splitScreenCaptureFailed: splitScreenCaptureFailed
+            )
+            if requirements.requiresAnyPreload {
+                backdropLoadTask?.cancel()
+                backdropLoadTask = nil
+                preloadBackdropsAsync(
+                    settings: settings,
+                    generation: presentationGeneration,
+                    requirements: requirements
+                )
+            }
         }
 
         for (displayID, entry) in entriesByDisplayID {
@@ -302,18 +359,11 @@ public final class MultiDisplayOverlayController {
 
     public func hide(settings: AppSettings) {
         let hadActiveOverlay = !entriesByDisplayID.isEmpty || currentSession != nil
-        presentationGeneration &+= 1
-        let generation = presentationGeneration
-
-        teardownActiveListeners()
-        presentationTask?.cancel()
-        presentationTask = nil
-        inFlightPresentationSessionID = nil
-        backdropLoadTask?.cancel()
-        backdropLoadTask = nil
+        let generation = advancePresentationGenerationAndResetTasks()
         currentSession = nil
 
         guard !entriesByDisplayID.isEmpty else {
+            OverlayFocusCoordinator.shared.restorePreviousAppIfNeeded()
             if hadActiveOverlay {
                 AccessibilityAnnouncer.shared.announce("Break ended.", priority: .high)
             }
@@ -342,15 +392,7 @@ public final class MultiDisplayOverlayController {
             }
             let delay: TimeInterval = reduceMotion ? 0.22 : 0.62
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                for entry in closingEntries {
-                    entry.panel.orderOut(nil)
-                }
-                guard let self = self else { return }
-                self.closingPanels.removeAll { panel in
-                    closingEntries.contains { $0.panel === panel }
-                }
-                guard self.presentationGeneration == generation else { return }
-                self.capturedImages.removeAll()
+                Self.finishDismissal(controller: self, closingEntries: closingEntries, generation: generation)
             }
             return
         }
@@ -371,17 +413,51 @@ public final class MultiDisplayOverlayController {
             },
             completionHandler: { [weak self] in
                 Task { @MainActor in
-                    for entry in closingEntries {
-                        entry.panel.orderOut(nil)
-                    }
-                    guard let self = self else { return }
-                    self.closingPanels.removeAll { panel in
-                        closingEntries.contains { $0.panel === panel }
-                    }
-                    guard self.presentationGeneration == generation else { return }
-                    self.capturedImages.removeAll()
+                    Self.finishDismissal(controller: self, closingEntries: closingEntries, generation: generation)
                 }
             })
+    }
+
+    private func advancePresentationGenerationAndResetTasks() -> UInt64 {
+        presentationGeneration &+= 1
+        let generation = presentationGeneration
+
+        teardownActiveListeners()
+        presentationTask?.cancel()
+        presentationTask = nil
+        inFlightPresentationSessionID = nil
+        backdropLoadTask?.cancel()
+        backdropLoadTask = nil
+        return generation
+    }
+
+    private func consumeInFlightPresentation(sessionID: UUID, generation: UInt64) -> ActiveBreakSession? {
+        guard !Task.isCancelled,
+            presentationGeneration == generation,
+            let latestSession = currentSession,
+            latestSession.id == sessionID
+        else {
+            return nil
+        }
+        presentationTask = nil
+        inFlightPresentationSessionID = nil
+        return latestSession
+    }
+
+    private static func finishDismissal(
+        controller: MultiDisplayOverlayController?,
+        closingEntries: [OverlayDisplayEntry],
+        generation: UInt64
+    ) {
+        for entry in closingEntries {
+            entry.panel.orderOut(nil)
+        }
+        guard let controller = controller else { return }
+        controller.closingPanels.removeAll { panel in
+            closingEntries.contains { $0.panel === panel }
+        }
+        guard controller.presentationGeneration == generation else { return }
+        controller.capturedImages.removeAll()
     }
 
     private func presentWindows(session: ActiveBreakSession, settings: AppSettings, generation: UInt64) {
@@ -395,13 +471,13 @@ public final class MultiDisplayOverlayController {
 
         let screens = NSScreen.screens
         let primaryScreen = NSScreen.main ?? screens.first
-        primaryDisplayID = primaryScreen.map { screenID(for: $0) } ?? 0
+        primaryDisplayID = primaryScreen?.displayID ?? 0
         let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
 
         var primaryPanel: AccessibleOverlayPanel?
 
         for screen in screens {
-            let displayID = screenID(for: screen)
+            let displayID = screen.displayID
             let isPrimary = (displayID == primaryDisplayID)
             let entry = makeDisplayEntry(
                 screen: screen,
@@ -622,25 +698,48 @@ public final class MultiDisplayOverlayController {
     }
 
     private func handleScreenParametersChanged() {
-        guard let session = currentSession, !entriesByDisplayID.isEmpty else { return }
+        guard let session = currentSession, inFlightPresentationSessionID == nil else { return }
 
         let currentScreens = NSScreen.screens
-        let connectedIDs = Set(currentScreens.map { screenID(for: $0) })
+        let connectedIDs = Set(currentScreens.map(\.displayID))
+        let previousPrimaryDisplayID = primaryDisplayID
 
+        var disconnectedEntries: [OverlayDisplayEntry] = []
         for (displayID, entry) in entriesByDisplayID where !connectedIDs.contains(displayID) {
-            OverlayFocusCoordinator.shared.releaseFocus(for: entry.panel)
+            if displayID == previousPrimaryDisplayID {
+                disarmEscapeConfirmation()
+                entry.model.escapeConfirmArmed = false
+            }
+            entry.panel.onEscape = nil
             entry.panel.orderOut(nil)
             entriesByDisplayID.removeValue(forKey: displayID)
+            disconnectedEntries.append(entry)
+        }
+
+        if currentScreens.isEmpty {
+            // Transient empty screen list (e.g. lid close or dock switch): keep previousFrontmostApp until hide().
+            for entry in disconnectedEntries {
+                OverlayFocusCoordinator.shared.releaseFocus(for: entry.panel, restorePreviousApp: false)
+            }
+            return
         }
 
         if !connectedIDs.contains(primaryDisplayID), let fallbackScreen = currentScreens.first {
-            primaryDisplayID = screenID(for: fallbackScreen)
+            primaryDisplayID = fallbackScreen.displayID
         }
 
+        let primaryChanged = (primaryDisplayID != previousPrimaryDisplayID)
+        var needsBackdropRefresh = false
+
         for screen in currentScreens {
-            let displayID = screenID(for: screen)
+            let displayID = screen.displayID
             let isPrimary = (displayID == primaryDisplayID)
             if let existing = entriesByDisplayID[displayID] {
+                if existing.panel.frame != screen.frame
+                    || existing.panel.backingScaleFactor != screen.backingScaleFactor
+                {
+                    needsBackdropRefresh = true
+                }
                 existing.panel.setFrame(screen.frame, display: true)
                 existing.host.frame = NSRect(origin: .zero, size: screen.frame.size)
                 existing.model.isPrimaryScreen = isPrimary
@@ -648,11 +747,19 @@ public final class MultiDisplayOverlayController {
                 if isPrimary {
                     existing.panel.collectionBehavior.remove(.ignoresCycle)
                     existing.panel.onEscape = { [weak self] in self?.handleEscapePressed() }
-                    OverlayFocusCoordinator.shared.activateAndFocus(panel: existing.panel, setInitialFocus: true)
+                    if primaryChanged {
+                        OverlayFocusCoordinator.shared.activateAndFocus(panel: existing.panel, setInitialFocus: true)
+                    }
                 } else {
                     existing.panel.collectionBehavior.insert(.ignoresCycle)
+                    existing.panel.onEscape = nil
+                    if displayID == previousPrimaryDisplayID {
+                        disarmEscapeConfirmation()
+                        existing.model.escapeConfirmArmed = false
+                    }
                 }
             } else {
+                needsBackdropRefresh = true
                 let entry = makeDisplayEntry(
                     screen: screen,
                     displayID: displayID,
@@ -669,15 +776,47 @@ public final class MultiDisplayOverlayController {
                 }
             }
         }
+
+        // Release focus on disconnected or demoted panels AFTER promoting and focusing the fallback primary panel
+        // so OverlayFocusCoordinator never empties activeFocusedPanelIDs prematurely.
+        for entry in disconnectedEntries {
+            OverlayFocusCoordinator.shared.releaseFocus(for: entry.panel)
+        }
+        if primaryChanged, let demoted = entriesByDisplayID[previousPrimaryDisplayID] {
+            OverlayFocusCoordinator.shared.releaseFocus(for: demoted.panel)
+        }
+
+        if needsBackdropRefresh {
+            let screenCaptureAvailable = CGPreflightScreenCaptureAccess()
+            let splitScreenCaptureFailed =
+                currentSettings.breakScreenStyle == .splitScreen
+                && currentScreens.contains { capturedImages[$0.displayID] == nil }
+            let requirements = BackdropPreloadPolicy.requirements(
+                for: currentSettings,
+                screenCaptureAvailable: screenCaptureAvailable,
+                splitScreenCaptureFailed: splitScreenCaptureFailed
+            )
+            if requirements.requiresAnyPreload {
+                backdropLoadTask?.cancel()
+                backdropLoadTask = nil
+                preloadBackdropsAsync(
+                    settings: currentSettings,
+                    generation: presentationGeneration,
+                    requirements: requirements
+                )
+            }
+        }
     }
+}
 
-    // MARK: - Async Backdrop Preloading & Retina Concurrent Capture
+// MARK: - Async Backdrop Preloading & Retina Concurrent Capture
 
+extension MultiDisplayOverlayController {
     private func needsBackdropPreloadWait(for settings: AppSettings) -> Bool {
         guard settings.breakScreenStyle == .cover else { return false }
         switch settings.coverBackground {
         case .wallpaper:
-            return NSScreen.screens.contains { cachedWallpapers[screenID(for: $0)] == nil }
+            return NSScreen.screens.contains { cachedWallpapers[$0.displayID] == nil }
         case .customImage(let path):
             guard !path.isEmpty else { return false }
             return cachedCustomBackdrop == nil
@@ -687,9 +826,17 @@ public final class MultiDisplayOverlayController {
     }
 
     @discardableResult
-    private func preloadBackdropsAsync(settings: AppSettings, generation: UInt64) -> Task<Void, Never>? {
+    private func preloadBackdropsAsync(
+        settings: AppSettings,
+        generation: UInt64,
+        requirements: BackdropPreloadRequirements
+    ) -> Task<Void, Never>? {
+        guard requirements.requiresAnyPreload else {
+            return nil
+        }
+
         let screens = NSScreen.screens
-        let connectedIDs = Set(screens.map { screenID(for: $0) })
+        let connectedIDs = Set(screens.map(\.displayID))
         for cachedID in Array(cachedWallpapers.keys) where !connectedIDs.contains(cachedID) {
             cachedWallpapers.removeValue(forKey: cachedID)
             cachedWallpaperSignatures.removeValue(forKey: cachedID)
@@ -697,29 +844,31 @@ public final class MultiDisplayOverlayController {
 
         var screenRequests: [BackdropLoadRequest] = []
         var requestSignatures: [CGDirectDisplayID: String] = [:]
-        for screen in screens {
-            let id = screenID(for: screen)
-            guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+        if requirements.shouldPreloadWallpapers {
+            for screen in screens {
+                let id = screen.displayID
+                guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+                    cachedWallpapers.removeValue(forKey: id)
+                    cachedWallpaperSignatures.removeValue(forKey: id)
+                    continue
+                }
+                let scale = max(1.0, screen.backingScaleFactor)
+                let maxPx = Int(max(screen.frame.width, screen.frame.height) * scale)
+                let sig = "\(url.path)|\(Int(screen.frame.width.rounded()))x\(Int(screen.frame.height.rounded()))@\(Int((scale * 100).rounded()))"
+                if cachedWallpaperSignatures[id] == sig, cachedWallpapers[id] != nil {
+                    continue
+                }
                 cachedWallpapers.removeValue(forKey: id)
                 cachedWallpaperSignatures.removeValue(forKey: id)
-                continue
+                requestSignatures[id] = sig
+                screenRequests.append(BackdropLoadRequest(displayID: id, url: url, maxPixelSize: maxPx, logicalSize: screen.frame.size))
             }
-            let scale = max(1.0, screen.backingScaleFactor)
-            let maxPx = Int(max(screen.frame.width, screen.frame.height) * scale)
-            let sig = "\(url.path)|\(Int(screen.frame.width.rounded()))x\(Int(screen.frame.height.rounded()))@\(Int((scale * 100).rounded()))"
-            if cachedWallpaperSignatures[id] == sig, cachedWallpapers[id] != nil {
-                continue
-            }
-            cachedWallpapers.removeValue(forKey: id)
-            cachedWallpaperSignatures.removeValue(forKey: id)
-            requestSignatures[id] = sig
-            screenRequests.append(BackdropLoadRequest(displayID: id, url: url, maxPixelSize: maxPx, logicalSize: screen.frame.size))
         }
 
         let customImageURL: URL?
         let customMaxPixel: Int
         let customKey: String?
-        if case .customImage(let path) = settings.coverBackground, !path.isEmpty {
+        if requirements.shouldPreloadCustomImage, case .customImage(let path) = settings.coverBackground, !path.isEmpty {
             let maxScreenPx =
                 screens.map {
                     Int(max($0.frame.width, $0.frame.height) * max(1.0, $0.backingScaleFactor))
@@ -864,14 +1013,20 @@ public final class MultiDisplayOverlayController {
     private func currentDisplayScaleFactors() -> [CGDirectDisplayID: CGFloat] {
         var map: [CGDirectDisplayID: CGFloat] = [:]
         for screen in NSScreen.screens {
-            map[screenID(for: screen)] = max(1.0, screen.backingScaleFactor)
+            map[screen.displayID] = max(1.0, screen.backingScaleFactor)
         }
         return map
     }
 
-    private func screenID(for screen: NSScreen) -> CGDirectDisplayID {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        return (screen.deviceDescription[key] as? NSNumber)?.uint32Value ?? 0
+    private func currentSplitTextureTargets() -> (sizes: [CGSize], scales: [CGFloat]) {
+        var sizes: [CGSize] = []
+        var scales: [CGFloat] = []
+        for screen in NSScreen.screens {
+            let bandHeight = CGFloat(SplitTextureSizing.bandHeight(for: Double(screen.frame.height)))
+            sizes.append(CGSize(width: screen.frame.width, height: bandHeight))
+            scales.append(max(1.0, screen.backingScaleFactor))
+        }
+        return (sizes, scales)
     }
 
     /// Captures all connected displays concurrently off `@MainActor` via ScreenCaptureKit

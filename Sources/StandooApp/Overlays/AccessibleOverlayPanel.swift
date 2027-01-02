@@ -1,4 +1,5 @@
 import AppKit
+import StandooCore
 import SwiftUI
 
 /// Shared NSPanel subclass supporting configurable keyboard focus, Escape handling,
@@ -52,23 +53,21 @@ public class AccessibleOverlayPanel: NSPanel {
 final class OverlayFocusCoordinator {
     static let shared = OverlayFocusCoordinator()
 
-    private var previousFrontmostApp: NSRunningApplication?
-    private var activeFocusedPanelIDs: Set<ObjectIdentifier> = []
+    private var tracker = OverlayFocusHandoffTracker<ObjectIdentifier, NSRunningApplication>()
 
     private init() {}
 
     func recordPreviousFrontmostAppIfNeeded() {
-        guard previousFrontmostApp == nil else { return }
-        guard let frontmost = NSWorkspace.shared.frontmostApplication else { return }
-        if frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
-            previousFrontmostApp = frontmost
-        }
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let isOwnApp = frontmost?.bundleIdentifier == Bundle.main.bundleIdentifier
+        tracker.recordPreviousFrontmostAppIfNeeded(frontmost, isOwnApp: isOwnApp)
     }
 
     func activateAndFocus(panel: AccessibleOverlayPanel, setInitialFocus: Bool = true) {
         guard panel.allowsKeyFocus else { return }
-        recordPreviousFrontmostAppIfNeeded()
-        activeFocusedPanelIDs.insert(ObjectIdentifier(panel))
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let isOwnApp = frontmost?.bundleIdentifier == Bundle.main.bundleIdentifier
+        tracker.focus(panelID: ObjectIdentifier(panel), frontmostApp: frontmost, isOwnApp: isOwnApp)
 
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -83,13 +82,18 @@ final class OverlayFocusCoordinator {
         }
     }
 
-    func releaseFocus(for panel: AccessibleOverlayPanel) {
-        let removed = activeFocusedPanelIDs.remove(ObjectIdentifier(panel))
-        guard removed != nil, activeFocusedPanelIDs.isEmpty else { return }
-        if let app = previousFrontmostApp, !app.isTerminated {
+    func releaseFocus(for panel: AccessibleOverlayPanel, restorePreviousApp: Bool = true) {
+        if let app = tracker.release(panelID: ObjectIdentifier(panel), restorePreviousApp: restorePreviousApp),
+            !app.isTerminated
+        {
             _ = app.activate(options: [])
         }
-        previousFrontmostApp = nil
+    }
+
+    func restorePreviousAppIfNeeded() {
+        if let app = tracker.restorePreviousAppIfIdle(), !app.isTerminated {
+            _ = app.activate(options: [])
+        }
     }
 }
 

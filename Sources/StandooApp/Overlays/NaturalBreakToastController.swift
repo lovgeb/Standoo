@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 public final class NaturalBreakToastController {
     private var panel: AccessibleOverlayPanel?
+    private var host: NSHostingView<NaturalBreakToastView>?
     private let dismissTimer = PausableDismissTimer()
     private let dismissProgressModel = PausableDismissProgressModel()
     private var token: UUID = UUID()
@@ -50,7 +51,19 @@ public final class NaturalBreakToastController {
             onHoverChanged: OverlayPanelFactory.makeHoverPauseHandler(for: dismissTimer)
         )
 
-        p.contentView = NSHostingView(rootView: view)
+        if let existingHost = host {
+            existingHost.rootView = view
+        } else {
+            let newHost = NSHostingView(rootView: view)
+            newHost.frame = NSRect(
+                x: 0,
+                y: 0,
+                width: cardWidth + shadowPadding * 2,
+                height: cardHeight + shadowPadding * 2
+            )
+            host = newHost
+            p.contentView = newHost
+        }
 
         let reduceMotion = MotionPolicy.shared.shouldReduceMotion(pauseAnimations: settings.pauseAnimations)
         if let screen = OverlayPanelFactory.activeScreen() {
@@ -65,7 +78,8 @@ public final class NaturalBreakToastController {
                 p,
                 targetFrame: targetFrame,
                 entryOffset: CGPoint(x: 22, y: 0),
-                reduceMotion: reduceMotion
+                reduceMotion: reduceMotion,
+                animateIfVisible: false
             )
         }
 
@@ -118,7 +132,7 @@ public final class NaturalBreakToastController {
 
 private struct NaturalBreakToastView: View {
     let decision: NaturalBreakDecision
-    @ObservedObject var progressModel: PausableDismissProgressModel
+    let progressModel: PausableDismissProgressModel
     let pauseAnimations: Bool
     let onUndo: () -> Void
     let onDismiss: () -> Void

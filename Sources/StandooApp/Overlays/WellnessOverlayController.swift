@@ -248,7 +248,7 @@ public final class WellnessOverlayController {
             return
         }
         if let window = overlayWindow {
-            let targetID = screenID(for: targetScreen)
+            let targetID = targetScreen.displayID
             if activeDisplayID != targetID {
                 hitTester.detach()
                 activeDisplayID = targetID
@@ -275,7 +275,7 @@ public final class WellnessOverlayController {
             return
         }
         if let window = overlayWindow {
-            let targetID = screenID(for: targetScreen)
+            let targetID = targetScreen.displayID
             let displayChanged = activeDisplayID != targetID
             if displayChanged {
                 hitTester.detach()
@@ -297,7 +297,7 @@ public final class WellnessOverlayController {
         if let main = NSScreen.main {
             return main
         }
-        if let activeID = activeDisplayID, let matched = NSScreen.screens.first(where: { screenID(for: $0) == activeID }) {
+        if let activeID = activeDisplayID, let matched = NSScreen.screens.first(where: { $0.displayID == activeID }) {
             return matched
         }
         return NSScreen.screens.first
@@ -309,7 +309,7 @@ public final class WellnessOverlayController {
             hideAll()
             return nil
         }
-        let targetID = screenID(for: targetScreen)
+        let targetID = targetScreen.displayID
         let window: FullScreenPassthroughWindow
 
         if let existing = overlayWindow {
@@ -572,11 +572,6 @@ public final class WellnessOverlayController {
             map[item.sourceId] = item
         }
         state.placements = map
-    }
-
-    private func screenID(for screen: NSScreen) -> CGDirectDisplayID {
-        let key = NSDeviceDescriptionKey("NSScreenNumber")
-        return (screen.deviceDescription[key] as? NSNumber)?.uint32Value ?? 0
     }
 
     // MARK: - SwiftUI Full-Screen Overlay Stage
