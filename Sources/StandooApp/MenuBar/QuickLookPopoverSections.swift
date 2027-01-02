@@ -231,8 +231,9 @@ struct QuickLookActionsSection: View {
     @State private var customBreakMessage: String = ""
 
     var body: some View {
-        let canPostponeNow = statePresentation.canPostpone && coordinator.canPostponeToday
+        let canPostponeNow = statePresentation.canPostpone && coordinator.canPostponeCurrentBreak
         let canSkipNow = statePresentation.canAdvanceSkip && coordinator.canAdvanceSkipToday
+        let isHardcoreLocked = coordinator.settings.skipDifficulty == .hardcore
         let postponeBadge = MenuBarStateFormatter.quotaBadge(remaining: coordinator.postponesRemainingToday)
         let skipBadge = MenuBarStateFormatter.quotaBadge(remaining: coordinator.advanceSkipsRemainingToday)
 
@@ -327,7 +328,9 @@ struct QuickLookActionsSection: View {
                     helpText: MenuBarStateFormatter.postponeHelpText(
                         minutes: 5,
                         remaining: coordinator.postponesRemainingToday,
-                        isStateEligible: statePresentation.canPostpone
+                        isStateEligible: statePresentation.canPostpone,
+                        remainingInCycle: coordinator.postponesRemainingInCurrentCycle,
+                        maxPerBreak: coordinator.maxPostponesPerBreak
                     ),
                     disabled: !canPostponeNow
                 ) {
@@ -343,7 +346,8 @@ struct QuickLookActionsSection: View {
                         helpText: MenuBarStateFormatter.advanceSkipHelpText(
                             remaining: coordinator.advanceSkipsRemainingToday,
                             penalty: penalty,
-                            isStateEligible: statePresentation.canAdvanceSkip
+                            isStateEligible: statePresentation.canAdvanceSkip,
+                            isHardcoreLocked: isHardcoreLocked
                         ),
                         disabled: !canSkipNow
                     ) {
@@ -357,7 +361,9 @@ struct QuickLookActionsSection: View {
                         helpText: MenuBarStateFormatter.postponeHelpText(
                             minutes: 15,
                             remaining: coordinator.postponesRemainingToday,
-                            isStateEligible: statePresentation.canPostpone
+                            isStateEligible: statePresentation.canPostpone,
+                            remainingInCycle: coordinator.postponesRemainingInCurrentCycle,
+                            maxPerBreak: coordinator.maxPostponesPerBreak
                         ),
                         disabled: !canPostponeNow
                     ) {

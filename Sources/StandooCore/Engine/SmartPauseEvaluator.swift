@@ -7,12 +7,23 @@ public final class SmartPauseEvaluator {
     private var wasEngagedLastTick: Bool = false
     public private(set) var isActiveEngagementOrCooldown: Bool = false
 
-    private var cachedExcludedMeetingArray: [String]?
-    private var cachedExcludedMeetingSet: Set<String> = []
-    private var cachedIgnoredMicArray: [String]?
-    private var cachedIgnoredMicSet: Set<String> = []
-    private var cachedExcludedRecordingArray: [String]?
-    private var cachedExcludedRecordingSet: Set<String> = []
+    private struct CachedStringSet {
+        private var cachedArray: [String]?
+        private var cachedSet: Set<String> = []
+
+        mutating func resolve(for values: [String], rebuildCount: inout Int) -> Set<String> {
+            if cachedArray != values {
+                cachedArray = values
+                cachedSet = Set(values)
+                rebuildCount += 1
+            }
+            return cachedSet
+        }
+    }
+
+    private var excludedMeetingCache = CachedStringSet()
+    private var ignoredMicCache = CachedStringSet()
+    private var excludedRecordingCache = CachedStringSet()
     public private(set) var exclusionSetRebuildCount: Int = 0
 
     public init() {}
@@ -83,7 +94,10 @@ public final class SmartPauseEvaluator {
         let hasCandidateMic = snapshot.isMicActive
         let hasCandidateCamera = settings.pauseOnCameraOnly && snapshot.isCameraActive
         if settings.pauseDuringMeetings && (hasCandidateMic || hasCandidateCamera) {
-            let excludedMeetingApps = excludedMeetingSet(for: settings.excludedMeetingBundleIDs)
+            let excludedMeetingApps = excludedMeetingCache.resolve(
+                for: settings.excludedMeetingBundleIDs,
+                rebuildCount: &exclusionSetRebuildCount
+            )
             let isFrontmostExcluded = snapshot.frontmostAppBundleID.map { excludedMeetingApps.contains($0) } ?? false
 
             let nonIgnoredMicActive: Bool
@@ -91,7 +105,10 @@ public final class SmartPauseEvaluator {
                 if snapshot.activeMicUIDs.isEmpty {
                     nonIgnoredMicActive = true
                 } else {
-                    let ignoredMics = ignoredMicSet(for: settings.ignoredMicUIDs)
+                    let ignoredMics = ignoredMicCache.resolve(
+                        for: settings.ignoredMicUIDs,
+                        rebuildCount: &exclusionSetRebuildCount
+                    )
                     nonIgnoredMicActive = snapshot.activeMicUIDs.contains { !ignoredMics.contains($0) }
                 }
             } else {
@@ -121,7 +138,10 @@ public final class SmartPauseEvaluator {
 
         let hasCandidateRecorder = !snapshot.activeScreenRecorderBundleIDs.isEmpty || snapshot.screenRecordingAppName != nil
         if settings.pauseDuringScreenRecording && hasCandidateRecorder {
-            let excludedRecorders = excludedRecordingSet(for: settings.excludedRecordingBundleIDs)
+            let excludedRecorders = excludedRecordingCache.resolve(
+                for: settings.excludedRecordingBundleIDs,
+                rebuildCount: &exclusionSetRebuildCount
+            )
             if !snapshot.activeScreenRecorderBundleIDs.isEmpty {
                 if snapshot.activeScreenRecorderBundleIDs.contains(where: { !excludedRecorders.contains($0) }) {
                     reasons.insert(.screenRecording)
@@ -155,7 +175,7 @@ public final class SmartPauseEvaluator {
             reasons.insert(.calendarEvent)
         }
 
-        if matchesDeepFocusRule(snapshot: snapshot, rules: settings.deepFocusRules) {
+        if matchesDeepFocusRule(snapshot: snapshot, rules: settings.deepFocusRules, includeWhenOpen: true) {
             reasons.insert(.deepFocusApp)
         }
 
@@ -172,8 +192,8 @@ public final class SmartPauseEvaluator {
         if !reasons.isDisjoint(with: SmartPauseReason.activeEngagementReasons) {
             return true
         }
-        if reasons.contains(.deepFocusApp) && matchesForegroundDeepFocusRule(snapshot: snapshot, rules: settings.deepFocusRules) {
-            return true
+        if reasons.contains(.deepFocusApp) {
+            return matchesDeepFocusRule(snapshot: snapshot, rules: settings.deepFocusRules, includeWhenOpen: false)
         }
         return false
     }
@@ -233,35 +253,15 @@ public final class SmartPauseEvaluator {
         isActiveEngagementOrCooldown = false
     }
 
-    private func matchesForegroundDeepFocusRule(
-        snapshot: ActivitySnapshot,
-        rules: [DeepFocusAppRule]
-    ) -> Bool {
-        for rule in rules {
-            switch rule.triggerMode {
-            case .whenOpen:
-                continue
-            case .foreground:
-                if snapshot.frontmostAppBundleID == rule.bundleIdentifier {
-                    return true
-                }
-            case .foregroundAndFullscreen:
-                if snapshot.frontmostAppBundleID == rule.bundleIdentifier && snapshot.isFrontmostFullscreen {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
     private func matchesDeepFocusRule(
         snapshot: ActivitySnapshot,
-        rules: [DeepFocusAppRule]
+        rules: [DeepFocusAppRule],
+        includeWhenOpen: Bool
     ) -> Bool {
         for rule in rules {
             switch rule.triggerMode {
             case .whenOpen:
-                if snapshot.runningAppBundleIDs.contains(rule.bundleIdentifier) {
+                if includeWhenOpen && snapshot.runningAppBundleIDs.contains(rule.bundleIdentifier) {
                     return true
                 }
             case .foreground:
@@ -275,32 +275,5 @@ public final class SmartPauseEvaluator {
             }
         }
         return false
-    }
-
-    private func excludedMeetingSet(for bundleIDs: [String]) -> Set<String> {
-        if cachedExcludedMeetingArray != bundleIDs {
-            cachedExcludedMeetingArray = bundleIDs
-            cachedExcludedMeetingSet = Set(bundleIDs)
-            exclusionSetRebuildCount += 1
-        }
-        return cachedExcludedMeetingSet
-    }
-
-    private func ignoredMicSet(for micUIDs: [String]) -> Set<String> {
-        if cachedIgnoredMicArray != micUIDs {
-            cachedIgnoredMicArray = micUIDs
-            cachedIgnoredMicSet = Set(micUIDs)
-            exclusionSetRebuildCount += 1
-        }
-        return cachedIgnoredMicSet
-    }
-
-    private func excludedRecordingSet(for bundleIDs: [String]) -> Set<String> {
-        if cachedExcludedRecordingArray != bundleIDs {
-            cachedExcludedRecordingArray = bundleIDs
-            cachedExcludedRecordingSet = Set(bundleIDs)
-            exclusionSetRebuildCount += 1
-        }
-        return cachedExcludedRecordingSet
     }
 }

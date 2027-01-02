@@ -390,6 +390,65 @@ public struct TimerPresentationModel: Equatable {
     public let canStartBreakNow: Bool
     public let canRestartCycle: Bool
 
+    private struct ActionCapabilities {
+        let canPostpone: Bool
+        let canAdvanceSkip: Bool
+        let canPause: Bool
+        let showsResume: Bool
+        let canStartBreakNow: Bool
+        let canRestartCycle: Bool
+    }
+
+    private static func actionCapabilities(for state: EngineState) -> ActionCapabilities {
+        switch state {
+        case .running, .preBreakWarning, .holdingForInput:
+            return ActionCapabilities(
+                canPostpone: true,
+                canAdvanceSkip: true,
+                canPause: true,
+                showsResume: false,
+                canStartBreakNow: true,
+                canRestartCycle: true
+            )
+        case .onBreak:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: false,
+                canStartBreakNow: false,
+                canRestartCycle: false
+            )
+        case .manualPaused:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: true,
+                canStartBreakNow: true,
+                canRestartCycle: true
+            )
+        case .smartPaused, .idleAway, .outsideOfficeHours:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: false,
+                canStartBreakNow: true,
+                canRestartCycle: true
+            )
+        case .stopped:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: true,
+                canStartBreakNow: true,
+                canRestartCycle: false
+            )
+        }
+    }
+
     public init(
         state: EngineState,
         secondsUntilNextBreak: Int,

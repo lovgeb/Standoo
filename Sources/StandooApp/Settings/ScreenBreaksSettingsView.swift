@@ -295,9 +295,13 @@ struct ScreenBreaksSettingsView: View {
                     SettingsRowDivider()
                     SettingsToggleRow(
                         title: "Allow Advance Skips",
-                        subtitle: "Skip an upcoming break ahead of time (-4 Screen Score each).",
+                        subtitle: coordinator.settings.skipDifficulty == .hardcore
+                            ? "Unavailable in Hardcore mode — breaks cannot be skipped."
+                            : "Skip an upcoming break ahead of time (-4 Screen Score each).",
                         isOn: $coordinator.settings.allowAdvanceSkip
                     )
+                    .disabled(coordinator.settings.skipDifficulty == .hardcore)
+                    .opacity(coordinator.settings.skipDifficulty == .hardcore ? 0.5 : 1.0)
                     if coordinator.settings.allowAdvanceSkip {
                         SettingsRowDivider()
                         SettingsStepperRow(
@@ -306,6 +310,8 @@ struct ScreenBreaksSettingsView: View {
                             range: 1...10,
                             formatValue: { "\($0)" }
                         )
+                        .disabled(coordinator.settings.skipDifficulty == .hardcore)
+                        .opacity(coordinator.settings.skipDifficulty == .hardcore ? 0.5 : 1.0)
                     }
                 }
             }

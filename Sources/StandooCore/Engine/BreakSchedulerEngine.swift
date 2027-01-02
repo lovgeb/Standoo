@@ -22,6 +22,7 @@ public final class BreakSchedulerEngine {
     public private(set) var statsRevision: Int = 0
     public private(set) var elapsedWorkSeconds: Int = 0
     public private(set) var completedBreaksInCycle: Int = 0
+    public private(set) var postponesUsedInCurrentCycle: Int = 0
     public private(set) var lastNaturalBreakDecision: NaturalBreakDecision?
 
     public let smartPauseEvaluator = SmartPauseEvaluator()
@@ -47,12 +48,19 @@ public final class BreakSchedulerEngine {
     private var wasLockedDuringIdle: Bool = false
     private var lastActiveWorkSecondsBeforeIdle: Int = 0
     private var messageRotationIndex: Int = 0
+    private struct PendingSkipRefund {
+        let timestamp: Date
+        let isAdvanceSkip: Bool
+    }
+
     private var currentActiveBreak: ActiveBreakSession?
     private var breakElapsedSeconds: Int = 0
     private var postponeExtensionSeconds: Int = 0
+    private var pendingSkipRefund: PendingSkipRefund?
 
     private static let maxSingleGapAwaySeconds = 12 * 3600
     public static let maxPostponeExtensionSeconds = 24 * 3600
+    public static let skipRefundWindowSeconds: TimeInterval = 300
 
     public init(
         settings: AppSettings = .default,
@@ -120,12 +128,24 @@ public final class BreakSchedulerEngine {
         max(0, settings.dailyAdvanceSkipLimit - dailyStats.advanceSkipsUsed)
     }
 
+    public var maxPostponesPerBreak: Int {
+        settings.skipDifficulty == .hardcore ? 1 : 2
+    }
+
+    public var postponesRemainingInCurrentCycle: Int {
+        max(0, maxPostponesPerBreak - postponesUsedInCurrentCycle)
+    }
+
     public var canPostponeToday: Bool {
         postponesRemainingToday > 0
     }
 
+    public var canPostponeCurrentBreak: Bool {
+        canPostponeToday && postponesRemainingInCurrentCycle > 0
+    }
+
     public var canAdvanceSkipToday: Bool {
-        settings.allowAdvanceSkip && advanceSkipsRemainingToday > 0
+        settings.skipDifficulty != .hardcore && settings.allowAdvanceSkip && advanceSkipsRemainingToday > 0
     }
 
     public func syncDayIfNeeded(now: Date) {
@@ -299,10 +319,11 @@ public final class BreakSchedulerEngine {
     public func postponeBreak(by seconds: Int, now: Date = Date()) -> [EngineEffect] {
         guard !isStopped, !isOnBreak, seconds > 0 else { return [] }
         syncDayIfNeeded(now: now)
-        guard canPostponeToday else { return [] }
+        guard canPostponeCurrentBreak else { return [] }
 
         let clampedSeconds = URLCommandParser.clamp(seconds, to: URLCommandParser.postponeSecondsRange)
         dailyStats.postponesUsed += 1
+        postponesUsedInCurrentCycle += 1
         dailyStats.breakHistory.append(
             BreakEventRecord(
                 timestamp: now,
@@ -324,7 +345,7 @@ public final class BreakSchedulerEngine {
         guard !isStopped, seconds > 0, let active = currentActiveBreak else { return [] }
         syncDayIfNeeded(now: now)
         guard !active.isPreview, !active.isCustom, !active.kind.isPlanned else { return [] }
-        guard active.canSkip, canPostponeToday else { return [] }
+        guard active.canSkip, canPostponeCurrentBreak else { return [] }
 
         let clampedSeconds = URLCommandParser.clamp(seconds, to: URLCommandParser.postponeSecondsRange)
         currentActiveBreak = nil
@@ -332,6 +353,7 @@ public final class BreakSchedulerEngine {
         state = .running
 
         dailyStats.postponesUsed += 1
+        postponesUsedInCurrentCycle += 1
         dailyStats.breakHistory.append(
             BreakEventRecord(
                 timestamp: now,
@@ -347,12 +369,7 @@ public final class BreakSchedulerEngine {
         preBreakBannerShownForCycle = false
         overtimeNudgeShownForCycle = false
 
-        var effects: [EngineEffect] = [
-            .endBreakOverlay(completed: false, kind: active.kind)
-        ]
-        appendBreakEndAutomations(for: active, to: &effects)
-        effects.append(.statsUpdated)
-        return effects
+        return nonCompletedBreakEndEffects(for: active)
     }
 
     public func advanceSkipNextBreak(now: Date = Date()) -> [EngineEffect] {
@@ -362,6 +379,7 @@ public final class BreakSchedulerEngine {
 
         let kind = nextBreakKind
         dailyStats.advanceSkipsUsed += 1
+        pendingSkipRefund = PendingSkipRefund(timestamp: now, isAdvanceSkip: true)
         dailyStats.breakHistory.append(
             BreakEventRecord(
                 timestamp: now,
@@ -406,6 +424,7 @@ public final class BreakSchedulerEngine {
         } else {
             dailyStats.skippedBreaks += 1
             completedBreaksInCycle += 1
+            pendingSkipRefund = PendingSkipRefund(timestamp: now, isAdvanceSkip: false)
         }
         dailyStats.breakHistory.append(
             BreakEventRecord(
@@ -417,12 +436,7 @@ public final class BreakSchedulerEngine {
             )
         )
         resetWorkCycleProgress(resetSessionSeconds: false)
-        var effects: [EngineEffect] = [
-            .endBreakOverlay(completed: false, kind: active.kind)
-        ]
-        appendBreakEndAutomations(for: active, to: &effects)
-        effects.append(.statsUpdated)
-        return effects
+        return nonCompletedBreakEndEffects(for: active)
     }
 
     public func endBreakEarly(now: Date = Date()) -> [EngineEffect] {
@@ -486,7 +500,7 @@ public final class BreakSchedulerEngine {
             )
             active.canSkip = caps.canSkip
             active.skipUnlockRemaining = caps.skipUnlockRemaining
-            active.canPostpone = !active.isPreview && !active.isCustom && !active.kind.isPlanned && canPostponeToday
+            active.canPostpone = !active.isPreview && !active.isCustom && !active.kind.isPlanned && canPostponeCurrentBreak
             if !active.isCustom && !active.isPreview {
                 let progress = Double(breakElapsedSeconds) / Double(max(1, active.totalDuration))
                 active.canEndEarly = settings.skipDifficulty != .hardcore && settings.allowEndBreakEarly && progress >= settings.endBreakEarlyRatio
@@ -566,8 +580,8 @@ public final class BreakSchedulerEngine {
                 let breakEffects = startPlannedBreakNow(item, remainingSeconds: remaining, now: now)
                 effects.append(contentsOf: breakEffects)
                 return effects
-            case .autoCompleted:
-                effects.append(.statsUpdated)
+            case .autoCompleted(let item):
+                recordAutoCompletedPlannedBreak(item, now: now, effects: &effects)
             case .deferred, .none:
                 break
             }
@@ -732,19 +746,21 @@ extension BreakSchedulerEngine {
             effects.append(.hidePreBreakHUD)
             effects.append(.updateCursorCountdown(secondsRemaining: nil))
             return true
-        } else if let startedIdle = idleStartDate {
-            // Returning from tracked idle (possibly including a sleep gap).
-            if isSleepGap {
-                creditAwayPlannedBreaks(
-                    now: now,
-                    cappedAwayDelta: cappedAwayDelta,
-                    awayInterval: awayInterval,
-                    awayState: .hardAway,
-                    smartPause: smartPause,
-                    effects: &effects
-                )
-            }
+        }
 
+        if isSleepGap {
+            creditAwayPlannedBreaks(
+                now: now,
+                cappedAwayDelta: cappedAwayDelta,
+                awayInterval: awayInterval,
+                awayState: .hardAway,
+                smartPause: smartPause,
+                effects: &effects
+            )
+        }
+
+        if let startedIdle = idleStartDate {
+            // Returning from tracked idle (possibly including a sleep gap).
             let totalIdle = min(Self.maxSingleGapAwaySeconds, max(0, Int(now.timeIntervalSince(startedIdle))))
             let wasLocked = wasLockedDuringIdle || isSleepGap
             idleStartDate = nil
@@ -767,15 +783,6 @@ extension BreakSchedulerEngine {
             }
         } else if isSleepGap {
             // Woke from a sleep gap (> 60s) directly into an awake tick with idleStartDate == nil.
-            creditAwayPlannedBreaks(
-                now: now,
-                cappedAwayDelta: cappedAwayDelta,
-                awayInterval: awayInterval,
-                awayState: .hardAway,
-                smartPause: smartPause,
-                effects: &effects
-            )
-
             if cappedAwayDelta >= settings.naturalBreakIdleThresholdSeconds {
                 let priorWork = elapsedWorkSeconds
                 applyNaturalBreakClassification(
@@ -845,9 +852,51 @@ extension BreakSchedulerEngine {
             plannedBreaks: settings.plannedBreaks,
             calendar: calendar
         )
-        if case .autoCompleted = planEval {
-            effects.append(.statsUpdated)
+        if case .autoCompleted(let item) = planEval {
+            recordAutoCompletedPlannedBreak(item, now: now, effects: &effects)
         }
+    }
+
+    private func recordAutoCompletedPlannedBreak(
+        _ item: PlannedBreak,
+        now: Date,
+        effects: inout [EngineEffect]
+    ) {
+        dailyStats.completedBreaks += 1
+        dailyStats.breakHistory.append(
+            BreakEventRecord(
+                timestamp: now,
+                kindKey: BreakKind.planned(id: item.id, name: item.name, icon: item.icon).kindKey,
+                title: item.name,
+                durationSeconds: item.durationSeconds,
+                outcome: .completed
+            )
+        )
+        effects.append(.statsUpdated)
+    }
+
+    private func refundRecentSkipIfEligible(at referenceDate: Date) {
+        guard let pending = pendingSkipRefund else { return }
+        let elapsed = referenceDate.timeIntervalSince(pending.timestamp)
+        if elapsed >= 0 && elapsed <= Self.skipRefundWindowSeconds {
+            if pending.isAdvanceSkip {
+                dailyStats.advanceSkipsUsed = max(0, dailyStats.advanceSkipsUsed - 1)
+            } else {
+                dailyStats.skippedBreaks = max(0, dailyStats.skippedBreaks - 1)
+            }
+            pendingSkipRefund = nil
+        } else if elapsed > Self.skipRefundWindowSeconds {
+            pendingSkipRefund = nil
+        }
+    }
+
+    private func nonCompletedBreakEndEffects(for active: ActiveBreakSession) -> [EngineEffect] {
+        var effects: [EngineEffect] = [
+            .endBreakOverlay(completed: false, kind: active.kind)
+        ]
+        appendBreakEndAutomations(for: active, to: &effects)
+        effects.append(.statsUpdated)
+        return effects
     }
 
     private func applyNaturalBreakClassification(
@@ -869,6 +918,8 @@ extension BreakSchedulerEngine {
             if priorElapsedWorkSeconds >= 60 {
                 dailyStats.completedSessionLengths.append(priorElapsedWorkSeconds)
             }
+            let awayStartDate = now.addingTimeInterval(-TimeInterval(idleDurationSeconds))
+            refundRecentSkipIfEligible(at: awayStartDate)
             resetWorkCycleProgress(resetSessionSeconds: true)
         }
         if settings.showNaturalBreakToast {
@@ -914,7 +965,7 @@ extension BreakSchedulerEngine {
             canSkip: caps.canSkip,
             skipUnlockRemaining: caps.skipUnlockRemaining,
             canEndEarly: kind.isCustom || isPreview,
-            canPostpone: !isPreview && !kind.isCustom && !kind.isPlanned && canPostponeToday,
+            canPostpone: !isPreview && !kind.isCustom && !kind.isPlanned && canPostponeCurrentBreak,
             savedWorkSecondsBeforeCustom: savedWorkSeconds,
             isPreview: isPreview,
             isTriggeredByURL: isExternalURL,
@@ -987,6 +1038,7 @@ extension BreakSchedulerEngine {
                 dailyStats.completedSessionLengths.append(dailyStats.currentSessionSeconds)
             }
             dailyStats.completedBreaks += 1
+            refundRecentSkipIfEligible(at: now)
             switch active.kind {
             case .short:
                 dailyStats.shortBreaksCompleted += 1
@@ -1070,6 +1122,7 @@ extension BreakSchedulerEngine {
     private func resetWorkCycleProgress(resetSessionSeconds: Bool) {
         elapsedWorkSeconds = 0
         postponeExtensionSeconds = 0
+        postponesUsedInCurrentCycle = 0
         if resetSessionSeconds && dailyStats.currentSessionSeconds != 0 {
             dailyStats.currentSessionSeconds = 0
         }
@@ -1090,6 +1143,8 @@ extension BreakSchedulerEngine {
             dailyStats = DailyStats(dateKey: dayContext.dateKey)
             completedBreaksInCycle = 0
             postponeExtensionSeconds = 0
+            postponesUsedInCurrentCycle = 0
+            pendingSkipRefund = nil
         }
         plannedBreakScheduler.resetDayIfNeeded(for: now, calendar: calendar, dayContext: dayContext)
     }

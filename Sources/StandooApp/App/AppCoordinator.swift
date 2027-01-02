@@ -91,8 +91,7 @@ public final class AppCoordinator {
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var hasShownCorruptSettingsAlert = false
     @ObservationIgnored private var isReconcilingPreset = false
-    @ObservationIgnored private var lastURLCommandDate: Date?
-    @ObservationIgnored private let urlCommandCooldownSeconds: TimeInterval = 2.0
+    @ObservationIgnored private var urlCommandDeduplicator = URLCommandDeduplicator(windowSeconds: 1.0)
     @ObservationIgnored private var previewBreakStyleOverride: BreakScreenStyle?
     @ObservationIgnored private var lastSyncedStatsRevision: Int = -1
     @ObservationIgnored private var cachedExcludedMeetingBundleIDs: Set<String> = []
@@ -187,7 +186,10 @@ public final class AppCoordinator {
     }
 
     public var canPostponeToday: Bool { engine.canPostponeToday }
+    public var canPostponeCurrentBreak: Bool { engine.canPostponeCurrentBreak }
     public var postponesRemainingToday: Int { engine.postponesRemainingToday }
+    public var postponesRemainingInCurrentCycle: Int { engine.postponesRemainingInCurrentCycle }
+    public var maxPostponesPerBreak: Int { engine.maxPostponesPerBreak }
     public var canAdvanceSkipToday: Bool { engine.canAdvanceSkipToday }
     public var advanceSkipsRemainingToday: Int { engine.advanceSkipsRemainingToday }
 
@@ -196,7 +198,11 @@ public final class AppCoordinator {
             canPostponeToday: engine.canPostponeToday,
             postponesRemainingToday: engine.postponesRemainingToday,
             canAdvanceSkipToday: engine.canAdvanceSkipToday,
-            advanceSkipsRemainingToday: engine.advanceSkipsRemainingToday
+            advanceSkipsRemainingToday: engine.advanceSkipsRemainingToday,
+            canPostponeCurrentBreak: engine.canPostponeCurrentBreak,
+            postponesRemainingInCurrentCycle: engine.postponesRemainingInCurrentCycle,
+            maxPostponesPerBreak: engine.maxPostponesPerBreak,
+            isAdvanceSkipLockedByHardcore: settings.skipDifficulty == .hardcore
         )
     }
 
@@ -486,40 +492,36 @@ public final class AppCoordinator {
         guard let cmd = URLCommandParser.parse(url) else { return }
 
         let now = Date()
-        if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
+        guard urlCommandDeduplicator.shouldAllow(cmd, at: now) else {
             return
         }
-        lastURLCommandDate = now
 
-        let confirmed: Bool
-        if isPrivilegedURLCommand(cmd) {
-            if settings.confirmPrivilegedURLActions {
-                guard confirmURLCommand(cmd) else { return }
-                confirmed = true
-            } else {
-                confirmed = false
-            }
-        } else {
-            confirmed = false
+        if isPrivilegedURLCommand(cmd), settings.confirmPrivilegedURLActions {
+            guard confirmURLCommand(cmd) else { return }
         }
+        let allowSideEffects = settings.allowURLTriggeredAutomations
 
         switch cmd {
         case .startNextBreak:
-            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .startLongBreak:
-            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .startStandBreak:
-            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .startCustomBreak(let seconds, let message):
-            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: confirmed)
+            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .pause(let seconds):
             pauseManual(for: seconds)
+        case .togglePause:
+            togglePauseOrResume()
         case .postpone(let seconds):
             postponeBreak(by: seconds)
         case .resume:
             resumeManual()
         case .skip:
             skipOrAdvanceSkip()
+        case .endBreak:
+            endBreakEarly()
         case .restart:
             restartCycle()
         case .openSettings(let tab):
@@ -539,15 +541,9 @@ public final class AppCoordinator {
                 "preview-wellness", "wellness-preview",
                 "hide-wellness", "onboarding",
                 "preview-break", "break-preview",
-                "end-break", "hide-break"
+                "hide-break"
             ]
             guard previewVerbs.contains(verb) else { return false }
-
-            let now = Date()
-            if let last = lastURLCommandDate, now.timeIntervalSince(last) < urlCommandCooldownSeconds {
-                return true
-            }
-            lastURLCommandDate = now
 
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
 
@@ -590,7 +586,7 @@ public final class AppCoordinator {
                 previewBreakScreen(mode: mode)
                 return true
 
-            case "end-break", "hide-break":
+            case "hide-break":
                 if settings.confirmPrivilegedURLActions {
                     guard confirmURLCommand(.skip) else { return true }
                 }
@@ -609,7 +605,7 @@ public final class AppCoordinator {
     private func isPrivilegedURLCommand(_ command: StandooCommand) -> Bool {
         switch command {
         case .startNextBreak, .startLongBreak, .startStandBreak, .startCustomBreak,
-            .pause, .postpone, .resume, .skip, .restart:
+            .pause, .togglePause, .postpone, .resume, .skip, .endBreak, .restart:
             return true
         case .openSettings, .toggleQuickLook:
             return false
@@ -634,12 +630,16 @@ public final class AppCoordinator {
                 return "Pause Standoo for \(seconds)s."
             }
             return "Pause Standoo indefinitely."
+        case .togglePause:
+            return "Toggle Standoo pause state."
         case .postpone(let seconds):
             return "Postpone the current or upcoming break by \(seconds)s."
         case .resume:
             return "Resume Standoo."
         case .skip:
             return "Skip the current or upcoming break."
+        case .endBreak:
+            return "End the current break early if allowed."
         case .restart:
             return "Restart the current break cycle."
         case .openSettings(let tab):

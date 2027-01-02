@@ -3,19 +3,34 @@ import Foundation
 public struct PreBreakCapabilities: Equatable {
     public let canPostponeToday: Bool
     public let postponesRemainingToday: Int
+    public let canPostponeCurrentBreak: Bool
+    public let postponesRemainingInCurrentCycle: Int
+    public let maxPostponesPerBreak: Int
     public let canAdvanceSkipToday: Bool
     public let advanceSkipsRemainingToday: Int
+    public let isAdvanceSkipLockedByHardcore: Bool
 
     public init(
         canPostponeToday: Bool,
         postponesRemainingToday: Int,
         canAdvanceSkipToday: Bool,
-        advanceSkipsRemainingToday: Int
+        advanceSkipsRemainingToday: Int,
+        canPostponeCurrentBreak: Bool? = nil,
+        postponesRemainingInCurrentCycle: Int? = nil,
+        maxPostponesPerBreak: Int = 2,
+        isAdvanceSkipLockedByHardcore: Bool = false
     ) {
+        let clampedDailyPostpones = max(0, postponesRemainingToday)
+        let clampedMaxPerBreak = max(0, maxPostponesPerBreak)
+        let clampedCyclePostpones = max(0, postponesRemainingInCurrentCycle ?? clampedDailyPostpones)
         self.canPostponeToday = canPostponeToday
-        self.postponesRemainingToday = max(0, postponesRemainingToday)
-        self.canAdvanceSkipToday = canAdvanceSkipToday
+        self.postponesRemainingToday = clampedDailyPostpones
+        self.canPostponeCurrentBreak = canPostponeCurrentBreak ?? (canPostponeToday && clampedCyclePostpones > 0)
+        self.postponesRemainingInCurrentCycle = clampedCyclePostpones
+        self.maxPostponesPerBreak = clampedMaxPerBreak
+        self.canAdvanceSkipToday = isAdvanceSkipLockedByHardcore ? false : canAdvanceSkipToday
         self.advanceSkipsRemainingToday = max(0, advanceSkipsRemainingToday)
+        self.isAdvanceSkipLockedByHardcore = isAdvanceSkipLockedByHardcore
     }
 }
 
@@ -108,8 +123,14 @@ public enum MenuBarStateFormatter {
         "Skip Next Break (-\(penalty) Score · \(quotaBadge(remaining: remaining)))"
     }
 
-    /// Formats a tooltip explaining postpone availability and remaining daily quota.
-    public static func postponeHelpText(minutes: Int, remaining: Int, isStateEligible: Bool) -> String {
+    /// Formats a tooltip explaining postpone availability, per-break cap, and remaining daily quota.
+    public static func postponeHelpText(
+        minutes: Int,
+        remaining: Int,
+        isStateEligible: Bool,
+        remainingInCycle: Int? = nil,
+        maxPerBreak: Int? = nil
+    ) -> String {
         let clampedRemaining = max(0, remaining)
         if !isStateEligible {
             return "Postpone is only available while focus timer is running."
@@ -117,19 +138,27 @@ public enum MenuBarStateFormatter {
         if clampedRemaining == 0 {
             return "Daily postpone limit reached (0 remaining today)."
         }
+        if let remainingInCycle, remainingInCycle <= 0 {
+            let cap = max(1, maxPerBreak ?? 2)
+            return "Per-break postpone limit reached (max \(cap) per break)."
+        }
         let noun = clampedRemaining == 1 ? "postpone" : "postpones"
         return "Postpone next break by \(minutes) minutes (\(clampedRemaining) \(noun) left today)."
     }
 
-    /// Formats a tooltip explaining advance-skip penalty, availability, and remaining daily quota.
+    /// Formats a tooltip explaining advance-skip penalty, Hardcore lock, availability, and remaining daily quota.
     public static func advanceSkipHelpText(
         remaining: Int,
         penalty: Int = ScreenScoreCalculator.advanceSkipPenalty,
-        isStateEligible: Bool
+        isStateEligible: Bool,
+        isHardcoreLocked: Bool = false
     ) -> String {
         let clampedRemaining = max(0, remaining)
         if !isStateEligible {
             return "Skip is only available while focus timer is running."
+        }
+        if isHardcoreLocked {
+            return "Skipping is locked in Hardcore mode."
         }
         if clampedRemaining == 0 {
             return "Daily advance-skip limit reached (0 remaining today). Each skip deducts \(penalty) from Screen Score."

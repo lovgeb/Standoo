@@ -154,6 +154,7 @@ final class WellnessAndURLCommandTests: XCTestCase {
         XCTAssertEqual(decoded.shortBreakSeconds, 30)
         XCTAssertFalse(decoded.enableURLSchemeControl)
         XCTAssertTrue(decoded.confirmPrivilegedURLActions)
+        XCTAssertTrue(decoded.allowURLTriggeredAutomations)
     }
 
     func testPreviewRoutesAreRejectedByURLCommandParserAndSharedHelpers() {
@@ -162,7 +163,6 @@ final class WellnessAndURLCommandTests: XCTestCase {
             "standoo://hide-wellness",
             "standoo://onboarding",
             "standoo://preview-break?mode=split",
-            "standoo://end-break",
             "standoo://hide-break"
         ]
         for raw in previewURLs {
