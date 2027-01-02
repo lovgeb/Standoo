@@ -279,5 +279,13 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
 
         let customDone = WellnessAnnouncementFormatter.customReminderCheckedOffAnnouncement(title: "Drink Water")
         XCTAssertTrue(customDone.lowercased().contains("done"))
+
+        let persistentAnnouncement = WellnessAnnouncementFormatter.arrivalAnnouncement(
+            title: "Drink Water",
+            message: "Hydrate now",
+            interactiveHint: WellnessAnnouncementFormatter.persistentReminderInteractiveHint
+        )
+        XCTAssertTrue(persistentAnnouncement.lowercased().contains("focus overlay shortcut"))
+        XCTAssertFalse(persistentAnnouncement.lowercased().contains("escape"))
     }
 }

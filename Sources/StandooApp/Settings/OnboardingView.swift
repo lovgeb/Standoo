@@ -389,10 +389,11 @@ struct OnboardingView: View {
                     cue: .blink
                 ) {
                     BlinkChoreographyView(
-                        forPreview: true,
-                        isPlaying: focusedWellnessDemo == 0 && !motionPolicy.shouldReduceMotion,
-                        scale: 0.85,
-                        playsAudio: false
+                        config: .preview(
+                            isPlaying: focusedWellnessDemo == 0 && !motionPolicy.shouldReduceMotion,
+                            scale: 0.85,
+                            sound: .waterDrop
+                        )
                     )
                 }
 
@@ -405,10 +406,11 @@ struct OnboardingView: View {
                     cue: .posture
                 ) {
                     PostureChoreographyView(
-                        forPreview: true,
-                        isPlaying: focusedWellnessDemo == 1 && !motionPolicy.shouldReduceMotion,
-                        scale: 0.68,
-                        playsAudio: false
+                        config: .preview(
+                            isPlaying: focusedWellnessDemo == 1 && !motionPolicy.shouldReduceMotion,
+                            scale: 0.68,
+                            sound: .gentlePulse
+                        )
                     )
                 }
 
@@ -421,11 +423,12 @@ struct OnboardingView: View {
                     cue: .standUp
                 ) {
                     StandUpChoreographyView(
-                        forPreview: true,
-                        isPlaying: focusedWellnessDemo == 2 && !motionPolicy.shouldReduceMotion,
-                        scale: 0.64,
-                        showsCheckOff: false,
-                        playsAudio: false
+                        config: .preview(
+                            isPlaying: focusedWellnessDemo == 2 && !motionPolicy.shouldReduceMotion,
+                            scale: 0.64,
+                            sound: .softChime
+                        ),
+                        showsCheckOff: false
                     )
                 }
             }

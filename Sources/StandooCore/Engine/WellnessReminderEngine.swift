@@ -257,6 +257,63 @@ public final class WellnessReminderEngine {
         return outcome
     }
 
+    /// Materializes overdue reminders from a `.showNow` away-return outcome into due reminders
+    /// and resets their elapsed counters so each overdue reminder presents once gracefully.
+    public func consumeOverdueReminders(
+        _ overdue: [ReminderReturnPlan.Overdue],
+        config: WellnessConfig,
+        now: Date
+    ) -> [DueWellnessReminder] {
+        guard !overdue.isEmpty else { return [] }
+        let overdueIDs = Set(overdue.map(\.sourceId))
+        var due: [DueWellnessReminder] = []
+
+        for descriptor in Self.builtInDescriptors where overdueIDs.contains(descriptor.sourceId) {
+            let builtInConfig = config[keyPath: descriptor.keyPath]
+            guard builtInConfig.isEnabled else { continue }
+            elapsedBySourceID[descriptor.sourceId] = 0
+            let cue: String?
+            switch descriptor.kind {
+            case .blink:
+                cue = nextBlinkCue()
+            case .posture:
+                cue = nextPostureCue()
+            case .standUp:
+                let prompt = nextStandUpPrompt()
+                cue = "\(prompt.headline): \(prompt.instruction)"
+            case .custom:
+                cue = nil
+            }
+            due.append(
+                DueWellnessReminder(
+                    sourceId: descriptor.sourceId,
+                    kind: descriptor.kind,
+                    title: descriptor.title,
+                    message: builtInConfig.message,
+                    symbolName: descriptor.symbolName,
+                    sound: builtInConfig.sound,
+                    size: builtInConfig.size,
+                    position: builtInConfig.position,
+                    staysUntilCheckedOff: false,
+                    triggeredAt: now,
+                    ergonomicCue: cue
+                )
+            )
+        }
+
+        for custom in config.customReminders.prefix(WellnessConfig.maxCustomReminders) where custom.isEnabled {
+            let sid = "custom.\(custom.id.uuidString)"
+            guard overdueIDs.contains(sid) else { continue }
+            elapsedBySourceID[sid] = 0
+            if custom.staysUntilCheckedOff {
+                pendingCheckOffIDs.insert(sid)
+            }
+            due.append(custom.toDueReminder(sourceId: sid, triggeredAt: now))
+        }
+
+        return finalizeBatch(due, now: now)
+    }
+
     /// Backward-compatible 4-argument tick (without pre-break avoidance countdown).
     public func tick(
         now: Date,

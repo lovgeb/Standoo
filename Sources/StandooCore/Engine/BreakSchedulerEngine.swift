@@ -738,18 +738,17 @@ extension BreakSchedulerEngine {
             wasLockedDuringIdle = false
 
             if totalIdle >= settings.naturalBreakIdleThresholdSeconds {
-                if TimeInterval(totalIdle) >= ReminderGathering.sessionResetThresholdSeconds {
-                    _ = wellnessEngine.handleReturnFromAway(
-                        awayDurationSeconds: TimeInterval(totalIdle),
-                        config: settings.wellness,
-                        now: now
-                    )
-                }
                 applyNaturalBreakClassification(
                     idleDurationSeconds: totalIdle,
                     wasScreenLocked: wasLocked,
                     priorElapsedWorkSeconds: lastActiveWorkSecondsBeforeIdle,
                     now: now,
+                    effects: &effects
+                )
+                handleWellnessReturnFromAway(
+                    awayDurationSeconds: TimeInterval(totalIdle),
+                    now: now,
+                    smartPause: smartPause,
                     effects: &effects
                 )
             }
@@ -774,8 +773,45 @@ extension BreakSchedulerEngine {
                     effects: &effects
                 )
             }
+            handleWellnessReturnFromAway(
+                awayDurationSeconds: TimeInterval(cappedAwayDelta),
+                now: now,
+                smartPause: smartPause,
+                effects: &effects
+            )
         }
         return false
+    }
+
+    private func handleWellnessReturnFromAway(
+        awayDurationSeconds: TimeInterval,
+        now: Date,
+        smartPause: (reasons: Set<SmartPauseReason>, cooldownRemaining: Int?),
+        effects: inout [EngineEffect]
+    ) {
+        let outcome = wellnessEngine.handleReturnFromAway(
+            awayDurationSeconds: awayDurationSeconds,
+            config: settings.wellness,
+            now: now
+        )
+        guard case .showNow(let overdue) = outcome, !overdue.isEmpty else { return }
+
+        let isSmartPaused = !smartPause.reasons.isEmpty || (smartPause.cooldownRemaining ?? 0) > 0
+        guard !isSmartPaused else { return }
+
+        let remaining = effectiveIntervalTargetSeconds - elapsedWorkSeconds
+        let avoidance = max(0, settings.wellness.preBreakAvoidanceSeconds)
+        let isPreBreakSuppressed = avoidance > 0 && remaining >= 0 && remaining <= avoidance
+        guard !isPreBreakSuppressed else { return }
+
+        let due = wellnessEngine.consumeOverdueReminders(
+            overdue,
+            config: settings.wellness,
+            now: now
+        )
+        if !due.isEmpty {
+            effects.append(.showWellnessReminders(due))
+        }
     }
 
     private func creditAwayPlannedBreaks(

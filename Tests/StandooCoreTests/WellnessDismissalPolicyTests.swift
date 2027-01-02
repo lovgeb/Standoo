@@ -103,6 +103,102 @@ final class WellnessDismissalPolicyTests: XCTestCase {
         XCTAssertEqual(state.handleManualDismiss(), .none)
     }
 
+    func testLifecycleStateKeyboardFocusPauseOverlapAndResume() {
+        let plan = WellnessDismissalPlan(
+            shouldAutoDismiss: true,
+            displayDurationSeconds: 6.0,
+            shouldReduceMotion: false
+        )
+        var state = WellnessEntryLifecycleState(staysUntilCheckedOff: false, plan: plan)
+
+        // Keyboard focus after 2s -> pauses timer with 4s remaining
+        XCTAssertEqual(state.handleKeyboardFocusChanged(true, elapsedSinceSchedule: 2.0), .pauseTimer)
+        XCTAssertTrue(state.isKeyboardFocused)
+        XCTAssertTrue(state.isInteractionPaused)
+        XCTAssertEqual(state.remainingAutoDismissSeconds, 4.0, accuracy: 0.001)
+
+        // Pointer hover starts while already focused -> stays paused without re-subtracting elapsed time
+        XCTAssertEqual(state.handleHoverChanged(true, elapsedSinceSchedule: 1.5), .none)
+        XCTAssertEqual(state.remainingAutoDismissSeconds, 4.0, accuracy: 0.001)
+
+        // Keyboard focus ends while still hovered -> stays paused
+        XCTAssertEqual(state.handleKeyboardFocusChanged(false), .none)
+        XCTAssertFalse(state.isKeyboardFocused)
+        XCTAssertTrue(state.isInteractionPaused)
+
+        // Pointer hover ends -> both inactive -> resumes with 4s remaining
+        XCTAssertEqual(state.handleHoverChanged(false), .resumeTimer(4.0))
+        XCTAssertFalse(state.isInteractionPaused)
+
+        // Focus again and timer expires while focused -> defers exit until focus ends
+        XCTAssertEqual(state.handleKeyboardFocusChanged(true, elapsedSinceSchedule: 1.0), .pauseTimer)
+        XCTAssertEqual(state.handleAutoDismissTimerFired(), .none)
+        XCTAssertTrue(state.autoDismissExpiredWhileHovered)
+        XCTAssertFalse(state.isExiting)
+
+        // Releasing focus triggers immediate exit
+        XCTAssertEqual(state.handleKeyboardFocusChanged(false), .triggerExit)
+        XCTAssertTrue(state.isExiting)
+    }
+
+    func testWellnessAudioBatchPolicySelectsAtMostOneAudioSource() {
+        let now = Date()
+        let blink = DueWellnessReminder(
+            sourceId: WellnessReminderEngine.blinkSourceID,
+            kind: .blink,
+            title: "Blink",
+            message: "",
+            symbolName: "eye",
+            sound: .waterDrop,
+            size: .medium,
+            position: .topCenter,
+            staysUntilCheckedOff: false,
+            triggeredAt: now
+        )
+        let posture = DueWellnessReminder(
+            sourceId: WellnessReminderEngine.postureSourceID,
+            kind: .posture,
+            title: "Posture",
+            message: "",
+            symbolName: "figure.seated.side",
+            sound: .gentlePulse,
+            size: .medium,
+            position: .topCenter,
+            staysUntilCheckedOff: false,
+            triggeredAt: now
+        )
+        let silentBlink = DueWellnessReminder(
+            sourceId: WellnessReminderEngine.blinkSourceID,
+            kind: .blink,
+            title: "Blink",
+            message: "",
+            symbolName: "eye",
+            sound: .none,
+            size: .medium,
+            position: .topCenter,
+            staysUntilCheckedOff: false,
+            triggeredAt: now
+        )
+
+        XCTAssertEqual(
+            WellnessAudioBatchPolicy.selectAudioSourceID(for: [blink, posture], playsAudio: true),
+            WellnessReminderEngine.blinkSourceID
+        )
+        XCTAssertEqual(
+            WellnessAudioBatchPolicy.selectAudioSourceID(for: [silentBlink, posture], playsAudio: true),
+            WellnessReminderEngine.postureSourceID
+        )
+        XCTAssertNil(
+            WellnessAudioBatchPolicy.selectAudioSourceID(for: [blink, posture], playsAudio: false)
+        )
+        XCTAssertNil(
+            WellnessAudioBatchPolicy.selectAudioSourceID(for: [silentBlink], playsAudio: true)
+        )
+        XCTAssertNil(
+            WellnessAudioBatchPolicy.selectAudioSourceID(for: [], playsAudio: true)
+        )
+    }
+
     func testLifecycleStateCheckOffFiresExactlyOnce() {
         let plan = WellnessDismissalPlan(
             shouldAutoDismiss: false,

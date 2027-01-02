@@ -68,6 +68,8 @@ public enum WellnessPlaybackMode: Equatable, Sendable {
 
 /// Formats VoiceOver live announcements for wellness choreography overlays.
 public enum WellnessAnnouncementFormatter {
+    public static let persistentReminderInteractiveHint = "Use the focus overlay shortcut to check off this reminder."
+
     public static func arrivalAnnouncement(
         title: String,
         message: String,
