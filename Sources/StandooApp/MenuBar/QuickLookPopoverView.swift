@@ -451,7 +451,7 @@ struct QuickLookPopoverView: View {
 
             Spacer(minLength: 4)
 
-            MiniScoreSparkline(values: recentScores, tint: scoreTint)
+            MiniScoreSparkline(values: recentScores, tint: display.ringTint)
                 .frame(width: 70, height: 28)
                 .help("7-day Screen Score trend")
                 .decorativeAccessibilityHidden()
