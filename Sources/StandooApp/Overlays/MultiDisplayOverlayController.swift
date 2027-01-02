@@ -317,9 +317,7 @@ public final class MultiDisplayOverlayController {
             return
         }
 
-        if previousSettings.breakScreenStyle != settings.breakScreenStyle
-            || previousSettings.coverBackground != settings.coverBackground
-        {
+        if previousSettings.breakScreenStyle != settings.breakScreenStyle || previousSettings.coverBackground != settings.coverBackground {
             let screenCaptureAvailable = CGPreflightScreenCaptureAccess()
             let splitScreenCaptureFailed =
                 settings.breakScreenStyle == .splitScreen
@@ -735,9 +733,7 @@ public final class MultiDisplayOverlayController {
             let displayID = screen.displayID
             let isPrimary = (displayID == primaryDisplayID)
             if let existing = entriesByDisplayID[displayID] {
-                if existing.panel.frame != screen.frame
-                    || existing.panel.backingScaleFactor != screen.backingScaleFactor
-                {
+                if existing.panel.frame != screen.frame || existing.panel.backingScaleFactor != screen.backingScaleFactor {
                     needsBackdropRefresh = true
                 }
                 existing.panel.setFrame(screen.frame, display: true)

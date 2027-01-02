@@ -83,9 +83,7 @@ final class OverlayFocusCoordinator {
     }
 
     func releaseFocus(for panel: AccessibleOverlayPanel, restorePreviousApp: Bool = true) {
-        if let app = tracker.release(panelID: ObjectIdentifier(panel), restorePreviousApp: restorePreviousApp),
-            !app.isTerminated
-        {
+        if let app = tracker.release(panelID: ObjectIdentifier(panel), restorePreviousApp: restorePreviousApp), !app.isTerminated {
             _ = app.activate(options: [])
         }
     }

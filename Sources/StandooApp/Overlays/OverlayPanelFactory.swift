@@ -293,10 +293,8 @@ final class FloatingHUDLayoutCoordinator {
         }
 
         var reflowedDisplayIDs: Set<CGDirectDisplayID> = []
-        for slot in topRightSlots {
-            if reflowedDisplayIDs.insert(slot.displayID).inserted {
-                reflowTopRightSlots(on: slot.displayID, reduceMotion: reduceMotion)
-            }
+        for slot in topRightSlots where reflowedDisplayIDs.insert(slot.displayID).inserted {
+            reflowTopRightSlots(on: slot.displayID, reduceMotion: reduceMotion)
         }
 
         let centerUpdates: [(NSPanel, NSRect)] = topCenterSlots.compactMap { slot in
