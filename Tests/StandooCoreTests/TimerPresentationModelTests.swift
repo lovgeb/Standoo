@@ -359,46 +359,52 @@ final class TimerPresentationModelTests: XCTestCase {
             remainingSeconds: 60
         )
 
-        let cases: [(EngineState, Int?, Date?)] = [
-            (.running, nil, nil),
-            (.preBreakWarning(nextKind: .long, secondsRemaining: 12), nil, nil),
-            (.holdingForInput(nextKind: .short), nil, nil),
-            (.onBreak(activeSession), nil, nil),
-            (.manualPaused(until: now.addingTimeInterval(600)), 540, nil),
-            (.manualPaused(until: nil), nil, nil),
-            (.smartPaused(reasons: [.meeting, .videoPlayback], cooldownRemaining: nil), nil, nil),
-            (.smartPaused(reasons: [.meeting], cooldownRemaining: 30), nil, nil),
-            (.idleAway(since: now.addingTimeInterval(-120)), nil, nil),
-            (.outsideOfficeHours, nil, tomorrowNine),
-            (.outsideOfficeHours, nil, nil),
-            (.stopped, nil, nil)
+        struct ParityCase {
+            let state: EngineState
+            let pauseRemaining: Int?
+            let resumeDate: Date?
+        }
+
+        let cases: [ParityCase] = [
+            ParityCase(state: .running, pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .preBreakWarning(nextKind: .long, secondsRemaining: 12), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .holdingForInput(nextKind: .short), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .onBreak(activeSession), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .manualPaused(until: now.addingTimeInterval(600)), pauseRemaining: 540, resumeDate: nil),
+            ParityCase(state: .manualPaused(until: nil), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .smartPaused(reasons: [.meeting, .videoPlayback], cooldownRemaining: nil), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .smartPaused(reasons: [.meeting], cooldownRemaining: 30), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .idleAway(since: now.addingTimeInterval(-120)), pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .outsideOfficeHours, pauseRemaining: nil, resumeDate: tomorrowNine),
+            ParityCase(state: .outsideOfficeHours, pauseRemaining: nil, resumeDate: nil),
+            ParityCase(state: .stopped, pauseRemaining: nil, resumeDate: nil)
         ]
 
-        for (engineState, pauseRemaining, resumeDate) in cases {
+        for testCase in cases {
             let full = TimerPresentationModel(
-                state: engineState,
+                state: testCase.state,
                 secondsUntilNextBreak: 480,
                 effectiveIntervalTargetSeconds: 1200,
                 nextBreakKind: .standUp,
                 currentSessionSeconds: 720,
-                manualPauseRemainingSeconds: pauseRemaining,
-                nextOfficeHoursResumeDate: resumeDate,
+                manualPauseRemainingSeconds: testCase.pauseRemaining,
+                nextOfficeHoursResumeDate: testCase.resumeDate,
                 now: now,
                 calendar: calendar
             )
             let stateModel = TimerStatePresentation(
-                state: engineState,
+                state: testCase.state,
                 nextBreakKind: .standUp,
-                nextOfficeHoursResumeDate: resumeDate
+                nextOfficeHoursResumeDate: testCase.resumeDate
             )
             let readout = TimerLiveReadout(
-                state: engineState,
+                state: testCase.state,
                 secondsUntilNextBreak: 480,
                 effectiveIntervalTargetSeconds: 1200,
                 nextBreakKind: .standUp,
                 currentSessionSeconds: 720,
-                manualPauseRemainingSeconds: pauseRemaining,
-                nextOfficeHoursResumeDate: resumeDate,
+                manualPauseRemainingSeconds: testCase.pauseRemaining,
+                nextOfficeHoursResumeDate: testCase.resumeDate,
                 now: now,
                 calendar: calendar
             )
@@ -423,7 +429,7 @@ final class TimerPresentationModelTests: XCTestCase {
             XCTAssertEqual(readout.heroAccessibilityLabel, full.heroAccessibilityLabel)
             XCTAssertEqual(
                 TimerLiveReadout.ringProgress(
-                    state: engineState,
+                    state: testCase.state,
                     secondsUntilNextBreak: 480,
                     effectiveIntervalTargetSeconds: 1200
                 ),
@@ -432,8 +438,8 @@ final class TimerPresentationModelTests: XCTestCase {
             )
             XCTAssertEqual(
                 TimerLiveReadout.headerStatusText(
-                    state: engineState,
-                    manualPauseRemainingSeconds: pauseRemaining,
+                    state: testCase.state,
+                    manualPauseRemainingSeconds: testCase.pauseRemaining,
                     now: now
                 ),
                 full.headerStatusText
