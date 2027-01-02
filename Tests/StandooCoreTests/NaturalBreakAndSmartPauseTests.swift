@@ -477,4 +477,147 @@ final class NaturalBreakAndSmartPauseTests: XCTestCase {
         XCTAssertTrue(evaluator.activeReasons(for: recorderSnap, settings: settings).isEmpty)
         XCTAssertEqual(evaluator.exclusionSetRebuildCount, 7)
     }
+
+    func testAudioDeviceCacheControllerNonBlockingDeduplicationAndZeroDeviceStability() {
+        let controller = AudioDeviceCacheController<String>()
+
+        // Cold cache: returns empty immediately and requests a single async refresh.
+        let first = controller.readCachedOrRequestRefresh()
+        XCTAssertEqual(first.devices, [])
+        XCTAssertTrue(first.shouldScheduleRefresh)
+
+        // Second concurrent read while refresh is scheduled must not schedule another refresh.
+        let second = controller.readCachedOrRequestRefresh()
+        XCTAssertEqual(second.devices, [])
+        XCTAssertFalse(second.shouldScheduleRefresh)
+
+        // Worker begins refresh and populates zero-device cache without publishing unchanged empty list.
+        controller.beginRefresh()
+        XCTAssertFalse(controller.updateDevices([]))
+
+        // Subsequent reads on a populated zero-device machine must not re-schedule refresh.
+        let afterZero = controller.readCachedOrRequestRefresh()
+        XCTAssertEqual(afterZero.devices, [])
+        XCTAssertFalse(afterZero.shouldScheduleRefresh)
+
+        // Device arrival updates cache and signals change; duplicate list does not re-publish.
+        XCTAssertTrue(controller.updateDevices(["BuiltInMic", "StudioMic"]))
+        XCTAssertEqual(controller.latestDevices(), ["BuiltInMic", "StudioMic"])
+        XCTAssertFalse(controller.updateDevices(["BuiltInMic", "StudioMic"]))
+    }
+
+    func testKeepAwakePresentationAndFullscreenAppTriggersAndExclusions() {
+        let evaluator = SmartPauseEvaluator()
+        var settings = AppSettings.default
+        settings.pauseDuringKeepAwake = true
+        settings.pauseDuringPresentations = true
+        settings.pauseDuringFullscreenApps = false
+        settings.pauseDuringFullscreenGames = true
+
+        // Keep-awake utility (GUI + CLI) triggers .keepAwake
+        let keepAwakeSnap = ActivitySnapshot(
+            activeKeepAwakeIdentifiers: ["com.if.Amphetamine", "cli:caffeinate"],
+            activeKeepAwakeNames: ["com.if.Amphetamine": "Amphetamine", "cli:caffeinate": "caffeinate"]
+        )
+        XCTAssertEqual(evaluator.activeReasons(for: keepAwakeSnap, settings: settings), [.keepAwake])
+
+        // Excluding both identifiers suppresses .keepAwake
+        settings.excludedKeepAwakeIdentifiers = ["com.if.Amphetamine", "cli:caffeinate"]
+        XCTAssertTrue(evaluator.activeReasons(for: keepAwakeSnap, settings: settings).isEmpty)
+
+        // Presentation fullscreen triggers .presentation
+        let presentationSnap = ActivitySnapshot(
+            frontmostAppBundleID: "com.apple.iWork.Keynote",
+            frontmostAppName: "Keynote",
+            isFrontmostFullscreen: true,
+            isPresentationActive: true
+        )
+        XCTAssertEqual(evaluator.activeReasons(for: presentationSnap, settings: settings), [.presentation])
+
+        // Generic fullscreen app does NOT pause when pauseDuringFullscreenApps is false
+        let genericFullscreenSnap = ActivitySnapshot(
+            frontmostAppBundleID: "com.apple.dt.Xcode",
+            frontmostAppName: "Xcode",
+            isFrontmostFullscreen: true
+        )
+        XCTAssertTrue(evaluator.activeReasons(for: genericFullscreenSnap, settings: settings).isEmpty)
+
+        // Enabling pauseDuringFullscreenApps triggers .fullscreenApp for generic fullscreen apps
+        settings.pauseDuringFullscreenApps = true
+        XCTAssertEqual(evaluator.activeReasons(for: genericFullscreenSnap, settings: settings), [.fullscreenApp])
+        // Presentation takes precedence so .fullscreenApp does not duplicate .presentation
+        XCTAssertEqual(evaluator.activeReasons(for: presentationSnap, settings: settings), [.presentation])
+
+        // shouldProbeFullscreen honors presentation and generic fullscreen settings
+        var probeSettings = AppSettings.default
+        probeSettings.pauseDuringVideo = false
+        probeSettings.pauseDuringFullscreenGames = false
+        probeSettings.pauseDuringPresentations = true
+        probeSettings.pauseDuringFullscreenApps = false
+        XCTAssertTrue(
+            SmartPauseEvaluator.shouldProbeFullscreen(
+                frontmostBundleID: "com.apple.iWork.Keynote",
+                settings: probeSettings
+            )
+        )
+        XCTAssertFalse(
+            SmartPauseEvaluator.shouldProbeFullscreen(
+                frontmostBundleID: "com.apple.dt.Xcode",
+                settings: probeSettings
+            )
+        )
+        probeSettings.pauseDuringFullscreenApps = true
+        XCTAssertTrue(
+            SmartPauseEvaluator.shouldProbeFullscreen(
+                frontmostBundleID: "com.apple.dt.Xcode",
+                settings: probeSettings
+            )
+        )
+    }
+
+    func testSmartPauseAttributionsAndOverrideCurrentReasons() {
+        let evaluator = SmartPauseEvaluator()
+        var settings = AppSettings.default
+        settings.pauseDuringMeetings = true
+        settings.pauseDuringKeepAwake = true
+        settings.pauseDuringCalendarEvents = true
+        settings.smartPauseCooldownSeconds = 60
+
+        let snap = ActivitySnapshot(
+            isMicActive: true,
+            activeMicUIDs: ["LoopbackMic"],
+            activeMicNamesByUID: ["LoopbackMic": "BlackHole 2ch"],
+            activeKeepAwakeIdentifiers: ["com.if.Amphetamine"],
+            activeKeepAwakeNames: ["com.if.Amphetamine": "Amphetamine"],
+            isInCalendarMeeting: true,
+            activeCalendarEventTitle: "Architecture Review"
+        )
+
+        let attributions = evaluator.activeAttributions(for: snap, settings: settings)
+        XCTAssertEqual(attributions.map(\.reason), [.meeting, .keepAwake, .calendarEvent])
+        XCTAssertEqual(attributions[0].detail, "BlackHole 2ch")
+        XCTAssertEqual(attributions[0].exclusionAction, .ignoreMicrophone(uid: "LoopbackMic", displayName: "BlackHole 2ch"))
+        XCTAssertEqual(attributions[1].detail, "Amphetamine")
+        XCTAssertEqual(attributions[1].exclusionAction, .excludeKeepAwake(identifier: "com.if.Amphetamine", displayName: "Amphetamine"))
+        XCTAssertEqual(attributions[2].detail, "Architecture Review")
+        XCTAssertNil(attributions[2].exclusionAction)
+
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let paused = evaluator.evaluateWithCooldown(now: t0, snapshot: snap, settings: settings)
+        XCTAssertFalse(paused.reasons.isEmpty)
+
+        // Override suppresses currently active reasons immediately without cooldown
+        evaluator.overrideCurrentReasons()
+        let afterOverride = evaluator.evaluateWithCooldown(now: t0.addingTimeInterval(1), snapshot: snap, settings: settings)
+        XCTAssertTrue(afterOverride.reasons.isEmpty)
+        XCTAssertNil(afterOverride.cooldownRemaining)
+        XCTAssertTrue(evaluator.lastActiveAttributions.isEmpty)
+
+        // A newly appearing reason (e.g., presentation) still pauses even while previous reasons are overridden
+        var newSnap = snap
+        newSnap.isPresentationActive = true
+        newSnap.frontmostAppName = "Keynote"
+        let withNewReason = evaluator.evaluateWithCooldown(now: t0.addingTimeInterval(2), snapshot: newSnap, settings: settings)
+        XCTAssertEqual(withNewReason.reasons, [.presentation])
+    }
 }

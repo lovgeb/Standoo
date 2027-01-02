@@ -16,12 +16,20 @@ public struct TimerPresentationModel: Equatable {
         public let title: String
         public let detail: String
         public let tone: VisualTone
+        public let attributions: [SmartPauseAttribution]
 
-        public init(symbolName: String, title: String, detail: String, tone: VisualTone) {
+        public init(
+            symbolName: String,
+            title: String,
+            detail: String,
+            tone: VisualTone,
+            attributions: [SmartPauseAttribution] = []
+        ) {
             self.symbolName = symbolName
             self.title = title
             self.detail = detail
             self.tone = tone
+            self.attributions = attributions
         }
     }
 
@@ -52,6 +60,7 @@ public struct TimerPresentationModel: Equatable {
         nextBreakKind: BreakKind,
         currentSessionSeconds: Int,
         nextOfficeHoursResumeDate: Date? = nil,
+        smartPauseAttributions: [SmartPauseAttribution] = [],
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
@@ -172,7 +181,16 @@ public struct TimerPresentationModel: Equatable {
             self.canRestartCycle = true
 
         case .smartPaused(let reasons, let cooldown):
-            let sortedNames = reasons.map(\.displayName).sorted()
+            let effectiveAttributions: [SmartPauseAttribution]
+            if !smartPauseAttributions.isEmpty {
+                effectiveAttributions = smartPauseAttributions
+            } else {
+                effectiveAttributions =
+                    reasons
+                    .sorted { $0.displayName < $1.displayName }
+                    .map { SmartPauseAttribution(reason: $0) }
+            }
+            let sortedNames = effectiveAttributions.map(\.formattedLabel)
             self.ringProgress = workProgress
             self.visualTone = .smartPaused
             self.isMutedRing = true
@@ -194,7 +212,8 @@ public struct TimerPresentationModel: Equatable {
                     symbolName: "moon.zzz.fill",
                     title: "Smart Pause Cooldown",
                     detail: detail,
-                    tone: .smartPaused
+                    tone: .smartPaused,
+                    attributions: effectiveAttributions
                 )
                 self.heroAccessibilityLabel = "Smart paused, resuming in \(TimeFormatting.formatDurationSummary(cooldown))"
             } else if !sortedNames.isEmpty {
@@ -205,7 +224,8 @@ public struct TimerPresentationModel: Equatable {
                     symbolName: "moon.zzz.fill",
                     title: sortedNames.count == 1 ? "Smart Pause Active" : "Smart Pause (\(sortedNames.count) active)",
                     detail: joined,
-                    tone: .smartPaused
+                    tone: .smartPaused,
+                    attributions: effectiveAttributions
                 )
                 self.heroAccessibilityLabel = "Smart paused: \(joined)"
             } else {
@@ -215,7 +235,8 @@ public struct TimerPresentationModel: Equatable {
                     symbolName: "moon.zzz.fill",
                     title: "Smart Pause Active",
                     detail: "Breaks are paused automatically.",
-                    tone: .smartPaused
+                    tone: .smartPaused,
+                    attributions: []
                 )
                 self.heroAccessibilityLabel = "Smart paused"
             }

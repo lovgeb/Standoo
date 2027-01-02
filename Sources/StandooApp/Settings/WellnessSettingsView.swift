@@ -525,7 +525,7 @@ struct WellnessSettingsView: View {
                     help: "Preview sound",
                     minHitTarget: 24
                 ) {
-                    SoundEngine.shared.play(binding.wrappedValue.sound, volume: coordinator.settings.wellness.soundVolume)
+                    SoundEngine.shared.play(binding.wrappedValue.sound, volume: coordinator.settings.wellness.soundVolume, isPreview: true)
                 } label: {
                     Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 11.5))
@@ -1047,7 +1047,7 @@ private struct CustomReminderEditorSheet: View {
                         ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
                     }
                     Button {
-                        SoundEngine.shared.play(draft.sound, volume: soundVolume)
+                        SoundEngine.shared.play(draft.sound, volume: soundVolume, isPreview: true)
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.system(size: 11.5))

@@ -503,21 +503,58 @@ struct QuickLookPopoverView: View {
 
     private func timerStatusBanner(_ banner: TimerPresentationModel.ContextBanner) -> some View {
         let tint: Color = banner.tone == .smartPaused ? DesignTokens.textAmber : Color.secondary
-        return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: banner.symbolName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint)
-                .padding(.top, 1)
-                .decorativeAccessibilityHidden()
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(banner.title)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                Text(banner.detail)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.primary.opacity(0.76))
-                    .fixedSize(horizontal: false, vertical: true)
+        let primaryExclusion = banner.attributions.first(where: { $0.exclusionAction != nil })?.exclusionAction
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: banner.symbolName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .padding(.top, 1)
+                    .decorativeAccessibilityHidden()
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(banner.title)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    Text(banner.detail)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.primary.opacity(0.76))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(banner.title): \(banner.detail)")
+
+            if banner.tone == .smartPaused {
+                HStack(spacing: 6) {
+                    if let exclusion = primaryExclusion {
+                        Button(exclusion.buttonTitle) {
+                            coordinator.applySmartPauseExclusion(exclusion)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .minimumHitTarget()
+                        .accessibilityLabel(exclusion.buttonTitle)
+                    }
+                    Button("Resume") {
+                        coordinator.overrideSmartPause()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .minimumHitTarget()
+                    .accessibilityLabel("Resume timer and override Smart Pause")
+
+                    Spacer(minLength: 0)
+
+                    Button("Settings") {
+                        coordinator.openSettings(tab: .smartPause)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(DesignTokens.textTeal)
+                    .minimumHitTarget()
+                    .accessibilityLabel("Open Smart Pause settings")
+                }
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -529,8 +566,6 @@ struct QuickLookPopoverView: View {
                         : DesignTokens.subtleSurface(for: colorScheme)
                 )
         )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(banner.title): \(banner.detail)")
     }
 
     private var restartConfirmationBanner: some View {

@@ -2,11 +2,18 @@ import Foundation
 
 public struct CalendarRefreshDecision: Equatable {
     public let cachedIsInMeeting: Bool
+    public let cachedEventTitle: String?
     public let shouldStartRefresh: Bool
     public let generation: UInt64
 
-    public init(cachedIsInMeeting: Bool, shouldStartRefresh: Bool, generation: UInt64) {
+    public init(
+        cachedIsInMeeting: Bool,
+        cachedEventTitle: String? = nil,
+        shouldStartRefresh: Bool,
+        generation: UInt64
+    ) {
         self.cachedIsInMeeting = cachedIsInMeeting
+        self.cachedEventTitle = cachedEventTitle
         self.shouldStartRefresh = shouldStartRefresh
         self.generation = generation
     }
@@ -20,6 +27,7 @@ public final class CalendarMonitorStateController {
 
     private let lock = NSLock()
     private var cachedIsInMeeting: Bool = false
+    private var cachedEventTitle: String?
     private var lastQueryDate: Date = .distantPast
     private var isQueryInFlight: Bool = false
     private var generation: UInt64 = 0
@@ -32,6 +40,12 @@ public final class CalendarMonitorStateController {
         lock.lock()
         defer { lock.unlock() }
         return cachedIsInMeeting
+    }
+
+    public var currentEventTitle: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedEventTitle
     }
 
     public var isRefreshInFlight: Bool {
@@ -59,6 +73,7 @@ public final class CalendarMonitorStateController {
         }
         return CalendarRefreshDecision(
             cachedIsInMeeting: cachedIsInMeeting,
+            cachedEventTitle: cachedEventTitle,
             shouldStartRefresh: shouldStart,
             generation: generation
         )
@@ -69,6 +84,7 @@ public final class CalendarMonitorStateController {
     @discardableResult
     public func completeRefresh(
         isInMeeting: Bool,
+        activeEventTitle: String? = nil,
         hasAccess: Bool,
         now: Date = Date(),
         generation queryGeneration: UInt64
@@ -81,7 +97,10 @@ public final class CalendarMonitorStateController {
             return true
         }
 
-        cachedIsInMeeting = hasAccess ? isInMeeting : false
+        let effectiveActive = hasAccess ? isInMeeting : false
+        cachedIsInMeeting = effectiveActive
+        let trimmedTitle = activeEventTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        cachedEventTitle = effectiveActive ? (trimmedTitle?.isEmpty == false ? trimmedTitle : nil) : nil
         lastQueryDate = now
         return false
     }

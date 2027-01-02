@@ -69,6 +69,31 @@ public final class PlannedBreakScheduler {
         }
     }
 
+    /// Returns true if an enabled, unfinished planned break is currently due within its firing grace window.
+    public func hasDuePlannedBreak(
+        at now: Date,
+        plannedBreaks: [PlannedBreak],
+        calendar: Calendar = .current,
+        dayContext: CalendarDayContext? = nil
+    ) -> Bool {
+        let context = resolveDayContext(for: now, calendar: calendar, provided: dayContext)
+        resetDayIfNeeded(for: now, calendar: calendar, dayContext: context)
+        let targets = resolvedTargets(for: context, plannedBreaks: plannedBreaks, calendar: calendar)
+
+        for entry in targets {
+            let item = entry.item
+            if completedTodayIDs.contains(item.id) || skippedTodayIDs.contains(item.id) {
+                continue
+            }
+            let secondsPastStart = now.timeIntervalSince(entry.targetDate)
+            guard secondsPastStart >= 0 else { continue }
+            if secondsPastStart <= Double(item.durationSeconds + 7200) || deferredInfo?.plannedBreak.id == item.id {
+                return true
+            }
+        }
+        return false
+    }
+
     /// Returns true if an enabled, unfinished planned break is due within suppressionWindowSeconds,
     /// allowing the scheduler to suppress regular interval breaks right before Lunch / Walk / EOD.
     public func shouldSuppressIntervalBreak(

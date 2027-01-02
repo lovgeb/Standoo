@@ -152,3 +152,76 @@ public final class MeetingMonitorStateController {
         }
     }
 }
+
+/// Pure-Foundation, lock-protected cache and refresh-coalescing controller for audio input device lists.
+/// Enables O(1) non-blocking snapshot reads while deduplicating concurrent background refreshes.
+public final class AudioDeviceCacheController<Device: Equatable>: @unchecked Sendable {
+    public struct ReadResult: Equatable {
+        public let devices: [Device]
+        public let shouldScheduleRefresh: Bool
+
+        public init(devices: [Device], shouldScheduleRefresh: Bool) {
+            self.devices = devices
+            self.shouldScheduleRefresh = shouldScheduleRefresh
+        }
+    }
+
+    private let lock = NSLock()
+    private var cachedDevices: [Device] = []
+    private var isRefreshPending: Bool = false
+    private var hasLoadedOnce: Bool = false
+
+    public init() {}
+
+    /// Returns cached devices immediately in O(1) time. When not yet populated and no refresh is already pending,
+    /// sets the pending flag and instructs the caller to schedule a single asynchronous refresh.
+    public func readCachedOrRequestRefresh() -> ReadResult {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let shouldSchedule = !hasLoadedOnce && cachedDevices.isEmpty && !isRefreshPending
+        if shouldSchedule {
+            isRefreshPending = true
+        }
+        return ReadResult(devices: cachedDevices, shouldScheduleRefresh: shouldSchedule)
+    }
+
+    /// Marks a refresh as scheduled if one is not already pending.
+    /// Returns `true` if the caller should proceed with scanning; `false` if a pending scan already covers it.
+    public func markRefreshScheduledIfNeeded() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if isRefreshPending {
+            return false
+        }
+        isRefreshPending = true
+        return true
+    }
+
+    /// Clears the pending flag when the background refresh actually starts running,
+    /// allowing any subsequent request after scan start to schedule a follow-up scan.
+    public func beginRefresh() {
+        lock.lock()
+        isRefreshPending = false
+        lock.unlock()
+    }
+
+    /// Stores a fresh device snapshot and returns `true` only when the list changed.
+    public func updateDevices(_ devices: [Device]) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let changed = (cachedDevices != devices)
+        cachedDevices = devices
+        hasLoadedOnce = true
+        return changed
+    }
+
+    /// Returns the latest cached snapshot under lock.
+    public func latestDevices() -> [Device] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedDevices
+    }
+}

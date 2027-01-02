@@ -25,6 +25,9 @@ public final class AppCoordinator {
             SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
             if !settings.pauseDuringScreenRecording && !settings.wellness.muteDuringScreenRecording {
                 SoundEngine.shared.setScreenCaptureActive(false)
+                if isScreenCaptureActive {
+                    isScreenCaptureActive = false
+                }
             }
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
@@ -43,6 +46,12 @@ public final class AppCoordinator {
             }
             if oldValue.excludedMeetingBundleIDs != settings.excludedMeetingBundleIDs {
                 cachedExcludedMeetingBundleIDs = Set(settings.excludedMeetingBundleIDs)
+            }
+            if oldValue.excludedCalendarIdentifiers != settings.excludedCalendarIdentifiers
+                || oldValue.calendarPauseOnlyWithAttendees != settings.calendarPauseOnlyWithAttendees
+                || oldValue.calendarPauseIgnoreTentativeInvites != settings.calendarPauseIgnoreTentativeInvites
+            {
+                CalendarMonitor.shared.updateFilterPreferences(calendarFilterPreferences)
             }
         }
     }
@@ -73,6 +82,8 @@ public final class AppCoordinator {
     public var settingsSaveErrorMessage: String?
     public private(set) var cachedRecentStats: [DailyStats] = []
     public private(set) var recentStatsRevision: Int = 0
+    public private(set) var activeSmartPauseAttributions: [SmartPauseAttribution] = []
+    public private(set) var isScreenCaptureActive: Bool = false
 
     @ObservationIgnored internal let settingsStore = SettingsStore()
     @ObservationIgnored private let statsStore = StatsStore()
@@ -150,6 +161,7 @@ public final class AppCoordinator {
             pauseDuringMeetings: settings.pauseDuringMeetings,
             pauseOnCameraOnly: settings.pauseOnCameraOnly
         )
+        CalendarMonitor.shared.updateFilterPreferences(calendarFilterPreferences)
 
         Task { @MainActor [weak self] in
             if let currentFilter = try? await StandooFocusFilter.current {
@@ -815,6 +827,9 @@ public final class AppCoordinator {
         let snapshot: ActivitySnapshot
         if shouldSkipMonitors {
             SoundEngine.shared.setScreenCaptureActive(false)
+            if isScreenCaptureActive {
+                isScreenCaptureActive = false
+            }
             snapshot = ActivitySnapshot(
                 idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
                 isScreenLocked: idle.isScreenLocked,
@@ -845,24 +860,29 @@ public final class AppCoordinator {
                 now: now
             )
             let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
-            SoundEngine.shared.setScreenCaptureActive(
-                shouldMonitorScreenCapture && wm.screenRecordingBundleID != nil
-            )
+            let captureActive = shouldMonitorScreenCapture && wm.screenRecordingBundleID != nil
+            SoundEngine.shared.setScreenCaptureActive(captureActive)
+            if isScreenCaptureActive != captureActive {
+                isScreenCaptureActive = captureActive
+            }
             let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
+            let calendarTitle = calendarBusy ? CalendarMonitor.shared.activeEventTitle : nil
             let domain = ActiveUsageTracker.shared.currentDomain(
                 frontmostBundleID: wm.frontmostBundleID,
                 browserPreferences: settings.browserTracking,
                 now: now
             )
+            let shouldCheckInput = engine.shouldCheckTypingOrDragging(at: now)
 
             snapshot = ActivitySnapshot(
                 idleSeconds: idle.currentIdleSeconds(),
-                isTyping: idle.isCurrentlyTyping(),
-                isDragging: idle.isCurrentlyDragging(),
+                isTyping: shouldCheckInput ? idle.isCurrentlyTyping() : false,
+                isDragging: shouldCheckInput ? idle.isCurrentlyDragging() : false,
                 isScreenLocked: idle.isScreenLocked,
                 isSystemAsleep: idle.isSystemAsleep,
                 isMicActive: meeting.isMicActive,
                 activeMicUIDs: meeting.activeMicUIDs,
+                activeMicNamesByUID: meeting.activeMicNamesByUID,
                 activeMicProcessBundleIDs: meeting.activeMicProcessBundleIDs,
                 hasUnattributedMicProcess: meeting.hasUnattributedMicProcess,
                 isCameraActive: meeting.isCameraActive,
@@ -874,11 +894,16 @@ public final class AppCoordinator {
                 runningAppBundleIDs: wm.runningBundleIDs,
                 isVideoPlayingForeground: wm.isVideoPlayingForeground,
                 isVideoPlayingBackground: wm.isVideoPlayingBackground,
+                activeVideoAppName: wm.activeVideoAppName,
                 isFullscreenGame: wm.isFullscreenGame,
+                isPresentationActive: wm.isPresentationActive,
+                activeKeepAwakeIdentifiers: wm.activeKeepAwakeIdentifiers,
+                activeKeepAwakeNames: wm.activeKeepAwakeNames,
                 screenRecordingAppName: wm.screenRecordingAppName,
                 screenRecordingBundleID: wm.screenRecordingBundleID,
                 activeScreenRecorderBundleIDs: wm.activeScreenRecorderBundleIDs,
                 isInCalendarMeeting: calendarBusy,
+                activeCalendarEventTitle: calendarTitle,
                 isFocusFilterPaused: isFocusFilterPaused,
                 activeBrowserDomain: domain
             )
@@ -1042,6 +1067,11 @@ extension AppCoordinator {
             nextUpcomingPlannedBreak = newNextUpcomingPlannedBreak
         }
 
+        let newAttributions = engine.activeSmartPauseAttributions
+        if activeSmartPauseAttributions != newAttributions {
+            activeSmartPauseAttributions = newAttributions
+        }
+
         statusBarController?.updateDisplay()
     }
 
@@ -1060,6 +1090,42 @@ extension AppCoordinator {
 }
 
 extension AppCoordinator {
+    private var calendarFilterPreferences: CalendarFilterPreferences {
+        CalendarFilterPreferences(
+            excludedCalendarIdentifiers: Set(settings.excludedCalendarIdentifiers),
+            onlyWithAttendees: settings.calendarPauseOnlyWithAttendees,
+            ignoreTentativeInvites: settings.calendarPauseIgnoreTentativeInvites
+        )
+    }
+
+    public func applySmartPauseExclusion(_ action: SmartPauseExclusionAction) {
+        switch action {
+        case .excludeMeetingApp(let bundleID, _):
+            if !settings.excludedMeetingBundleIDs.contains(bundleID) {
+                settings.excludedMeetingBundleIDs.append(bundleID)
+            }
+        case .ignoreMicrophone(let uid, _):
+            if !settings.ignoredMicUIDs.contains(uid) {
+                settings.ignoredMicUIDs.append(uid)
+            }
+        case .excludeScreenRecorder(let bundleID, _):
+            if !settings.excludedRecordingBundleIDs.contains(bundleID) {
+                settings.excludedRecordingBundleIDs.append(bundleID)
+            }
+        case .excludeKeepAwake(let identifier, _):
+            if !settings.excludedKeepAwakeIdentifiers.contains(identifier) {
+                settings.excludedKeepAwakeIdentifiers.append(identifier)
+            }
+        }
+        performTick()
+    }
+
+    public func overrideSmartPause() {
+        let effects = engine.overrideSmartPause(now: Date())
+        applyEffects(effects)
+        syncPublishedState()
+    }
+
     public func timerPresentation(now: Date = Date(), calendar: Calendar = .current) -> TimerPresentationModel {
         TimerPresentationModel(
             state: engineState,
@@ -1068,6 +1134,7 @@ extension AppCoordinator {
             nextBreakKind: nextBreakKind,
             currentSessionSeconds: todayCurrentSessionSeconds,
             nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            smartPauseAttributions: activeSmartPauseAttributions,
             now: now,
             calendar: calendar
         )
