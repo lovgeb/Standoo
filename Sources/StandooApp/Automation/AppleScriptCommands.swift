@@ -80,6 +80,27 @@ final class StandooResumeCommand: MainActorScriptCommand {
     }
 }
 
+@objc(StandooTogglePauseCommand)
+final class StandooTogglePauseCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.togglePauseOrResume()
+    }
+}
+
+@objc(StandooSkipBreakCommand)
+final class StandooSkipBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.skipOrAdvanceSkip()
+    }
+}
+
+@objc(StandooEndBreakCommand)
+final class StandooEndBreakCommand: MainActorScriptCommand {
+    override func execute(on coordinator: AppCoordinator) {
+        coordinator.endBreakEarly()
+    }
+}
+
 @objc(StandooRestartCommand)
 final class StandooRestartCommand: MainActorScriptCommand {
     override func execute(on coordinator: AppCoordinator) {

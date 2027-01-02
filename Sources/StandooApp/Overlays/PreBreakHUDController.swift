@@ -451,13 +451,21 @@ private struct PreBreakBannerView: View {
     }
 
     private var postponeHelpText: String {
-        if model.capabilities.canPostponeToday {
-            return "\(model.capabilities.postponesRemainingToday) postpone(s) remaining today"
+        if model.capabilities.canPostponeCurrentBreak {
+            let todayLeft = model.capabilities.postponesRemainingToday
+            let cycleLeft = model.capabilities.postponesRemainingInCurrentCycle
+            return "\(todayLeft) postpone(s) remaining today (\(cycleLeft) left for this break)"
         }
-        return "Daily postpone limit reached"
+        if model.capabilities.postponesRemainingToday == 0 {
+            return "Daily postpone limit reached"
+        }
+        return "Per-break postpone limit reached (max \(model.capabilities.maxPostponesPerBreak) per break)"
     }
 
     private var advanceSkipHelpText: String {
+        if model.capabilities.isAdvanceSkipLockedByHardcore {
+            return "Skipping is locked in Hardcore mode"
+        }
         if model.capabilities.canAdvanceSkipToday {
             return "\(model.capabilities.advanceSkipsRemainingToday) advance skip(s) remaining today"
         }
@@ -516,14 +524,14 @@ private struct PreBreakBannerView: View {
                         hudPillButton(
                             title: "+5m",
                             primary: false,
-                            disabled: !model.capabilities.canPostponeToday,
+                            disabled: !model.capabilities.canPostponeCurrentBreak,
                             helpText: postponeHelpText,
                             action: onPostponeFive
                         )
                         hudPillButton(
                             title: model.allowAdvanceSkip ? "Skip" : "+15m",
                             primary: false,
-                            disabled: model.allowAdvanceSkip ? !model.capabilities.canAdvanceSkipToday : !model.capabilities.canPostponeToday,
+                            disabled: model.allowAdvanceSkip ? !model.capabilities.canAdvanceSkipToday : !model.capabilities.canPostponeCurrentBreak,
                             helpText: model.allowAdvanceSkip ? advanceSkipHelpText : postponeHelpText,
                             action: onSecondaryAction
                         )

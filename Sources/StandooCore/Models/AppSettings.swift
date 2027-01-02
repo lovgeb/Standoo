@@ -818,6 +818,7 @@ public struct AppSettings: Codable, Equatable {
     public var hotKeys: HotKeysConfig
     public var enableURLSchemeControl: Bool
     public var confirmPrivilegedURLActions: Bool
+    public var allowURLTriggeredAutomations: Bool
 
     // Updates
     public var automaticallyCheckForUpdates: Bool
@@ -895,6 +896,7 @@ public struct AppSettings: Codable, Equatable {
         hotKeys: HotKeysConfig,
         enableURLSchemeControl: Bool = false,
         confirmPrivilegedURLActions: Bool = true,
+        allowURLTriggeredAutomations: Bool = true,
         automaticallyCheckForUpdates: Bool = false,
         lastUpdateCheckTimestamp: TimeInterval? = nil
     ) {
@@ -969,6 +971,7 @@ public struct AppSettings: Codable, Equatable {
         self.hotKeys = hotKeys
         self.enableURLSchemeControl = enableURLSchemeControl
         self.confirmPrivilegedURLActions = confirmPrivilegedURLActions
+        self.allowURLTriggeredAutomations = allowURLTriggeredAutomations
         self.automaticallyCheckForUpdates = automaticallyCheckForUpdates
         self.lastUpdateCheckTimestamp = lastUpdateCheckTimestamp
     }
@@ -992,7 +995,7 @@ public struct AppSettings: Codable, Equatable {
         case wellness
         case breakStartSound, breakEndSound, preBreakSound, soundVolume
         case trackAppUsage, browserTracking
-        case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions
+        case automations, hotKeys, enableURLSchemeControl, confirmPrivilegedURLActions, allowURLTriggeredAutomations
         case automaticallyCheckForUpdates, lastUpdateCheckTimestamp
     }
 
@@ -1076,7 +1079,8 @@ public struct AppSettings: Codable, Equatable {
         automations: [],
         hotKeys: .default,
         enableURLSchemeControl: false,
-        confirmPrivilegedURLActions: true
+        confirmPrivilegedURLActions: true,
+        allowURLTriggeredAutomations: true
     )
 }
 
@@ -1195,6 +1199,8 @@ extension AppSettings {
         self.hotKeys = try container.decodeIfPresent(HotKeysConfig.self, forKey: .hotKeys) ?? d.hotKeys
         self.enableURLSchemeControl = try container.decodeIfPresent(Bool.self, forKey: .enableURLSchemeControl) ?? d.enableURLSchemeControl
         self.confirmPrivilegedURLActions = try container.decodeIfPresent(Bool.self, forKey: .confirmPrivilegedURLActions) ?? d.confirmPrivilegedURLActions
+        self.allowURLTriggeredAutomations =
+            try container.decodeIfPresent(Bool.self, forKey: .allowURLTriggeredAutomations) ?? d.allowURLTriggeredAutomations
         self.automaticallyCheckForUpdates = try container.decodeIfPresent(Bool.self, forKey: .automaticallyCheckForUpdates) ?? d.automaticallyCheckForUpdates
         self.lastUpdateCheckTimestamp = try container.decodeIfPresent(TimeInterval.self, forKey: .lastUpdateCheckTimestamp)
     }

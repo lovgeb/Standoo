@@ -45,6 +45,65 @@ public struct TimerPresentationModel: Equatable {
     public let canStartBreakNow: Bool
     public let canRestartCycle: Bool
 
+    private struct ActionCapabilities {
+        let canPostpone: Bool
+        let canAdvanceSkip: Bool
+        let canPause: Bool
+        let showsResume: Bool
+        let canStartBreakNow: Bool
+        let canRestartCycle: Bool
+    }
+
+    private static func actionCapabilities(for state: EngineState) -> ActionCapabilities {
+        switch state {
+        case .running, .preBreakWarning, .holdingForInput:
+            return ActionCapabilities(
+                canPostpone: true,
+                canAdvanceSkip: true,
+                canPause: true,
+                showsResume: false,
+                canStartBreakNow: true,
+                canRestartCycle: true
+            )
+        case .onBreak:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: false,
+                canStartBreakNow: false,
+                canRestartCycle: false
+            )
+        case .manualPaused:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: true,
+                canStartBreakNow: true,
+                canRestartCycle: true
+            )
+        case .smartPaused, .idleAway, .outsideOfficeHours:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: false,
+                canStartBreakNow: true,
+                canRestartCycle: true
+            )
+        case .stopped:
+            return ActionCapabilities(
+                canPostpone: false,
+                canAdvanceSkip: false,
+                canPause: false,
+                showsResume: true,
+                canStartBreakNow: true,
+                canRestartCycle: false
+            )
+        }
+    }
+
     public init(
         state: EngineState,
         secondsUntilNextBreak: Int,
@@ -59,6 +118,8 @@ public struct TimerPresentationModel: Equatable {
         let target = Double(max(1, effectiveIntervalTargetSeconds))
         let workProgress = min(1.0, max(0.0, 1.0 - Double(clampedRemaining) / target))
         let clampedSession = max(0, currentSessionSeconds)
+        let capabilities = Self.actionCapabilities(for: state)
+        var banner: ContextBanner?
 
         switch state {
         case .running:
@@ -74,13 +135,6 @@ public struct TimerPresentationModel: Equatable {
             self.heroAccessibilityLabel =
                 "Next break: \(nextBreakKind.displayTitle) in \(TimeFormatting.formatDurationSummary(clampedRemaining)), "
                 + "focused \(TimeFormatting.formatDurationSummary(clampedSession))"
-            self.contextBanner = nil
-            self.canPostpone = true
-            self.canAdvanceSkip = true
-            self.canPause = true
-            self.showsResume = false
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .preBreakWarning(let nextKind, let warningRemaining):
             let rem = max(0, warningRemaining)
@@ -96,13 +150,6 @@ public struct TimerPresentationModel: Equatable {
             self.heroAccessibilityLabel =
                 "\(nextKind.displayTitle) starting in \(TimeFormatting.formatDurationSummary(rem)), "
                 + "focused \(TimeFormatting.formatDurationSummary(clampedSession))"
-            self.contextBanner = nil
-            self.canPostpone = true
-            self.canAdvanceSkip = true
-            self.canPause = true
-            self.showsResume = false
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .holdingForInput(let nextKind):
             self.ringProgress = workProgress
@@ -115,13 +162,6 @@ public struct TimerPresentationModel: Equatable {
             self.primaryReadout = TimeFormatting.formatCountdown(clampedRemaining)
             self.subtitle = "Waiting for typing pause"
             self.heroAccessibilityLabel = "Waiting for pause before \(nextKind.displayTitle)"
-            self.contextBanner = nil
-            self.canPostpone = true
-            self.canAdvanceSkip = true
-            self.canPause = true
-            self.showsResume = false
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .onBreak(let session):
             self.ringProgress = session.progress
@@ -135,13 +175,6 @@ public struct TimerPresentationModel: Equatable {
             self.subtitle = session.subtitle.isEmpty ? "Break in progress" : session.subtitle
             self.heroAccessibilityLabel =
                 "\(session.title) in progress, \(TimeFormatting.formatDurationSummary(session.remainingSeconds)) remaining"
-            self.contextBanner = nil
-            self.canPostpone = false
-            self.canAdvanceSkip = false
-            self.canPause = false
-            self.showsResume = false
-            self.canStartBreakNow = false
-            self.canRestartCycle = false
 
         case .manualPaused:
             let remainingPause = MenuBarStateFormatter.manualPauseRemainingSeconds(state: state, now: now)
@@ -163,13 +196,6 @@ public struct TimerPresentationModel: Equatable {
             }
             self.heroSymbolName = "pause.circle"
             self.heroTitle = "Manually Paused"
-            self.contextBanner = nil
-            self.canPostpone = false
-            self.canAdvanceSkip = false
-            self.canPause = false
-            self.showsResume = true
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .smartPaused(let reasons, let cooldown):
             let sortedNames = reasons.map(\.displayName).sorted()
@@ -190,7 +216,7 @@ public struct TimerPresentationModel: Equatable {
                 } else {
                     detail = "\(sortedNames.joined(separator: ", ")) · resuming in \(TimeFormatting.formatDurationSummary(cooldown))."
                 }
-                self.contextBanner = ContextBanner(
+                banner = ContextBanner(
                     symbolName: "moon.zzz.fill",
                     title: "Smart Pause Cooldown",
                     detail: detail,
@@ -201,7 +227,7 @@ public struct TimerPresentationModel: Equatable {
                 self.primaryReadout = "Paused"
                 self.subtitle = "Paused automatically"
                 let joined = sortedNames.joined(separator: ", ")
-                self.contextBanner = ContextBanner(
+                banner = ContextBanner(
                     symbolName: "moon.zzz.fill",
                     title: sortedNames.count == 1 ? "Smart Pause Active" : "Smart Pause (\(sortedNames.count) active)",
                     detail: joined,
@@ -211,7 +237,7 @@ public struct TimerPresentationModel: Equatable {
             } else {
                 self.primaryReadout = "Paused"
                 self.subtitle = "Paused automatically"
-                self.contextBanner = ContextBanner(
+                banner = ContextBanner(
                     symbolName: "moon.zzz.fill",
                     title: "Smart Pause Active",
                     detail: "Breaks are paused automatically.",
@@ -219,13 +245,6 @@ public struct TimerPresentationModel: Equatable {
                 )
                 self.heroAccessibilityLabel = "Smart paused"
             }
-
-            self.canPostpone = false
-            self.canAdvanceSkip = false
-            self.canPause = false
-            self.showsResume = false
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .idleAway:
             self.ringProgress = workProgress
@@ -238,13 +257,6 @@ public struct TimerPresentationModel: Equatable {
             self.primaryReadout = "Away"
             self.subtitle = "Waiting for activity"
             self.heroAccessibilityLabel = "Away, waiting for activity"
-            self.contextBanner = nil
-            self.canPostpone = false
-            self.canAdvanceSkip = false
-            self.canPause = false
-            self.showsResume = false
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .outsideOfficeHours:
             self.ringProgress = 0.0
@@ -258,7 +270,7 @@ public struct TimerPresentationModel: Equatable {
             if let resumeDate = nextOfficeHoursResumeDate {
                 let formatted = Self.formatOfficeHoursResume(resumeDate, now: now, calendar: calendar)
                 self.subtitle = "Resumes \(formatted)"
-                self.contextBanner = ContextBanner(
+                banner = ContextBanner(
                     symbolName: "clock.badge.checkmark",
                     title: "Office Hours Paused",
                     detail: "Breaks resume \(formatted).",
@@ -267,7 +279,7 @@ public struct TimerPresentationModel: Equatable {
                 self.heroAccessibilityLabel = "Outside office hours, breaks resume \(formatted)"
             } else {
                 self.subtitle = "Outside scheduled hours"
-                self.contextBanner = ContextBanner(
+                banner = ContextBanner(
                     symbolName: "clock.badge.xmark",
                     title: "Office Hours Paused",
                     detail: "No upcoming office hours scheduled.",
@@ -275,12 +287,6 @@ public struct TimerPresentationModel: Equatable {
                 )
                 self.heroAccessibilityLabel = "Outside office hours"
             }
-            self.canPostpone = false
-            self.canAdvanceSkip = false
-            self.canPause = false
-            self.showsResume = false
-            self.canStartBreakNow = true
-            self.canRestartCycle = true
 
         case .stopped:
             self.ringProgress = 0.0
@@ -293,14 +299,15 @@ public struct TimerPresentationModel: Equatable {
             self.primaryReadout = "Stopped"
             self.subtitle = "Scheduler stopped"
             self.heroAccessibilityLabel = "Scheduler stopped"
-            self.contextBanner = nil
-            self.canPostpone = false
-            self.canAdvanceSkip = false
-            self.canPause = false
-            self.showsResume = true
-            self.canStartBreakNow = true
-            self.canRestartCycle = false
         }
+
+        self.contextBanner = banner
+        self.canPostpone = capabilities.canPostpone
+        self.canAdvanceSkip = capabilities.canAdvanceSkip
+        self.canPause = capabilities.canPause
+        self.showsResume = capabilities.showsResume
+        self.canStartBreakNow = capabilities.canStartBreakNow
+        self.canRestartCycle = capabilities.canRestartCycle
     }
 
     /// Formats a scheduled Office Hours resume timestamp cleanly (e.g. "today at 09:00", "tomorrow at 09:00", "Mon at 09:00").

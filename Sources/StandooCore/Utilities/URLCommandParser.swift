@@ -1,17 +1,44 @@
 import Foundation
 
-public enum StandooCommand: Equatable {
+public enum StandooCommand: Equatable, Hashable {
     case startNextBreak
     case startLongBreak
     case startStandBreak
     case startCustomBreak(seconds: Int, message: String?)
     case pause(seconds: Int?)
+    case togglePause
     case postpone(seconds: Int)
     case resume
     case skip
+    case endBreak
     case restart
     case openSettings(tab: String?)
     case toggleQuickLook
+}
+
+/// Suppresses duplicate identical URL commands within a short debounce window while allowing distinct sequential commands.
+public struct URLCommandDeduplicator {
+    public let windowSeconds: TimeInterval
+    private var lastHandledByCommand: [StandooCommand: Date] = [:]
+
+    public init(windowSeconds: TimeInterval = 1.0) {
+        self.windowSeconds = max(0, windowSeconds)
+    }
+
+    public mutating func shouldAllow(_ command: StandooCommand, at now: Date = Date()) -> Bool {
+        if windowSeconds > 0 {
+            lastHandledByCommand = lastHandledByCommand.filter { now.timeIntervalSince($0.value) < windowSeconds }
+            if let lastDate = lastHandledByCommand[command], now.timeIntervalSince(lastDate) < windowSeconds {
+                return false
+            }
+        }
+        lastHandledByCommand[command] = now
+        return true
+    }
+
+    public mutating func reset() {
+        lastHandledByCommand.removeAll()
+    }
 }
 
 public enum URLCommandParser {
@@ -78,14 +105,26 @@ public enum URLCommandParser {
             if let seconds = intParam("seconds"), seconds > 0 {
                 return .pause(seconds: clamp(seconds, to: pauseSecondsRange))
             }
+            if let minutes = intParam("minutes"), minutes > 0 {
+                return .pause(seconds: clampMinutesToSeconds(minutes, range: pauseSecondsRange))
+            }
             return .pause(seconds: nil)
+        case "toggle-pause", "toggle":
+            return .togglePause
         case "postpone", "snooze":
-            let seconds = clamp(intParam("seconds") ?? 300, to: postponeSecondsRange)
-            return .postpone(seconds: seconds)
+            if let seconds = intParam("seconds") {
+                return .postpone(seconds: clamp(seconds, to: postponeSecondsRange))
+            }
+            if let minutes = intParam("minutes") {
+                return .postpone(seconds: clampMinutesToSeconds(minutes, range: postponeSecondsRange))
+            }
+            return .postpone(seconds: 300)
         case "resume":
             return .resume
         case "skip":
             return .skip
+        case "end-break", "end-break-early":
+            return .endBreak
         case "restart", "reset":
             return .restart
         case "settings", "preferences":

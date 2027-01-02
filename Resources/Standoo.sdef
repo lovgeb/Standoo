@@ -46,6 +46,18 @@
             <cocoa class="StandooResumeCommand"/>
         </command>
 
+        <command name="toggle pause" code="StndTgPs" description="Toggles Standoo between paused and active states.">
+            <cocoa class="StandooTogglePauseCommand"/>
+        </command>
+
+        <command name="skip break" code="StndSkip" description="Skips the current or upcoming break if allowed by your rules.">
+            <cocoa class="StandooSkipBreakCommand"/>
+        </command>
+
+        <command name="end break" code="StndEndB" description="Ends the active break early if allowed by your discipline settings.">
+            <cocoa class="StandooEndBreakCommand"/>
+        </command>
+
         <command name="restart standoo" code="StndRstr" description="Resets timers and break cycles back to a fresh session.">
             <cocoa class="StandooRestartCommand"/>
         </command>

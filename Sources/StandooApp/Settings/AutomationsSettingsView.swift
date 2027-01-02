@@ -26,6 +26,12 @@ struct AutomationsSettingsView: View {
     private let appleScriptSample = "tell application \"Standoo\" to start break for 120 with message \"Stretch!\""
     private let urlSchemeSample = "standoo://start-stand-break"
 
+    private var showsUnconfirmedURLAutomationWarning: Bool {
+        coordinator.settings.enableURLSchemeControl
+            && !coordinator.settings.confirmPrivilegedURLActions
+            && coordinator.settings.allowURLTriggeredAutomations
+    }
+
     var body: some View {
         SettingsPageContainer(tab: .automations) {
             SettingsPrimaryActionButton(title: "Add Automation", icon: "plus") {
@@ -138,11 +144,37 @@ struct AutomationsSettingsView: View {
                 .disabled(!coordinator.settings.enableURLSchemeControl)
                 .opacity(coordinator.settings.enableURLSchemeControl ? 1.0 : 0.5)
                 SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Allow URL-Triggered Break Automations & Mac Lock",
+                    subtitle: "Run configured break-start/end automations and Mac lock when a break is started via standoo://.",
+                    icon: "bolt.shield",
+                    iconColor: DesignTokens.accentAmber,
+                    isOn: $coordinator.settings.allowURLTriggeredAutomations
+                )
+                .disabled(!coordinator.settings.enableURLSchemeControl)
+                .opacity(coordinator.settings.enableURLSchemeControl ? 1.0 : 0.5)
+                if showsUnconfirmedURLAutomationWarning {
+                    SettingsRowDivider()
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(DesignTokens.accentAmber)
+                            .padding(.top, 1)
+                        Text(
+                            "Confirmation is off while URL-triggered automations are allowed. "
+                                + "Any app or link that opens a standoo:// URL can run your break scripts or lock your Mac without prompting."
+                        )
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 8)
+                }
+                SettingsRowDivider()
                 codeSnippetRow(title: "AppleScript", code: appleScriptSample, tag: "as")
                 SettingsRowDivider()
                 codeSnippetRow(
                     title: "URL Scheme",
-                    code: "\(urlSchemeSample)  ·  standoo://pause?seconds=900  ·  standoo://postpone?seconds=300",
+                    code: "\(urlSchemeSample)  ·  standoo://pause?minutes=15  ·  standoo://postpone?minutes=5  ·  standoo://toggle-pause",
                     copyValue: urlSchemeSample,
                     tag: "url"
                 )

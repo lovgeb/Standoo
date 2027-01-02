@@ -685,8 +685,9 @@ extension QuickLookPopoverView {
 
     private var actionsSection: some View {
         let model = presentation
-        let canPostponeNow = model.canPostpone && coordinator.canPostponeToday
+        let canPostponeNow = model.canPostpone && coordinator.canPostponeCurrentBreak
         let canSkipNow = model.canAdvanceSkip && coordinator.canAdvanceSkipToday
+        let isHardcoreLocked = coordinator.settings.skipDifficulty == .hardcore
         let postponeBadge = MenuBarStateFormatter.quotaBadge(remaining: coordinator.postponesRemainingToday)
         let skipBadge = MenuBarStateFormatter.quotaBadge(remaining: coordinator.advanceSkipsRemainingToday)
 
@@ -770,7 +771,9 @@ extension QuickLookPopoverView {
                     helpText: MenuBarStateFormatter.postponeHelpText(
                         minutes: 5,
                         remaining: coordinator.postponesRemainingToday,
-                        isStateEligible: model.canPostpone
+                        isStateEligible: model.canPostpone,
+                        remainingInCycle: coordinator.postponesRemainingInCurrentCycle,
+                        maxPerBreak: coordinator.maxPostponesPerBreak
                     ),
                     disabled: !canPostponeNow
                 ) {
@@ -786,7 +789,8 @@ extension QuickLookPopoverView {
                         helpText: MenuBarStateFormatter.advanceSkipHelpText(
                             remaining: coordinator.advanceSkipsRemainingToday,
                             penalty: penalty,
-                            isStateEligible: model.canAdvanceSkip
+                            isStateEligible: model.canAdvanceSkip,
+                            isHardcoreLocked: isHardcoreLocked
                         ),
                         disabled: !canSkipNow
                     ) {
@@ -800,7 +804,9 @@ extension QuickLookPopoverView {
                         helpText: MenuBarStateFormatter.postponeHelpText(
                             minutes: 15,
                             remaining: coordinator.postponesRemainingToday,
-                            isStateEligible: model.canPostpone
+                            isStateEligible: model.canPostpone,
+                            remainingInCycle: coordinator.postponesRemainingInCurrentCycle,
+                            maxPerBreak: coordinator.maxPostponesPerBreak
                         ),
                         disabled: !canPostponeNow
                     ) {

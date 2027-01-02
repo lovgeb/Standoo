@@ -194,7 +194,14 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
             ),
             action: #selector(menuPostpone5)
         )
-        p5.isEnabled = presentation.canPostpone && coordinator.canPostponeToday
+        p5.isEnabled = presentation.canPostpone && coordinator.canPostponeCurrentBreak
+        p5.toolTip = MenuBarStateFormatter.postponeHelpText(
+            minutes: 5,
+            remaining: coordinator.postponesRemainingToday,
+            isStateEligible: presentation.canPostpone,
+            remainingInCycle: coordinator.postponesRemainingInCurrentCycle,
+            maxPerBreak: coordinator.maxPostponesPerBreak
+        )
         menu.addItem(p5)
 
         if coordinator.settings.allowAdvanceSkip {
@@ -205,6 +212,11 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
                 action: #selector(menuAdvanceSkip)
             )
             skip.isEnabled = presentation.canAdvanceSkip && coordinator.canAdvanceSkipToday
+            skip.toolTip = MenuBarStateFormatter.advanceSkipHelpText(
+                remaining: coordinator.advanceSkipsRemainingToday,
+                isStateEligible: presentation.canAdvanceSkip,
+                isHardcoreLocked: coordinator.settings.skipDifficulty == .hardcore
+            )
             menu.addItem(skip)
         }
 
