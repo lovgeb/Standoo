@@ -1130,15 +1130,21 @@ extension OnboardingView {
                         .foregroundStyle(DesignTokens.accentMint)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(DesignTokens.accentMint.opacity(0.16)))
-                        .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.32), lineWidth: 1))
+                        .background {
+                            Capsule().fill(DesignTokens.accentMint.opacity(0.16))
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.32), lineWidth: 1)
+                        }
                 } else {
                     Button(buttonTitle, action: action)
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                        .background {
+                            Capsule().fill(Color.white.opacity(0.18))
+                        }
                         .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
                 }
             }
