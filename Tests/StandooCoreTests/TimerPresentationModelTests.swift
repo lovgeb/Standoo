@@ -165,7 +165,7 @@ final class TimerPresentationModelTests: XCTestCase {
         )
         XCTAssertEqual(explicitCountdown.headerStatusText, "Paused · 07:05")
         XCTAssertEqual(explicitCountdown.primaryReadout, "07:05")
-        XCTAssertEqual(explicitCountdown.subtitle, "Resumes in 7m 5s")
+        XCTAssertEqual(explicitCountdown.subtitle, "Resumes in 7m")
 
         let zeroRemaining = TimerPresentationModel(
             state: .manualPaused(until: now.addingTimeInterval(900)),
