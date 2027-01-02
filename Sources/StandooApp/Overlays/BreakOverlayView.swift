@@ -261,7 +261,7 @@ struct BreakOverlayView: View {
             // Tactile textured center band revealed as the desktop parts.
             SplitTextureSurfaceView(texture: settings.splitTexture)
                 .frame(width: size.width, height: bandHeight)
-                .overlay(
+                .overlay {
                     RadialGradient(
                         colors: [accentColor.opacity(0.08), Color.black.opacity(0.28)],
                         center: .center,
@@ -269,7 +269,7 @@ struct BreakOverlayView: View {
                         endRadius: max(size.width, bandHeight) * 0.65
                     )
                     .allowsHitTesting(false)
-                )
+                }
 
             // Soft centered radial scrim behind hero text to calm textured lines under white typography
             Ellipse()
@@ -506,15 +506,21 @@ struct BreakOverlayView: View {
                     .foregroundStyle(DesignTokens.overlayAmber)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.overlayScrimBase.opacity(0.75)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.overlayAmber.opacity(0.65), lineWidth: 1))
+                    .background {
+                        Capsule(style: .continuous).fill(DesignTokens.overlayScrimBase.opacity(0.75))
+                    }
+                    .overlay {
+                        Capsule(style: .continuous).strokeBorder(DesignTokens.overlayAmber.opacity(0.65), lineWidth: 1)
+                    }
             } else if model.isTriggeredByURL && model.isCustom {
                 Label("Triggered via URL", systemImage: "link")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.72))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule(style: .continuous).fill(.white.opacity(0.12)))
+                    .background {
+                        Capsule(style: .continuous).fill(.white.opacity(0.12))
+                    }
             }
         }
     }
@@ -576,7 +582,7 @@ struct BreakOverlayView: View {
                     )
                     .frame(width: coreSize, height: coreSize)
                     .scaleEffect(breatheScaleInner)
-                    .overlay(
+                    .overlay {
                         Circle()
                             .strokeBorder(
                                 LinearGradient(
@@ -587,7 +593,7 @@ struct BreakOverlayView: View {
                                 lineWidth: 1
                             )
                             .scaleEffect(breatheScaleInner)
-                    )
+                    }
             }
 
             Image(systemName: model.kind.symbolName)
@@ -650,12 +656,16 @@ struct BreakOverlayView: View {
             .frame(maxWidth: 520)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.20)))
-            )
-            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.85))
+                    .overlay {
+                        Capsule(style: .continuous).fill(Color.black.opacity(0.20))
+                    }
+            }
+            .overlay {
+                Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.85)
+            }
             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 3)
             .padding(.top, 2)
         }
@@ -937,7 +947,9 @@ private struct FloatingControlPillView: View {
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(.white.opacity(0.92))
                             .frame(width: 32, height: 32)
-                            .background(Circle().fill(Color.white.opacity(0.12)))
+                            .background {
+                                Circle().fill(Color.white.opacity(0.12))
+                            }
                     }
                     .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
                     .focused($focusedControl, equals: .lockScreen)
@@ -1008,14 +1020,14 @@ private struct FloatingControlPillView: View {
             .foregroundStyle(lockBadgePulsing ? DesignTokens.overlayAmber : .white.opacity(0.92))
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(lockBadgePulsing ? DesignTokens.overlayAmber.opacity(0.22) : Color.clear)
-            )
-            .overlay(
+            }
+            .overlay {
                 Capsule(style: .continuous)
                     .strokeBorder(lockBadgePulsing ? DesignTokens.overlayAmber.opacity(0.85) : Color.clear, lineWidth: 1.5)
-            )
+            }
             .scaleEffect(shouldAnimateMotion && lockBadgePulsing ? 1.06 : 1.0)
     }
 
@@ -1051,15 +1063,15 @@ private struct FloatingControlPillView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(
                         isHoldingSkip
                             ? accentColor.opacity(0.24)
                             : (model.escapeConfirmArmed ? DesignTokens.overlayAmber.opacity(0.22) : Color.white.opacity(0.14))
                     )
-            )
-            .overlay(
+            }
+            .overlay {
                 Capsule(style: .continuous)
                     .strokeBorder(
                         isHoldingSkip
@@ -1067,7 +1079,7 @@ private struct FloatingControlPillView: View {
                             : (model.escapeConfirmArmed ? DesignTokens.overlayAmber.opacity(0.85) : Color.white.opacity(0.32)),
                         lineWidth: model.escapeConfirmArmed && !isHoldingSkip ? 1.5 : 1
                     )
-            )
+            }
             .scaleEffect(shouldAnimateMotion && isHoldingSkip ? 0.96 : 1.0)
             .animation(shouldAnimateMotion ? MotionTokens.pressShrink : nil, value: isHoldingSkip)
             .contentShape(Capsule(style: .continuous))
@@ -1106,16 +1118,16 @@ private struct FloatingControlPillView: View {
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
-                        .background(
+                        .background {
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .fill(isPrimary ? Color.black.opacity(0.14) : Color.white.opacity(0.16))
-                        )
+                        }
                 }
             }
             .foregroundStyle(isPrimary ? primaryInk : .white.opacity(0.95))
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(
                         isPrimary
@@ -1128,11 +1140,11 @@ private struct FloatingControlPillView: View {
                             )
                             : AnyShapeStyle(Color.white.opacity(0.16))
                     )
-            )
-            .overlay(
+            }
+            .overlay {
                 Capsule(style: .continuous)
                     .strokeBorder(Color.white.opacity(isPrimary ? 0.35 : 0.24), lineWidth: 1)
-            )
+            }
             .shadow(color: isPrimary ? accentColor.opacity(0.28) : .clear, radius: 8, x: 0, y: 2)
         }
         .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))

@@ -328,28 +328,29 @@ struct GlassCardModifier: ViewModifier {
                             ? Color.white.opacity(0.05)
                             : Color.white.opacity(0.58)
                     )
-                    .background(shape.fill(.regularMaterial))
-                }
-            }
-            .overlay(
-                Group {
-                    if useSolidHighContrast {
-                        shape.strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
-                    } else {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: colorScheme == .dark
-                                    ? [Color.white.opacity(0.20), Color.white.opacity(0.06)]
-                                    : [Color.white.opacity(0.85), Color.black.opacity(0.08)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
+                    .background {
+                        shape.fill(.regularMaterial)
                     }
                 }
-                .allowsHitTesting(false)
-            )
+            }
+            .overlay {
+                if useSolidHighContrast {
+                    shape.strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                } else {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: colorScheme == .dark
+                                ? [Color.white.opacity(0.20), Color.white.opacity(0.06)]
+                                : [Color.white.opacity(0.85), Color.black.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
             .shadow(
                 color: useSolidHighContrast ? .clear : .black.opacity(colorScheme == .dark ? 0.24 : 0.08),
                 radius: useSolidHighContrast ? 0 : 12,
@@ -431,11 +432,11 @@ struct AccessibleCardButtonStyle: ButtonStyle {
             configuration.label
                 .opacity(configuration.isPressed ? 0.82 : 1.0)
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay(
+                .overlay {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(Color.accentColor, lineWidth: isFocused ? 2.5 : 0)
                         .padding(-2)
-                )
+                }
         }
     }
 }

@@ -67,14 +67,14 @@ struct StatsDashboardView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(
+                .background {
                     Capsule(style: .continuous)
                         .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                )
-                .overlay(
+                }
+                .overlay {
                     Capsule(style: .continuous)
                         .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-                )
+                }
             }
             .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
             .minimumHitTarget()
@@ -202,14 +202,14 @@ struct StatsDashboardView: View {
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 8)
-                                .background(
+                                .background {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .fill(
                                             browser.isEnabled
                                                 ? DesignTokens.accentMint.opacity(colorScheme == .dark ? 0.14 : 0.10)
                                                 : DesignTokens.subtleSurface(for: colorScheme)
                                         )
-                                )
+                                }
                                 .selectableTile(isSelected: browser.isEnabled, cornerRadius: 10, accentColor: DesignTokens.accentMint)
                             }
                             .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -360,10 +360,12 @@ struct StatsDashboardView: View {
             } else {
                 shape
                     .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.76))
-                    .background(shape.fill(.regularMaterial))
+                    .background {
+                        shape.fill(.regularMaterial)
+                    }
             }
         }
-        .overlay(
+        .overlay {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
@@ -373,7 +375,7 @@ struct StatsDashboardView: View {
                     ),
                     lineWidth: 1
                 )
-        )
+        }
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.26 : 0.07), radius: 14, x: 0, y: 6)
     }
 
@@ -480,8 +482,12 @@ struct StatsDashboardView: View {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .frame(width: 24, height: 24)
-                                .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
-                                .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+                                .background {
+                                    Circle().fill(DesignTokens.subtleSurface(for: colorScheme))
+                                }
+                                .overlay {
+                                    Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                                }
                         }
                         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
                         .disabled(!canPageBackward)
@@ -498,8 +504,12 @@ struct StatsDashboardView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .frame(width: 24, height: 24)
-                                .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
-                                .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+                                .background {
+                                    Circle().fill(DesignTokens.subtleSurface(for: colorScheme))
+                                }
+                                .overlay {
+                                    Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                                }
                         }
                         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
                         .disabled(weekOffset >= 0)
@@ -563,10 +573,10 @@ struct StatsDashboardView: View {
                                 .monospacedDigit()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(
+                                .background {
                                     Capsule(style: .continuous)
                                         .fill(active ? DesignTokens.scoreColor(for: entry.totalScore).opacity(0.18) : Color.clear)
-                                )
+                                }
                                 .foregroundStyle(active ? DesignTokens.scoreColor(for: entry.totalScore) : .secondary)
                         }
                         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))

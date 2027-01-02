@@ -165,8 +165,12 @@ private struct NaturalBreakToastView: View {
                     .foregroundStyle(Color.primary.opacity(0.92))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.09)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+                    .background {
+                        Capsule(style: .continuous).fill(Color.primary.opacity(0.09))
+                    }
+                    .overlay {
+                        Capsule(style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                    }
             }
             .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
 

@@ -41,14 +41,14 @@ struct ScreenBreaksSettingsView: View {
                             }
                             .padding(11)
                             .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
-                            .background(
+                            .background {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(
                                         isSelected
                                             ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08)
                                             : DesignTokens.subtleSurface(for: colorScheme)
                                     )
-                            )
+                            }
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
                         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -245,14 +245,14 @@ struct ScreenBreaksSettingsView: View {
                                 }
                                 .padding(11)
                                 .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
-                                .background(
+                                .background {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .fill(
                                             selected
                                                 ? skipColor(for: diff).opacity(colorScheme == .dark ? 0.14 : 0.08)
                                                 : DesignTokens.subtleSurface(for: colorScheme)
                                         )
-                                )
+                                }
                                 .selectableTile(isSelected: selected, cornerRadius: 12, accentColor: skipColor(for: diff))
                             }
                             .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))

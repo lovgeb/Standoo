@@ -187,14 +187,14 @@ extension View {
     @ViewBuilder
     func reportWellnessInteractiveBounds(id: String?) -> some View {
         if let id {
-            self.background(
+            self.background {
                 GeometryReader { geo in
                     Color.clear.preference(
                         key: WellnessInteractiveBoundsKey.self,
                         value: [id: geo.frame(in: .named(wellnessStageCoordinateSpaceName))]
                     )
                 }
-            )
+            }
         } else {
             self
         }

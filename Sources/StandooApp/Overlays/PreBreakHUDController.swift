@@ -577,10 +577,10 @@ private struct PreBreakBannerView: View {
                 .foregroundStyle(primary ? DesignTokens.ctaInk : Color.primary.opacity(0.90))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(
+                .background {
                     Capsule(style: .continuous)
                         .fill(primary ? ctaFill : Color.primary.opacity(0.09))
-                )
+                }
         }
         .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule()))
         .disabled(disabled)
@@ -679,7 +679,9 @@ private struct OvertimeNudgeView: View {
                     .foregroundStyle(DesignTokens.ctaInk)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5.5)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.ctaAmber))
+                    .background {
+                        Capsule(style: .continuous).fill(DesignTokens.ctaAmber)
+                    }
             }
             .buttonStyle(AccessibleOverlayButtonStyle(shape: Capsule(), ringColor: DesignTokens.accentAmber))
 

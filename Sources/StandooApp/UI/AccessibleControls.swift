@@ -192,7 +192,9 @@ struct AccessibleStepIndicator: View {
                     } else {
                         Circle()
                             .strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
-                            .background(Circle().fill(DesignTokens.controlTrack.opacity(0.25)))
+                            .background {
+                                Circle().fill(DesignTokens.controlTrack.opacity(0.25))
+                            }
                             .frame(width: 8, height: 8)
                     }
                 }
@@ -337,23 +339,25 @@ struct AccessibleIconPicker: View {
                                     .font(.body)
                                     .foregroundStyle(isSelected ? DesignTokens.textTeal : .primary)
                                     .frame(minWidth: 34, minHeight: 34)
-                                    .background(
+                                    .background {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .fill(isSelected ? DesignTokens.textTeal.opacity(0.18) : Color.primary.opacity(0.06))
-                                    )
-                                    .overlay(
+                                    }
+                                    .overlay {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .strokeBorder(
                                                 isSelected ? DesignTokens.textTeal : DesignTokens.controlTrack,
                                                 lineWidth: isSelected ? 2 : 1
                                             )
-                                    )
+                                    }
 
                                 if isSelected {
                                     Image(systemName: "checkmark.circle.fill")
                                         .font(.caption2.weight(.bold))
                                         .foregroundStyle(DesignTokens.textTeal)
-                                        .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
+                                        .background {
+                                            Circle().fill(Color(nsColor: .windowBackgroundColor))
+                                        }
                                         .offset(x: 4, y: -4)
                                         .decorativeAccessibilityHidden()
                                 }

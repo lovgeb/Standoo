@@ -33,7 +33,9 @@ struct OverlayDismissButton: View {
                 .font(.system(size: 9.5, weight: .bold))
                 .foregroundStyle(.secondary)
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(Color.primary.opacity(0.06)))
+                .background {
+                    Circle().fill(Color.primary.opacity(0.06))
+                }
         }
         .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
         .accessibilityLabel(accessibilityLabel)

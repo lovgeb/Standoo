@@ -33,7 +33,9 @@ struct SettingsRootView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
             }
-            .background(sidebarBackdrop)
+            .background {
+                sidebarBackdrop
+            }
             .navigationSplitViewColumnWidth(min: 214, ideal: 232, max: 262)
         } detail: {
             ZStack {
@@ -163,14 +165,14 @@ struct SettingsRootView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-            )
-            .overlay(
+            }
+            .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-            )
+            }
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
         .accessibilityElement(children: .ignore)
@@ -453,10 +455,12 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
                 } else {
                     shape
                         .fill(colorScheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.72))
-                        .background(shape.fill(.regularMaterial))
+                        .background {
+                            shape.fill(.regularMaterial)
+                        }
                 }
             }
-            .overlay(
+            .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
@@ -469,7 +473,7 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
                         lineWidth: 1
                     )
                     .allowsHitTesting(false)
-            )
+            }
             .shadow(
                 color: .black.opacity(colorScheme == .dark ? 0.22 : 0.05),
                 radius: 10,
@@ -609,14 +613,14 @@ struct SettingsStepperRow: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 3)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-            )
-            .overlay(
+            }
+            .overlay {
                 Capsule(style: .continuous)
                     .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-            )
+            }
         }
     }
 }
@@ -638,8 +642,12 @@ struct SettingsPillBadge: View {
         .foregroundStyle(color)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule(style: .continuous).fill(color.opacity(0.14)))
-        .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.24), lineWidth: 0.75))
+        .background {
+            Capsule(style: .continuous).fill(color.opacity(0.14))
+        }
+        .overlay {
+            Capsule(style: .continuous).strokeBorder(color.opacity(0.24), lineWidth: 0.75)
+        }
     }
 }
 
@@ -738,13 +746,15 @@ private struct SettingsUndoBanner: View {
             } else {
                 shape
                     .fill(colorScheme == .dark ? Color.black.opacity(0.68) : Color.white.opacity(0.92))
-                    .background(shape.fill(.regularMaterial))
+                    .background {
+                        shape.fill(.regularMaterial)
+                    }
             }
         }
-        .overlay(
+        .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(DesignTokens.accentTeal.opacity(0.32), lineWidth: 1)
-        )
+        }
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 14, x: 0, y: 6)
     }
 }
@@ -803,7 +813,7 @@ struct SettingsPrimaryActionButton: View {
             .foregroundStyle(DesignTokens.ctaInk)
             .padding(.horizontal, size == .regular ? 14 : 11)
             .padding(.vertical, size == .regular ? 8 : 5.5)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(DesignTokens.ctaTeal)
                     .shadow(
@@ -812,7 +822,7 @@ struct SettingsPrimaryActionButton: View {
                         x: 0,
                         y: size == .regular ? 3 : 2
                     )
-            )
+            }
         }
         .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
         .accessibilityLabel(accessibilityLabel ?? title)

@@ -130,14 +130,14 @@ struct WellnessSettingsView: View {
                                         }
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
-                                        .background(
+                                        .background {
                                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                                 .fill(
                                                     active
                                                         ? selectedBuiltIn.accent.opacity(colorScheme == .dark ? 0.16 : 0.10)
                                                         : DesignTokens.subtleSurface(for: colorScheme)
                                                 )
-                                        )
+                                        }
                                         .selectableTile(isSelected: active, cornerRadius: 10, accentColor: selectedBuiltIn.accent)
                                     }
                                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -294,7 +294,9 @@ struct WellnessSettingsView: View {
                                             .font(.system(size: 10, weight: .bold))
                                             .foregroundStyle(DesignTokens.accentTeal)
                                             .frame(width: 26, height: 24)
-                                            .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.14)))
+                                            .background {
+                                                Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.14))
+                                            }
                                     }
                                     .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: motionPolicy.shouldReduceMotion))
 
@@ -305,7 +307,9 @@ struct WellnessSettingsView: View {
                                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                                    .background {
+                                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                                    }
                                     .minimumHitTarget()
 
                                     AccessibleIconButton(
@@ -453,7 +457,9 @@ struct WellnessSettingsView: View {
                     .foregroundStyle(selectedBuiltIn.accent)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
-                    .background(Capsule(style: .continuous).fill(selectedBuiltIn.accent.opacity(0.14)))
+                    .background {
+                        Capsule(style: .continuous).fill(selectedBuiltIn.accent.opacity(0.14))
+                    }
                 }
                 .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             }
@@ -485,8 +491,12 @@ struct WellnessSettingsView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+                .background {
+                    Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                }
+                .overlay {
+                    Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                }
 
                 // Styled neutral Menu pill matching the interval pill (replaces bright-blue stock Picker chrome)
                 Menu {
@@ -512,8 +522,12 @@ struct WellnessSettingsView: View {
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 5)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+                    .background {
+                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
+                    .overlay {
+                        Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                    }
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -531,7 +545,9 @@ struct WellnessSettingsView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 26)
-                        .background(Circle().fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .background {
+                            Circle().fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
                 }
                 .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: motionPolicy.shouldReduceMotion))
                 .disabled(binding.wrappedValue.sound == .none)
@@ -545,11 +561,11 @@ struct WellnessSettingsView: View {
                 .focused($isMessageFieldFocused)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(
+                .background {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(DesignTokens.subtleSurface(for: colorScheme))
-                )
-                .overlay(
+                }
+                .overlay {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(
                             isMessageFieldFocused
@@ -557,7 +573,7 @@ struct WellnessSettingsView: View {
                                 : DesignTokens.hairlineBorder(for: colorScheme),
                             lineWidth: isMessageFieldFocused ? 1 : 0.75
                         )
-                )
+                }
                 .accessibilityLabel("\(selectedBuiltIn.title) message")
         }
     }
@@ -627,10 +643,10 @@ struct WellnessSettingsView: View {
                                             ? selectedBuiltIn.accent.opacity(0.88)
                                             : Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08)
                                     )
-                                    .overlay(
+                                    .overlay {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .strokeBorder(isExact ? Color.white.opacity(0.65) : Color.clear, lineWidth: 1)
-                                    )
+                                    }
                                     .shadow(color: isExact ? selectedBuiltIn.accent.opacity(0.45) : .clear, radius: 5, x: 0, y: 1)
                             }
                             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
@@ -683,8 +699,10 @@ struct WellnessSettingsView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Capsule(style: .continuous).fill(Color.black.opacity(0.68)))
-                    .overlay(
+                    .background {
+                        Capsule(style: .continuous).fill(Color.black.opacity(0.68))
+                    }
+                    .overlay {
                         Capsule(style: .continuous)
                             .strokeBorder(
                                 LinearGradient(
@@ -694,7 +712,7 @@ struct WellnessSettingsView: View {
                                 ),
                                 lineWidth: 1
                             )
-                    )
+                    }
                     .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 4)
                 }
                 .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -818,8 +836,12 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule(style: .continuous).fill(Color.black.opacity(0.72)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75))
+                    .background {
+                        Capsule(style: .continuous).fill(Color.black.opacity(0.72))
+                    }
+                    .overlay {
+                        Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
+                    }
                 }
                 .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
                 .focused($isPreviewFocused)
@@ -852,10 +874,10 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .fill(isSelected ? accent.opacity(colorScheme == .dark ? 0.12 : 0.07) : DesignTokens.subtleSurface(for: colorScheme))
-        )
+        }
         .selectableTile(isSelected: isSelected, cornerRadius: 15, accentColor: accent)
     }
 }
@@ -960,7 +982,9 @@ private struct CustomReminderEditorSheet: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(Color.white.opacity(0.16)))
+                            .background {
+                                Capsule(style: .continuous).fill(Color.white.opacity(0.16))
+                            }
                         }
                         .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
                         .accessibilityLabel(isPreviewPlaying ? "Pause preview animation" : "Play preview animation")
@@ -978,7 +1002,9 @@ private struct CustomReminderEditorSheet: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(Color.white.opacity(0.16)))
+                            .background {
+                                Capsule(style: .continuous).fill(Color.white.opacity(0.16))
+                            }
                         }
                         .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
 
@@ -995,7 +1021,9 @@ private struct CustomReminderEditorSheet: View {
                             .foregroundStyle(DesignTokens.ctaInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(DesignTokens.ctaTeal))
+                            .background {
+                                Capsule(style: .continuous).fill(DesignTokens.ctaTeal)
+                            }
                         }
                         .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
                     }

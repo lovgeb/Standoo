@@ -206,10 +206,10 @@ struct BreakScreenSettingsView: View {
                 }
                 .frame(height: 92)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
+                .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
-                )
+                }
 
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -227,10 +227,10 @@ struct BreakScreenSettingsView: View {
                 .padding(.horizontal, 2)
             }
             .padding(10)
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(isSelected ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08) : DesignTokens.subtleSurface(for: colorScheme))
-            )
+            }
             .selectableTile(isSelected: isSelected, cornerRadius: 14, accentColor: DesignTokens.accentTeal)
         }
         .buttonStyle(.pressShrink(scale: 0.97, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -344,10 +344,10 @@ struct BreakScreenSettingsView: View {
                                 SplitTextureSurfaceView(texture: texture)
                                     .frame(height: 62)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .overlay(
+                                    .overlay {
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
-                                    )
+                                    }
                                     .decorativeAccessibilityHidden()
                                 HStack {
                                     Text(texture.displayName)
@@ -363,10 +363,10 @@ struct BreakScreenSettingsView: View {
                                 .padding(.horizontal, 2)
                             }
                             .padding(8)
-                            .background(
+                            .background {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(DesignTokens.subtleSurface(for: colorScheme))
-                            )
+                            }
                             .selectableTile(isSelected: isSelected, cornerRadius: 12, accentColor: DesignTokens.accentTeal)
                         }
                         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -417,10 +417,10 @@ struct BreakScreenSettingsView: View {
             }
         }
         .padding(10)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(DesignTokens.subtleSurface(for: colorScheme))
-        )
+        }
     }
 
     // MARK: - Helpers
@@ -438,10 +438,10 @@ struct BreakScreenSettingsView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(isSelected ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.16 : 0.10) : DesignTokens.subtleSurface(for: colorScheme))
-            )
+            }
             .selectableTile(isSelected: isSelected, cornerRadius: 10, accentColor: DesignTokens.accentTeal)
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -472,14 +472,14 @@ struct BreakScreenSettingsView: View {
                     .scrollContentBackground(.hidden)
                     .padding(8)
                     .frame(height: 108)
-                    .background(
+                    .background {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(DesignTokens.subtleSurface(for: colorScheme))
-                    )
-                    .overlay(
+                    }
+                    .overlay {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-                    )
+                    }
                     .accessibilityLabel(accessibilityLabel)
                     .onChange(of: text.wrappedValue) { _, newValue in
                         onChange(newValue)

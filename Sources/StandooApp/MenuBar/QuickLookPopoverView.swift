@@ -94,7 +94,9 @@ struct QuickLookPopoverView: View {
             .padding(16)
         }
         .frame(minWidth: 332, idealWidth: 348, maxWidth: 420)
-        .background(popoverBackground)
+        .background {
+            popoverBackground
+        }
         .onAppear {
             confirmingRestart = false
             if !reduceMotion {
@@ -144,7 +146,9 @@ struct QuickLookPopoverView: View {
                     .monospacedDigit()
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .background {
+                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
                     .lineLimit(1)
             }
             .accessibilityElement(children: .combine)
@@ -167,14 +171,16 @@ struct QuickLookPopoverView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(confirmingRestart ? DesignTokens.accentAmber : Color.primary.opacity(0.78))
                     .frame(width: 28, height: 28)
-                    .background(
+                    .background {
                         Circle().fill(
                             confirmingRestart
                                 ? DesignTokens.accentAmber.opacity(0.18)
                                 : DesignTokens.subtleSurface(for: colorScheme)
                         )
-                    )
-                    .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+                    }
+                    .overlay {
+                        Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1)
+                    }
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
             .disabled(!model.canRestartCycle)
@@ -292,11 +298,12 @@ struct QuickLookPopoverView: View {
                                     : (isCurrent ? heroAccent.opacity(0.45) : Color.primary.opacity(0.18))
                             )
                             .frame(width: isLast ? 14 : (isCurrent ? 11 : 7), height: 6)
-                            .overlay(
-                                isLast
-                                    ? Capsule(style: .continuous).strokeBorder(heroSecondary.opacity(0.55), lineWidth: 0.8)
-                                    : nil
-                            )
+                            .overlay {
+                                if isLast {
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(heroSecondary.opacity(0.55), lineWidth: 0.8)
+                                }
+                            }
                             .animation(reduceMotion ? nil : MotionTokens.settingsGridAndStep, value: filled)
                     }
                 }
@@ -365,14 +372,14 @@ struct QuickLookPopoverView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            .background(
+            .background {
                 Capsule(style: .continuous)
                     .fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.75))
-            )
-            .overlay(
+            }
+            .overlay {
                 Capsule(style: .continuous)
                     .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme).opacity(0.85), lineWidth: 0.8)
-            )
+            }
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
         .help("Preview \(title) on screen without starting a full break")
@@ -410,14 +417,14 @@ struct QuickLookPopoverView: View {
                         .foregroundStyle(scoreTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(
+                        .background {
                             Capsule(style: .continuous)
                                 .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.85))
-                        )
-                        .overlay(
+                        }
+                        .overlay {
                             Capsule(style: .continuous)
                                 .strokeBorder(scoreTint.opacity(0.45), lineWidth: 0.75)
-                        )
+                        }
                 }
                 HStack(spacing: 6) {
                     HStack(spacing: 3.5) {
@@ -455,8 +462,12 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             "Screen Score: "
@@ -521,14 +532,14 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(
                     banner.tone == .smartPaused
                         ? DesignTokens.textAmber.opacity(0.14)
                         : DesignTokens.subtleSurface(for: colorScheme)
                 )
-        )
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(banner.title): \(banner.detail)")
     }
@@ -568,7 +579,9 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14))
+        }
         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 
@@ -594,7 +607,9 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14))
+        }
     }
 
     private func naturalBreakUndoBanner(_ decision: NaturalBreakDecision) -> some View {
@@ -616,7 +631,9 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14))
+        }
     }
 
     private func deferredPlannedBanner(_ info: DeferredPlannedBreakInfo) -> some View {
@@ -655,7 +672,9 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14))
+        }
     }
 
     private func upcomingPlannedRow(_ item: PlannedBreak) -> some View {
@@ -675,7 +694,9 @@ struct QuickLookPopoverView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.7)))
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.7))
+        }
     }
 
 }
@@ -706,10 +727,10 @@ extension QuickLookPopoverView {
                     .foregroundStyle(DesignTokens.ctaInk)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8.5)
-                    .background(
+                    .background {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(DesignTokens.ctaTeal)
-                    )
+                    }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .disabled(!model.canStartBreakNow)
@@ -730,8 +751,12 @@ extension QuickLookPopoverView {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
+                    .background {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
+                    }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .disabled(!model.canStartBreakNow)
@@ -755,7 +780,9 @@ extension QuickLookPopoverView {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6)))
+                .background {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6))
+                }
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 7))
             .disabled(!model.canStartBreakNow)
@@ -822,7 +849,9 @@ extension QuickLookPopoverView {
                         .foregroundStyle(DesignTokens.ctaInk)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.ctaTeal))
+                        .background {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.ctaTeal)
+                        }
                     }
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     .accessibilityLabel("Resume Standoo")
@@ -852,11 +881,13 @@ extension QuickLookPopoverView {
                             .allowsHitTesting(false)
                             .decorativeAccessibilityHidden()
                     }
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(
+                    .background {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
+                    .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
-                    )
+                    }
                     .disabled(!model.canPause)
                     .opacity(model.canPause ? 1.0 : 0.45)
                     .help(model.canPause ? "Pause break reminders" : "Pause is unavailable in the current state")
@@ -876,14 +907,14 @@ extension QuickLookPopoverView {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(showingCustomBreakPicker ? DesignTokens.accentMint : Color.primary.opacity(0.85))
                         .frame(width: 30, height: 32)
-                        .background(
+                        .background {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(showingCustomBreakPicker ? DesignTokens.accentTeal.opacity(0.20) : DesignTokens.subtleSurface(for: colorScheme))
-                        )
-                        .overlay(
+                        }
+                        .overlay {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
-                        )
+                        }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
             }
@@ -921,7 +952,9 @@ extension QuickLookPopoverView {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                .background {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                }
                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
@@ -949,8 +982,12 @@ extension QuickLookPopoverView {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4.5)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8))
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
+            }
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
         .accessibilityLabel(accessibilityLabel)

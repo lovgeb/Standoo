@@ -189,10 +189,10 @@ struct OnboardingView: View {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .fill(DesignTokens.standooAuroraGradient)
                     .frame(width: 92, height: 92)
-                    .overlay(
+                    .overlay {
                         RoundedRectangle(cornerRadius: 28, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.5)
-                    )
+                    }
                     .shadow(color: DesignTokens.accentTeal.opacity(0.5), radius: 24, x: 0, y: 10)
                     .overlay {
                         Image(systemName: "eye.fill")
@@ -239,7 +239,9 @@ struct OnboardingView: View {
                         .foregroundStyle(Color.white.opacity(0.84))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
+                        .background {
+                            Capsule(style: .continuous).fill(Color.white.opacity(0.10))
+                        }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
                 .accessibilityLabel(isLogoAudioMuted ? "Unmute onboarding chime" : "Mute onboarding chime")
@@ -335,7 +337,9 @@ struct OnboardingView: View {
                             .foregroundStyle(DesignTokens.accentMint)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(DesignTokens.accentMint.opacity(0.18)))
+                            .background {
+                                Capsule().fill(DesignTokens.accentMint.opacity(0.18))
+                            }
                     }
                     Spacer()
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -348,14 +352,14 @@ struct OnboardingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(16)
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(selected ? DesignTokens.accentTeal.opacity(0.24) : Color.white.opacity(0.08))
-            )
-            .overlay(
+            }
+            .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(selected ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: selected ? 1.5 : 1)
-            )
+            }
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -447,13 +451,15 @@ struct OnboardingView: View {
                             .foregroundStyle(active ? .white : Color.white.opacity(0.76))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
-                            .background(Capsule().fill(active ? DesignTokens.accentMagenta.opacity(0.30) : Color.white.opacity(0.08)))
-                            .overlay(
+                            .background {
+                                Capsule().fill(active ? DesignTokens.accentMagenta.opacity(0.30) : Color.white.opacity(0.08))
+                            }
+                            .overlay {
                                 Capsule().strokeBorder(
                                     active ? DesignTokens.accentMagenta : Color.white.opacity(0.18),
                                     lineWidth: active ? 1.5 : 1
                                 )
-                            )
+                            }
                     }
                     .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
                     .accessibilityAddTraits(active ? .isSelected : [])
@@ -535,13 +541,13 @@ struct OnboardingView: View {
         }
         .padding(14)
         .frame(width: 256)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(.ultraThinMaterial)
                 .overlay(Color.black.opacity(isFocused ? 0.24 : 0.44))
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        )
-        .overlay(
+        }
+        .overlay {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(
                     isFocused
@@ -555,7 +561,7 @@ struct OnboardingView: View {
                         : AnyShapeStyle(Color.white.opacity(0.16)),
                     lineWidth: isFocused ? 1.5 : 1
                 )
-        )
+        }
         .shadow(color: isFocused ? accent.opacity(0.28) : .clear, radius: 18, x: 0, y: 6)
         .shadow(color: .black.opacity(isFocused ? 0.42 : 0.24), radius: isFocused ? 22 : 12, x: 0, y: 10)
         .scaleEffect(cardScale)
@@ -627,7 +633,9 @@ struct OnboardingView: View {
                                     Circle()
                                         .fill(presetSwatch(preset))
                                         .frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
+                                        .overlay {
+                                            Circle().strokeBorder(active ? .white : .clear, lineWidth: 2)
+                                        }
                                 }
                                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                                 .accessibilityLabel("\(preset.displayName) animated background")
@@ -638,11 +646,13 @@ struct OnboardingView: View {
                     }
                 }
                 .padding(12)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isCover ? 0.14 : 0.06)))
-                .overlay(
+                .background {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isCover ? 0.14 : 0.06))
+                }
+                .overlay {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(isCover ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isCover ? 1.5 : 1)
-                )
+                }
 
                 // Split Card
                 let isSplit = coordinator.settings.breakScreenStyle == .splitScreen
@@ -687,7 +697,9 @@ struct OnboardingView: View {
                                     Circle()
                                         .fill(textureSwatch(tex))
                                         .frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(active ? .white : .clear, lineWidth: 2))
+                                        .overlay {
+                                            Circle().strokeBorder(active ? .white : .clear, lineWidth: 2)
+                                        }
                                 }
                                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                                 .accessibilityLabel("\(tex.displayName) split texture")
@@ -698,11 +710,13 @@ struct OnboardingView: View {
                     }
                 }
                 .padding(12)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isSplit ? 0.14 : 0.06)))
-                .overlay(
+                .background {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(isSplit ? 0.14 : 0.06))
+                }
+                .overlay {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(isSplit ? DesignTokens.accentMint : Color.white.opacity(0.16), lineWidth: isSplit ? 1.5 : 1)
-                )
+                }
             }
             .frame(maxWidth: 680)
         }
@@ -759,7 +773,9 @@ extension OnboardingView {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.overlayAmber.opacity(0.14)))
+                        .background {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.overlayAmber.opacity(0.14))
+                        }
                         .padding(.bottom, 6)
                     }
                     Divider().overlay(Color.white.opacity(0.10))
@@ -789,8 +805,12 @@ extension OnboardingView {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+                }
 
                 HStack(spacing: 12) {
                     permissionPillCard(
@@ -872,8 +892,12 @@ extension OnboardingView {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
-                .background(Capsule(style: .continuous).fill(Color.white.opacity(0.14)))
-                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
+                .background {
+                    Capsule(style: .continuous).fill(Color.white.opacity(0.14))
+                }
+                .overlay {
+                    Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                }
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
         }
@@ -898,8 +922,12 @@ extension OnboardingView {
                     .foregroundStyle(Color.white.opacity(0.84))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
-                    .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    .background {
+                        Capsule(style: .continuous).fill(Color.white.opacity(0.10))
+                    }
+                    .overlay {
+                        Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    }
                 }
                 .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             } else {
@@ -950,11 +978,11 @@ extension OnboardingView {
                 .foregroundStyle(DesignTokens.ctaInk)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
-                .background(
+                .background {
                     Capsule(style: .continuous)
                         .fill(DesignTokens.ctaTeal)
                         .shadow(color: DesignTokens.accentMint.opacity(0.32), radius: 12, x: 0, y: 4)
-                )
+                }
             }
             .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             .keyboardShortcut(.defaultAction)
@@ -999,8 +1027,12 @@ extension OnboardingView {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.10)))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+        .background {
+            Capsule(style: .continuous).fill(Color.white.opacity(0.10))
+        }
+        .overlay {
+            Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+        }
     }
 
     private func onboardingToggleRow(title: String, subtitle: String, icon: String, color: Color, isOn: Binding<Bool>) -> some View {
@@ -1051,14 +1083,20 @@ extension OnboardingView {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
+                    .background {
+                        Capsule().fill(Color.white.opacity(0.18))
+                    }
                     .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+        }
     }
 
     private var calendarActionLabel: String {
