@@ -11,11 +11,15 @@ public enum HotKeyAction: UInt32, CaseIterable {
     case skipOrEndBreak = 6
     case postponeBreak = 7
     case focusActiveHUD = 8
+    case startStandBreak = 9
+    case startLongBreak = 10
 
     public var slot: HotKeySlot {
         switch self {
         case .toggleQuickLook: return .toggleQuickLook
         case .startNextBreak: return .startNextBreak
+        case .startStandBreak: return .startStandBreak
+        case .startLongBreak: return .startLongBreak
         case .startCustomBreak: return .startCustomBreak
         case .togglePause: return .togglePause
         case .restartCycle: return .restartCycle
@@ -29,6 +33,8 @@ public enum HotKeyAction: UInt32, CaseIterable {
         switch slot {
         case .toggleQuickLook: self = .toggleQuickLook
         case .startNextBreak: self = .startNextBreak
+        case .startStandBreak: self = .startStandBreak
+        case .startLongBreak: self = .startLongBreak
         case .startCustomBreak: self = .startCustomBreak
         case .togglePause: self = .togglePause
         case .restartCycle: self = .restartCycle
@@ -125,6 +131,9 @@ public final class GlobalHotKeyManager {
 
     private func register(action: HotKeyAction, binding: HotKeyBinding) -> HotKeyRegistrationStatus {
         guard binding.isEnabled, binding.isAssigned else { return .disabled }
+        if ShortcutValidator.isReservedSystemShortcut(keyCode: binding.keyCode, modifiers: binding.modifiers) {
+            return .conflict(OSStatus(paramErr))
+        }
         var hotKeyRef: EventHotKeyRef?
         let id = EventHotKeyID(signature: Self.signature, id: action.rawValue)
         let status = RegisterEventHotKey(

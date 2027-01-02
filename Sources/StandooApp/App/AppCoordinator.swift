@@ -501,15 +501,17 @@ public final class AppCoordinator {
             confirmed = false
         }
 
+        let allowSideEffects = confirmed || settings.allowUnconfirmedURLSideEffects
+
         switch cmd {
         case .startNextBreak:
-            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+            startNextBreakNow(isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .startLongBreak:
-            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+            startLongBreakNow(isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .startStandBreak:
-            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: confirmed)
+            startStandBreakNow(isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .startCustomBreak(let seconds, let message):
-            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: confirmed)
+            startCustomBreak(seconds: seconds, message: message, isExternalURL: true, allowExternalSideEffects: allowSideEffects)
         case .pause(let seconds):
             pauseManual(for: seconds)
         case .postpone(let seconds):
@@ -756,11 +758,15 @@ public final class AppCoordinator {
             switch action {
             case .toggleQuickLook: self.toggleQuickLook()
             case .startNextBreak: self.startNextBreakNow()
-            case .startCustomBreak: self.startCustomBreak(seconds: 120, message: nil)
+            case .startStandBreak: self.startStandBreakNow()
+            case .startLongBreak: self.startLongBreakNow()
+            case .startCustomBreak:
+                self.startCustomBreak(seconds: self.settings.hotKeys.customBreakShortcutSeconds, message: nil)
             case .togglePause: self.togglePauseOrResume()
             case .restartCycle: self.restartCycle()
             case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
-            case .postponeBreak: self.postponeBreak(by: 300)
+            case .postponeBreak:
+                self.postponeBreak(by: self.settings.hotKeys.postponeShortcutSeconds)
             case .focusActiveHUD: self.focusActiveHUD()
             }
         }

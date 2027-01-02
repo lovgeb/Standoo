@@ -162,7 +162,54 @@ final class Wave5CoreTests: XCTestCase {
         XCTAssertEqual(decoded.startNextBreak.keyCode, 11)
         XCTAssertEqual(decoded[.toggleQuickLook].displayLabel, "⌃⌥⌘L")
         XCTAssertTrue(decoded.startNextBreak.isAssigned)
+        XCTAssertFalse(decoded.startStandBreak.isAssigned)
+        XCTAssertFalse(decoded.startLongBreak.isAssigned)
+        XCTAssertEqual(decoded.customBreakShortcutSeconds, 120)
+        XCTAssertEqual(decoded.postponeShortcutSeconds, 300)
         XCTAssertEqual(ShortcutValidator.modifierSymbols(for: 6400), "⌃⌥⌘")
+    }
+
+    func testShortcutValidatorRejectsReservedMacOSSystemChords() {
+        let config = HotKeysConfig.default
+        let reservedKeyCodes: [UInt32] = [12, 13, 8, 9, 7, 0, 6, 4, 46, 48, 49]
+        for keyCode in reservedKeyCodes {
+            let result = ShortcutValidator.validate(
+                keyCode: keyCode,
+                modifiers: ShortcutValidator.cmdKeyMask,
+                for: .startStandBreak,
+                in: config
+            )
+            if case .failure(let error) = result {
+                XCTAssertEqual(error, .reservedSystemShortcut)
+                XCTAssertFalse(error.message.isEmpty)
+            } else {
+                XCTFail("Expected .failure(.reservedSystemShortcut) for ⌘ + keyCode \(keyCode)")
+            }
+        }
+    }
+
+    func testShortcutValidatorAcceptsSafeMultiModifierChordsForReservedBaseKeys() {
+        let config = HotKeysConfig.default
+        // ⇧⌘Q and ⌃⌥⌘W are multi-modifier chords and should not be blocked by single-⌘ denylist.
+        let shiftCmdQ = ShortcutValidator.validate(
+            keyCode: 12,
+            modifiers: ShortcutValidator.cmdKeyMask | ShortcutValidator.shiftKeyMask,
+            for: .startStandBreak,
+            in: config
+        )
+        if case .failure(let error) = shiftCmdQ {
+            XCTFail("Expected ⇧⌘Q to succeed, got \(error)")
+        }
+
+        let ctrlOptCmdW = ShortcutValidator.validate(
+            keyCode: 13,
+            modifiers: ShortcutValidator.cmdKeyMask | ShortcutValidator.optionKeyMask | ShortcutValidator.controlKeyMask,
+            for: .startLongBreak,
+            in: config
+        )
+        if case .failure(let error) = ctrlOptCmdW {
+            XCTFail("Expected ⌃⌥⌘W to succeed, got \(error)")
+        }
     }
 
     // MARK: - Automation Backoff & Brave Browser Display Name

@@ -6,10 +6,14 @@ import SwiftUI
 
 struct SoundsAndShortcutsSettingsView: View {
     @Bindable var coordinator: AppCoordinator
+    private let soundLibrary = CustomSoundLibraryManager.shared
     private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var recorder = NativeShortcutRecorder()
     @State private var validationErrors: [HotKeySlot: String] = [:]
+
+    private let customBreakDurationOptions: [Int] = [60, 120, 180, 300, 600, 900]
+    private let postponeDurationOptions: [Int] = [60, 120, 300, 600, 900]
 
     var body: some View {
         SettingsPageContainer(tab: .soundsAndShortcuts) {
@@ -66,6 +70,12 @@ struct SoundsAndShortcutsSettingsView: View {
                 )
             }
 
+            // Custom Sound Library
+            CustomSoundLibrarySection(
+                library: soundLibrary,
+                previewVolume: coordinator.settings.soundVolume
+            )
+
             // Wellness Cue Preview Bar
             SettingsSectionCard("Preview Wellness Sounds") {
                 HStack(spacing: 10) {
@@ -98,6 +108,24 @@ struct SoundsAndShortcutsSettingsView: View {
                         if idx > 0 { SettingsRowDivider() }
                         hotKeyRow(for: slot)
                     }
+                    SettingsRowDivider()
+                    shortcutDurationRow(
+                        title: "Custom break shortcut duration",
+                        subtitle: "Duration used when triggering Start Custom Break via shortcut.",
+                        icon: "timer",
+                        color: DesignTokens.accentTeal,
+                        options: customBreakDurationOptions,
+                        selection: $coordinator.settings.hotKeys.customBreakShortcutSeconds
+                    )
+                    SettingsRowDivider()
+                    shortcutDurationRow(
+                        title: "Postpone shortcut duration",
+                        subtitle: "Delay added when triggering Postpone Break via shortcut.",
+                        icon: "clock.arrow.circlepath",
+                        color: DesignTokens.accentIndigo,
+                        options: postponeDurationOptions,
+                        selection: $coordinator.settings.hotKeys.postponeShortcutSeconds
+                    )
                 })
         }
         .onDisappear {
@@ -116,12 +144,12 @@ struct SoundsAndShortcutsSettingsView: View {
     private func soundPickerRow(title: String, icon: String, color: Color, selection: Binding<SoundChoice>) -> some View {
         SettingsRow(title: title, icon: icon, iconColor: color) {
             HStack(spacing: 8) {
-                HiddenLabelPicker(title, selection: selection) {
-                    ForEach(SoundChoice.allCases) { sound in
-                        Text(sound.displayName).tag(sound)
-                    }
-                }
-                .frame(width: 158)
+                SoundChoiceMenuPicker(
+                    title: title,
+                    selection: selection,
+                    library: soundLibrary,
+                    minWidth: 168
+                )
 
                 AccessibleIconButton(
                     accessibilityLabel: "Preview \(title)",
@@ -141,6 +169,29 @@ struct SoundsAndShortcutsSettingsView: View {
                 .opacity(selection.wrappedValue == .none ? 0.35 : 1.0)
             }
         }
+    }
+
+    private func shortcutDurationRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        color: Color,
+        options: [Int],
+        selection: Binding<Int>
+    ) -> some View {
+        SettingsRow(title: title, subtitle: subtitle, icon: icon, iconColor: color) {
+            HiddenLabelPicker(title, selection: selection) {
+                ForEach(options, id: \.self) { seconds in
+                    Text(formatDurationMinutes(seconds)).tag(seconds)
+                }
+            }
+            .frame(width: 112)
+        }
+    }
+
+    private func formatDurationMinutes(_ seconds: Int) -> String {
+        let mins = max(1, seconds / 60)
+        return "\(mins) min"
     }
 
     private func cueButton(label: String, icon: String, color: Color, cue: AcousticCue) -> some View {
@@ -175,12 +226,25 @@ struct SoundsAndShortcutsSettingsView: View {
         switch slot {
         case .toggleQuickLook: return "menubar.arrow.up.rectangle"
         case .startNextBreak: return "eye"
+        case .startStandBreak: return "figure.stand"
+        case .startLongBreak: return "cup.and.saucer"
         case .startCustomBreak: return "timer"
         case .togglePause: return "pause.circle"
         case .restartCycle: return "arrow.counterclockwise"
         case .skipOrEndBreak: return "forward.end"
         case .postponeBreak: return "clock.arrow.circlepath"
         case .focusActiveHUD: return "macwindow.on.rectangle"
+        }
+    }
+
+    private func slotTitle(for slot: HotKeySlot) -> String {
+        switch slot {
+        case .startCustomBreak:
+            return "\(slot.displayName) (\(formatDurationMinutes(coordinator.settings.hotKeys.customBreakShortcutSeconds)))"
+        case .postponeBreak:
+            return "\(slot.displayName) (+\(formatDurationMinutes(coordinator.settings.hotKeys.postponeShortcutSeconds)))"
+        default:
+            return slot.displayName
         }
     }
 
@@ -195,7 +259,7 @@ struct SoundsAndShortcutsSettingsView: View {
                 SettingsIconBadge(symbol: slotIcon(for: slot), color: DesignTokens.accentTeal, size: 26, isActive: binding.isEnabled && binding.isAssigned)
 
                 HStack(spacing: 6) {
-                    Text(slot.displayName)
+                    Text(slotTitle(for: slot))
                         .font(.system(size: 13, weight: .medium))
                     if case .conflict = status {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -207,58 +271,91 @@ struct SoundsAndShortcutsSettingsView: View {
 
                 Spacer(minLength: 8)
 
-                Button {
-                    if isRecording {
-                        stopRecording()
-                    } else {
-                        startRecording(for: slot)
+                // Control 1: Recorder pill with inline clear button + compact overflow menu
+                HStack(spacing: 4) {
+                    Button {
+                        if isRecording {
+                            stopRecording()
+                        } else {
+                            startRecording(for: slot)
+                        }
+                    } label: {
+                        Text(pillTitle(binding: binding, isRecording: isRecording))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(isRecording ? DesignTokens.accentTeal : (binding.isAssigned && binding.isEnabled ? .primary : .secondary))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .frame(minWidth: 116)
                     }
-                } label: {
-                    Text(pillTitle(binding: binding, isRecording: isRecording))
-                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(isRecording ? DesignTokens.accentTeal : (binding.isAssigned && binding.isEnabled ? .primary : .secondary))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .frame(minWidth: 112)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(
-                                    isRecording
-                                        ? DesignTokens.accentTeal.opacity(0.16)
-                                        : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.90))
-                                )
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+                    .help(isRecording ? "Press a modifier + key chord, or Esc to cancel" : "Click to record a new shortcut")
+                    .accessibilityLabel("\(slot.displayName) shortcut: \(pillTitle(binding: binding, isRecording: isRecording))")
+
+                    if binding.isAssigned && !isRecording {
+                        AccessibleIconButton(
+                            accessibilityLabel: "Clear \(slot.displayName) shortcut",
+                            help: "Clear shortcut",
+                            minHitTarget: 24
+                        ) {
+                            validationErrors[slot] = nil
+                            coordinator.settings.hotKeys[slot] = .unassigned
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+                    }
+
+                    Menu {
+                        Button("Clear") {
+                            if isRecording { stopRecording() }
+                            validationErrors[slot] = nil
+                            coordinator.settings.hotKeys[slot] = .unassigned
+                        }
+                        .disabled(!binding.isAssigned)
+
+                        Button("Reset to Default") {
+                            if isRecording { stopRecording() }
+                            validationErrors[slot] = nil
+                            coordinator.settings.hotKeys[slot] = slot.defaultBinding
+                        }
+                        .disabled(binding == slot.defaultBinding)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("More actions for \(slot.displayName)")
+                }
+                .padding(.trailing, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(
+                            isRecording
+                                ? DesignTokens.accentTeal.opacity(0.16)
+                                : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.90))
                         )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(
-                                    isRecording ? DesignTokens.accentTeal : DesignTokens.hairlineBorder(for: colorScheme),
-                                    lineWidth: 1
-                                )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(
+                            isRecording ? DesignTokens.accentTeal : DesignTokens.hairlineBorder(for: colorScheme),
+                            lineWidth: 1
                         )
-                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 2, x: 0, y: 1)
-                }
-                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-                .help(isRecording ? "Press a modifier + key chord, or Esc to cancel" : "Click to record a new shortcut")
-                .accessibilityLabel("\(slot.displayName) shortcut: \(pillTitle(binding: binding, isRecording: isRecording))")
+                )
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 2, x: 0, y: 1)
+                .background(
+                    ActivePillAnchorView(isActive: isRecording) { view in
+                        recorder.activeControlView = view
+                    }
+                )
 
-                ScopedRowActionButton("Clear", accessibilityLabel: "Clear \(slot.displayName) shortcut") {
-                    if isRecording { stopRecording() }
-                    validationErrors[slot] = nil
-                    coordinator.settings.hotKeys[slot] = .unassigned
-                }
-                .controlSize(.small)
-                .minimumHitTarget()
-                .disabled(!binding.isAssigned)
-
-                ScopedRowActionButton("Reset", accessibilityLabel: "Reset \(slot.displayName) shortcut") {
-                    if isRecording { stopRecording() }
-                    validationErrors[slot] = nil
-                    coordinator.settings.hotKeys[slot] = slot.defaultBinding
-                }
-                .controlSize(.small)
-                .minimumHitTarget()
-                .disabled(binding == slot.defaultBinding)
-
+                // Control 2: Enable switch
                 HiddenLabelToggle(
                     "Enable \(slot.displayName)",
                     isOn: Binding(
@@ -292,6 +389,9 @@ struct SoundsAndShortcutsSettingsView: View {
 
     private func pillTitle(binding: HotKeyBinding, isRecording: Bool) -> String {
         if isRecording {
+            if recorder.liveModifiers != 0 {
+                return "\(ShortcutValidator.modifierSymbols(for: recorder.liveModifiers))…"
+            }
             return "Press Shortcut…"
         }
         if binding.isAssigned {
@@ -320,10 +420,10 @@ struct SoundsAndShortcutsSettingsView: View {
                     displayLabel: label,
                     isEnabled: true
                 )
+                stopRecording()
             case .failure(let error):
                 validationErrors[slot] = error.message
             }
-            stopRecording()
         } onCancel: {
             stopRecording()
         }
@@ -335,15 +435,43 @@ struct SoundsAndShortcutsSettingsView: View {
     }
 }
 
+private struct ActivePillAnchorView: NSViewRepresentable {
+    let isActive: Bool
+    let onAnchorChanged: (NSView?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        if isActive {
+            DispatchQueue.main.async { onAnchorChanged(view) }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if isActive {
+            DispatchQueue.main.async { onAnchorChanged(nsView) }
+        }
+    }
+}
+
 @MainActor
 @Observable
 private final class NativeShortcutRecorder {
     var activeSlot: HotKeySlot?
-    @ObservationIgnored private var monitor: Any?
+    var liveModifiers: UInt32 = 0
+    @ObservationIgnored weak var activeControlView: NSView?
+    @ObservationIgnored private var keyMonitor: Any?
+    @ObservationIgnored private var flagsMonitor: Any?
+    @ObservationIgnored private var mouseMonitor: Any?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var cancelHandler: (() -> Void)?
 
     deinit {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -354,15 +482,64 @@ private final class NativeShortcutRecorder {
     ) {
         stop()
         activeSlot = slot
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        liveModifiers = 0
+        cancelHandler = onCancel
+
+        let resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.triggerCancelIfActive()
+            }
+        }
+        let resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.triggerCancelIfActive()
+            }
+        }
+        observers = [resignActiveObserver, resignKeyObserver]
+
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            guard let self, self.activeSlot == slot else { return event }
+            let mods = Self.carbonModifiers(from: event.modifierFlags)
+            Task { @MainActor [weak self] in
+                guard let self, self.activeSlot == slot else { return }
+                self.liveModifiers = mods
+            }
+            return event
+        }
+
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            guard let self, self.activeSlot == slot else { return event }
+            if let anchor = self.activeControlView, anchor.window === event.window {
+                let pointInAnchor = anchor.convert(event.locationInWindow, from: nil)
+                if anchor.bounds.contains(pointInAnchor) {
+                    return event
+                }
+            }
+            Task { @MainActor [weak self] in
+                self?.triggerCancelIfActive()
+            }
+            return event
+        }
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard self?.activeSlot == slot else { return event }
             if event.isARepeat { return nil }
 
             let keyCode = UInt32(event.keyCode)
             // Escape (keyCode 53) cancels recording without modifying the stored binding.
             if keyCode == 53 {
-                DispatchQueue.main.async {
-                    onCancel()
+                Task { @MainActor [weak self] in
+                    self?.triggerCancelIfActive()
                 }
                 return nil
             }
@@ -376,11 +553,33 @@ private final class NativeShortcutRecorder {
     }
 
     func stop() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
         }
+        if let flagsMonitor {
+            NSEvent.removeMonitor(flagsMonitor)
+            self.flagsMonitor = nil
+        }
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers.removeAll()
+        cancelHandler = nil
+        activeControlView = nil
         activeSlot = nil
+        liveModifiers = 0
+    }
+
+    private func triggerCancelIfActive() {
+        guard activeSlot != nil else { return }
+        let handler = cancelHandler
+        stop()
+        handler?()
     }
 
     private static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {

@@ -489,36 +489,11 @@ struct WellnessSettingsView: View {
                 .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
 
                 // Styled neutral Menu pill matching the interval pill (replaces bright-blue stock Picker chrome)
-                Menu {
-                    ForEach(SoundChoice.allCases) { sound in
-                        Button {
-                            binding.wrappedValue.sound = sound
-                        } label: {
-                            if binding.wrappedValue.sound == sound {
-                                Label(sound.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(sound.displayName)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(binding.wrappedValue.sound.displayName)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.primary)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("\(selectedBuiltIn.title) sound: \(binding.wrappedValue.sound.displayName)")
+                SoundChoiceMenuPicker(
+                    title: "\(selectedBuiltIn.title) sound",
+                    selection: binding.sound,
+                    minWidth: nil
+                )
 
                 AccessibleIconButton(
                     accessibilityLabel: "Preview \(selectedBuiltIn.title) sound",
@@ -1043,18 +1018,29 @@ private struct CustomReminderEditorSheet: View {
                     Picker("Size", selection: $draft.size) {
                         ForEach(ReminderSize.allCases) { Text($0.displayName).tag($0) }
                     }
-                    Picker("Sound", selection: $draft.sound) {
-                        ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
+                    HStack(spacing: 6) {
+                        Text("Sound")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        SoundChoiceMenuPicker(
+                            title: "Custom reminder sound",
+                            selection: $draft.sound,
+                            minWidth: 148
+                        )
                     }
-                    Button {
+                    AccessibleIconButton(
+                        accessibilityLabel: "Preview custom reminder sound",
+                        help: "Preview custom reminder sound",
+                        minHitTarget: 24
+                    ) {
                         SoundEngine.shared.play(draft.sound, volume: soundVolume)
                     } label: {
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.system(size: 11.5))
                     }
-                    .controlSize(.small)
+                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                     .disabled(draft.sound == .none)
-                    .accessibilityLabel("Preview custom reminder sound")
+                    .opacity(draft.sound == .none ? 0.35 : 1.0)
                 }
 
                 AccessibleIconPicker(title: "Icon", symbols: symbols, selection: $draft.symbolName)
