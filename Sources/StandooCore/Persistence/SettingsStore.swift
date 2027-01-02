@@ -234,18 +234,13 @@ public final class SettingsStore {
     private func writeSync(_ settings: AppSettings) -> Result<Void, Error> {
         let dir = fileURL.deletingLastPathComponent()
         do {
-            if !directoryCreated {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                directoryCreated = true
-            }
             let data = try encoder.encode(settings)
-            do {
-                try data.write(to: fileURL, options: [.atomic])
-            } catch {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                directoryCreated = true
-                try data.write(to: fileURL, options: [.atomic])
-            }
+            try PersistenceFileIO.writeAtomically(
+                data,
+                to: fileURL,
+                directory: dir,
+                directoryCreated: &directoryCreated
+            )
             return .success(())
         } catch {
             return .failure(error)
@@ -256,13 +251,14 @@ public final class SettingsStore {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return nil }
         let dir = fileURL.deletingLastPathComponent()
-        let stamp = Self.backupTimestamp(for: now)
-        var candidate = dir.appendingPathComponent("\(prefix)-\(stamp).json")
-        var suffix = 1
-        while fm.fileExists(atPath: candidate.path) {
-            candidate = dir.appendingPathComponent("\(prefix)-\(stamp)-\(suffix).json")
-            suffix += 1
-        }
+        let stamp = PersistenceFileIO.backupTimestamp(for: now)
+        let candidate = PersistenceFileIO.uniqueBackupURL(
+            in: dir,
+            prefix: prefix,
+            timestamp: stamp,
+            fileExtension: "json",
+            fileManager: fm
+        )
         do {
             try fm.copyItem(at: fileURL, to: candidate)
             return candidate
@@ -275,13 +271,14 @@ public final class SettingsStore {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return nil }
         let dir = fileURL.deletingLastPathComponent()
-        let stamp = Self.backupTimestamp(for: now)
-        var candidate = dir.appendingPathComponent("settings-\(stamp).corrupt")
-        var suffix = 1
-        while fm.fileExists(atPath: candidate.path) {
-            candidate = dir.appendingPathComponent("settings-\(stamp)-\(suffix).corrupt")
-            suffix += 1
-        }
+        let stamp = PersistenceFileIO.backupTimestamp(for: now)
+        let candidate = PersistenceFileIO.uniqueBackupURL(
+            in: dir,
+            prefix: "settings",
+            timestamp: stamp,
+            fileExtension: "corrupt",
+            fileManager: fm
+        )
         do {
             try fm.moveItem(at: fileURL, to: candidate)
             NSLog("Standoo SettingsStore: backed up corrupt settings.json to %@ (error: %@)", candidate.lastPathComponent, error.localizedDescription)
@@ -296,13 +293,5 @@ public final class SettingsStore {
                 return nil
             }
         }
-    }
-
-    private static func backupTimestamp(for date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        return formatter.string(from: date)
     }
 }

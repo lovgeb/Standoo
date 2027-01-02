@@ -613,4 +613,5 @@ public enum EngineEffect: Equatable {
     case showOvertimeNudge(overtimeSeconds: Int)
     case lockScreen
     case statsUpdated
+    case dayRolledOver(previousDayStats: DailyStats, newDateKey: String)
 }

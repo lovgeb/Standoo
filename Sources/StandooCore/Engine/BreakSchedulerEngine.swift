@@ -148,9 +148,20 @@ public final class BreakSchedulerEngine {
         settings.skipDifficulty != .hardcore && settings.allowAdvanceSkip && advanceSkipsRemainingToday > 0
     }
 
-    public func syncDayIfNeeded(now: Date) {
+    @discardableResult
+    public func syncDayIfNeeded(now: Date) -> [EngineEffect] {
         let context = resolvedDayContext(for: now)
-        syncDayIfNeeded(now: now, dayContext: context)
+        if let rollover = syncDayIfNeeded(now: now, dayContext: context) {
+            return [rollover]
+        }
+        return []
+    }
+
+    public func resetDailyStats(for dateKey: String) {
+        guard dailyStats.dateKey == dateKey else { return }
+        dailyStats = DailyStats(dateKey: dateKey)
+        completedBreaksInCycle = 0
+        postponeExtensionSeconds = 0
     }
 
     public func nextUpcomingPlannedBreak(after now: Date) -> (item: PlannedBreak, date: Date)? {
@@ -318,8 +329,8 @@ public final class BreakSchedulerEngine {
 
     public func postponeBreak(by seconds: Int, now: Date = Date()) -> [EngineEffect] {
         guard !isStopped, !isOnBreak, seconds > 0 else { return [] }
-        syncDayIfNeeded(now: now)
-        guard canPostponeCurrentBreak else { return [] }
+        let rolloverEffects = syncDayIfNeeded(now: now)
+        guard canPostponeCurrentBreak else { return rolloverEffects }
 
         let clampedSeconds = URLCommandParser.clamp(seconds, to: URLCommandParser.postponeSecondsRange)
         dailyStats.postponesUsed += 1
@@ -338,14 +349,14 @@ public final class BreakSchedulerEngine {
         preBreakBannerShownForCycle = false
         overtimeNudgeShownForCycle = false
         state = .running
-        return [.hidePreBreakHUD, .updateCursorCountdown(secondsRemaining: nil), .statsUpdated]
+        return rolloverEffects + [.hidePreBreakHUD, .updateCursorCountdown(secondsRemaining: nil), .statsUpdated]
     }
 
     public func postponeActiveBreak(by seconds: Int, now: Date = Date()) -> [EngineEffect] {
         guard !isStopped, seconds > 0, let active = currentActiveBreak else { return [] }
-        syncDayIfNeeded(now: now)
-        guard !active.isPreview, !active.isCustom, !active.kind.isPlanned else { return [] }
-        guard active.canSkip, canPostponeCurrentBreak else { return [] }
+        let rolloverEffects = syncDayIfNeeded(now: now)
+        guard !active.isPreview, !active.isCustom, !active.kind.isPlanned else { return rolloverEffects }
+        guard active.canSkip, canPostponeCurrentBreak else { return rolloverEffects }
 
         let clampedSeconds = URLCommandParser.clamp(seconds, to: URLCommandParser.postponeSecondsRange)
         currentActiveBreak = nil
@@ -369,13 +380,13 @@ public final class BreakSchedulerEngine {
         preBreakBannerShownForCycle = false
         overtimeNudgeShownForCycle = false
 
-        return nonCompletedBreakEndEffects(for: active)
+        return rolloverEffects + nonCompletedBreakEndEffects(for: active)
     }
 
     public func advanceSkipNextBreak(now: Date = Date()) -> [EngineEffect] {
         guard !isStopped, !isOnBreak else { return [] }
-        syncDayIfNeeded(now: now)
-        guard canAdvanceSkipToday else { return [] }
+        let rolloverEffects = syncDayIfNeeded(now: now)
+        guard canAdvanceSkipToday else { return rolloverEffects }
 
         let kind = nextBreakKind
         dailyStats.advanceSkipsUsed += 1
@@ -392,16 +403,16 @@ public final class BreakSchedulerEngine {
         resetWorkCycleProgress(resetSessionSeconds: false)
         completedBreaksInCycle += 1
         state = .running
-        return [.hidePreBreakHUD, .updateCursorCountdown(secondsRemaining: nil), .statsUpdated]
+        return rolloverEffects + [.hidePreBreakHUD, .updateCursorCountdown(secondsRemaining: nil), .statsUpdated]
     }
 
     public func skipCurrentBreak(now: Date = Date()) -> [EngineEffect] {
         guard let active = currentActiveBreak else { return [] }
-        syncDayIfNeeded(now: now)
+        let rolloverEffects = syncDayIfNeeded(now: now)
 
         // Custom breaks always allow exit and restore prior countdown.
         if !active.isCustom && !active.isPreview && !active.canSkip {
-            return []
+            return rolloverEffects
         }
 
         currentActiveBreak = nil
@@ -409,14 +420,14 @@ public final class BreakSchedulerEngine {
         state = .running
 
         if active.isPreview {
-            return [.endBreakOverlay(completed: false, kind: active.kind)]
+            return rolloverEffects + [.endBreakOverlay(completed: false, kind: active.kind)]
         }
 
         if active.isCustom {
             if let saved = active.savedWorkSecondsBeforeCustom {
                 elapsedWorkSeconds = saved
             }
-            return [.endBreakOverlay(completed: false, kind: active.kind)]
+            return rolloverEffects + [.endBreakOverlay(completed: false, kind: active.kind)]
         }
 
         if case .planned(let id, _, _) = active.kind {
@@ -436,7 +447,7 @@ public final class BreakSchedulerEngine {
             )
         )
         resetWorkCycleProgress(resetSessionSeconds: false)
-        return nonCompletedBreakEndEffects(for: active)
+        return rolloverEffects + nonCompletedBreakEndEffects(for: active)
     }
 
     public func endBreakEarly(now: Date = Date()) -> [EngineEffect] {
@@ -465,7 +476,10 @@ public final class BreakSchedulerEngine {
 
     public func tick(now: Date, snapshot: ActivitySnapshot) -> [EngineEffect] {
         let dayContext = resolvedDayContext(for: now)
-        syncDayIfNeeded(now: now, dayContext: dayContext)
+        var effects: [EngineEffect] = []
+        if let rollover = syncDayIfNeeded(now: now, dayContext: dayContext) {
+            effects.append(rollover)
+        }
 
         let previousTickDate = lastTickDate
         let rawDelta: Int
@@ -482,10 +496,8 @@ public final class BreakSchedulerEngine {
 
         guard !isStopped else {
             state = .stopped
-            return []
+            return effects
         }
-
-        var effects: [EngineEffect] = []
 
         // 1. Handle active break countdown regardless of office hours/smart pause.
         if var active = currentActiveBreak {
@@ -512,9 +524,9 @@ public final class BreakSchedulerEngine {
             state = .onBreak(active)
 
             if active.remainingSeconds <= 0 {
-                return finalizeBreak(active, completedNormally: true, outcome: .completed, now: now)
+                return effects + finalizeBreak(active, completedNormally: true, outcome: .completed, now: now)
             } else {
-                return [.updateBreakOverlay(active)]
+                return effects + [.updateBreakOverlay(active)]
             }
         }
 
@@ -525,10 +537,10 @@ public final class BreakSchedulerEngine {
                 manualPauseUntil = nil
                 applyResumeWarningBuffer()
                 state = .running
-                return []
+                return effects
             } else {
                 state = .manualPaused(until: manualPauseUntil)
-                return []
+                return effects
             }
         }
 
@@ -1138,15 +1150,20 @@ extension BreakSchedulerEngine {
         return cachedDayContext
     }
 
-    private func syncDayIfNeeded(now: Date, dayContext: CalendarDayContext) {
+    @discardableResult
+    private func syncDayIfNeeded(now: Date, dayContext: CalendarDayContext) -> EngineEffect? {
+        var rolloverEffect: EngineEffect?
         if dailyStats.dateKey != dayContext.dateKey {
+            let previousStats = dailyStats
             dailyStats = DailyStats(dateKey: dayContext.dateKey)
             completedBreaksInCycle = 0
             postponeExtensionSeconds = 0
             postponesUsedInCurrentCycle = 0
             pendingSkipRefund = nil
+            rolloverEffect = .dayRolledOver(previousDayStats: previousStats, newDateKey: dayContext.dateKey)
         }
         plannedBreakScheduler.resetDayIfNeeded(for: now, calendar: calendar, dayContext: dayContext)
+        return rolloverEffect
     }
 
     private func decisionWithToggledAction(_ decision: NaturalBreakDecision) -> NaturalBreakDecision {

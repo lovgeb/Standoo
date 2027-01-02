@@ -63,6 +63,16 @@ public struct DailyStats: Codable, Equatable, Identifiable {
 
     public var id: String { dateKey }
 
+    public var hasActivity: Bool {
+        totalActiveSeconds > 0
+            || currentSessionSeconds > 0
+            || !completedSessionLengths.isEmpty
+            || completedBreaks > 0
+            || skippedBreaks > 0
+            || advanceSkipsUsed > 0
+            || postponesUsed > 0
+    }
+
     public init(
         schemaVersion: Int = DailyStats.currentSchemaVersion,
         dateKey: String,

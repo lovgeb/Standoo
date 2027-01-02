@@ -546,6 +546,7 @@ private struct QuickLookScoreStrip: View {
             recentStatsRevision: coordinator.recentStatsRevision,
             todayDateKey: coordinator.todayDateKey,
             todayScore: coordinator.currentScore.totalScore,
+            todayHasActivity: coordinator.currentScore.hasActivity,
             targetIntervalMinutes: coordinator.settings.workIntervalMinutes
         )
         let values = entries.map { Double($0.totalScore) }

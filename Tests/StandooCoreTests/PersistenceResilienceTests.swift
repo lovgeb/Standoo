@@ -116,4 +116,40 @@ final class PersistenceResilienceTests: XCTestCase {
         XCTAssertEqual(loaded.completedBreaks, 2)
         XCTAssertEqual(loaded.breakHistory.count, 1)
     }
+
+    func testDailyStatsHasActivityCoversEachFieldIndividually() {
+        XCTAssertFalse(DailyStats(dateKey: "2026-12-30").hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", totalActiveSeconds: 1).hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", currentSessionSeconds: 1).hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", completedSessionLengths: [60]).hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", completedBreaks: 1).hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", skippedBreaks: 1).hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", advanceSkipsUsed: 1).hasActivity)
+        XCTAssertTrue(DailyStats(dateKey: "2026-12-30", postponesUsed: 1).hasActivity)
+    }
+
+    func testSettingsStoreCollisionSuffixedBackupsAndDirectoryRecreationRetry() throws {
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+        let fixedNow = Date(timeIntervalSince1970: 1_767_100_000)
+
+        var s1 = AppSettings.default
+        s1.workIntervalMinutes = 25
+        _ = store.saveSync(s1)
+
+        // Two resets at the exact same timestamp produce collision-suffixed backups (-1).
+        let reset1 = try store.resetToDefaults(now: fixedNow)
+        let reset2 = try store.resetToDefaults(now: fixedNow)
+        let backup1 = try XCTUnwrap(reset1.backupURL)
+        let backup2 = try XCTUnwrap(reset2.backupURL)
+        XCTAssertNotEqual(backup1.lastPathComponent, backup2.lastPathComponent)
+        XCTAssertTrue(backup2.lastPathComponent.hasSuffix("-1.json"))
+
+        // Removing base directory after initial write triggers directory-recreation retry.
+        try FileManager.default.removeItem(at: tempDir)
+        let retryResult = store.saveSync(s1)
+        if case .failure(let error) = retryResult {
+            XCTFail("Expected directory-recreation retry to succeed, got \(error)")
+        }
+        XCTAssertEqual(store.load().workIntervalMinutes, 25)
+    }
 }
