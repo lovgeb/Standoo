@@ -302,28 +302,20 @@ struct AnimatedBackgroundView: View {
 }
 
 /// Bounded offscreen CGImage cache for tactile physical Split-the-Screen procedural textures,
-/// combining origin/main's `SplitTextureCacheKey` bounded NSCache with LookAway's directional
+/// combining origin/main's `SplitTextureCacheKey` bounded cache with LookAway's directional
 /// lighting, recessed saddle stitching, cutting mat crosshairs, anisotropic brushed metal, and bevel seams.
 final class SplitTextureCache: @unchecked Sendable {
     static let shared = SplitTextureCache()
 
-    private final class CachedImageBox {
-        let image: CGImage
-        init(_ image: CGImage) {
-            self.image = image
-        }
-    }
-
-    private let cache: NSCache<NSString, CachedImageBox> = {
-        let c = NSCache<NSString, CachedImageBox>()
-        c.countLimit = 24
-        c.totalCostLimit = 64 * 1024 * 1024
-        return c
-    }()
+    private let cache = SplitTextureAsyncCache<CGImage>(
+        countLimit: 24,
+        totalCostLimit: 64 * 1024 * 1024
+    )
 
     private init() {}
 
-    func image(for preset: SplitTexturePreset, size: CGSize, displayScale: CGFloat) -> CGImage? {
+    /// Non-rendering synchronous lookup safe to call from SwiftUI `body`.
+    func cachedImage(for preset: SplitTexturePreset, size: CGSize, displayScale: CGFloat) -> CGImage? {
         guard
             let key = SplitTextureCacheKey(
                 preset: preset,
@@ -334,17 +326,49 @@ final class SplitTextureCache: @unchecked Sendable {
         else {
             return nil
         }
+        return cachedImage(for: key)
+    }
 
-        let cacheKey = key.cacheIdentifier as NSString
-        if let cached = cache.object(forKey: cacheKey) {
-            return cached.image
-        }
+    /// Non-rendering synchronous lookup for a precomputed `SplitTextureCacheKey`.
+    func cachedImage(for key: SplitTextureCacheKey) -> CGImage? {
+        cache.cachedValue(for: key)
+    }
 
-        guard let rendered = renderTexture(key: key) else {
+    /// Asynchronously renders and caches the texture off the main thread, deduplicating concurrent requests.
+    func loadImage(for preset: SplitTexturePreset, size: CGSize, displayScale: CGFloat) async -> CGImage? {
+        guard
+            let key = SplitTextureCacheKey(
+                preset: preset,
+                logicalWidth: Double(size.width),
+                logicalHeight: Double(size.height),
+                displayScale: Double(displayScale)
+            )
+        else {
             return nil
         }
-        cache.setObject(CachedImageBox(rendered), forKey: cacheKey, cost: key.estimatedByteCost)
-        return rendered
+        return await loadImage(for: key)
+    }
+
+    /// Asynchronously renders and caches the texture for a precomputed `SplitTextureCacheKey` off `@MainActor`.
+    func loadImage(for key: SplitTextureCacheKey) async -> CGImage? {
+        await cache.loadValue(for: key) { cacheKey in
+            await Task.detached(priority: .userInitiated) {
+                self.renderTexture(key: cacheKey)
+            }.value
+        }
+    }
+
+    /// Concurrently prewarms the cache for every provided display band size and scale.
+    func prewarm(preset: SplitTexturePreset, sizes: [CGSize], displayScales: [CGFloat]) async {
+        let pairs = Array(zip(sizes, displayScales))
+        guard !pairs.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for (size, scale) in pairs {
+                group.addTask {
+                    _ = await self.loadImage(for: preset, size: size, displayScale: scale)
+                }
+            }
+        }
     }
 
     private func renderTexture(key: SplitTextureCacheKey) -> CGImage? {
@@ -727,6 +751,8 @@ final class SplitTextureCache: @unchecked Sendable {
 struct SplitTextureSurfaceView: View {
     let texture: SplitTexturePreset
     @Environment(\.displayScale) private var displayScale
+    @State private var renderedImage: CGImage?
+    @State private var renderedKey: SplitTextureCacheKey?
 
     static func baseColor(for texture: SplitTexturePreset) -> Color {
         let rgba = SplitTextureCache.baseRGBA(for: texture)
@@ -735,16 +761,37 @@ struct SplitTextureSurfaceView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let cgImage: CGImage? =
-                (geo.size.width > 0 && geo.size.height > 0)
-                ? SplitTextureCache.shared.image(for: texture, size: geo.size, displayScale: displayScale)
-                : nil
-            if let cgImage {
-                Image(decorative: cgImage, scale: displayScale)
-                    .resizable()
-                    .frame(width: geo.size.width, height: geo.size.height)
-            } else {
-                Self.baseColor(for: texture)
+            let cacheKey = SplitTextureCacheKey(
+                preset: texture,
+                logicalWidth: Double(geo.size.width),
+                logicalHeight: Double(geo.size.height),
+                displayScale: Double(displayScale)
+            )
+            let cachedImage = cacheKey.flatMap { SplitTextureCache.shared.cachedImage(for: $0) }
+            let displayImage = cachedImage ?? (renderedKey == cacheKey ? renderedImage : nil)
+
+            Group {
+                if let cgImage = displayImage {
+                    Image(decorative: cgImage, scale: displayScale)
+                        .resizable()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    Self.baseColor(for: texture)
+                }
+            }
+            .task(id: cacheKey) {
+                guard let key = cacheKey else { return }
+                if let hit = SplitTextureCache.shared.cachedImage(for: key) {
+                    if renderedKey != key {
+                        renderedImage = hit
+                        renderedKey = key
+                    }
+                    return
+                }
+                let image = await SplitTextureCache.shared.loadImage(for: key)
+                guard !Task.isCancelled, let image else { return }
+                renderedImage = image
+                renderedKey = key
             }
         }
     }

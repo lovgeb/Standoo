@@ -1,10 +1,12 @@
+import Observation
 import StandooCore
 import SwiftUI
 
 /// Observable bridge binding a `PausableDismissTimer`'s progress snapshots to SwiftUI HUD views.
 @MainActor
-final class PausableDismissProgressModel: ObservableObject {
-    @Published private(set) var snapshot: PausableDismissProgressSnapshot = .inactive
+@Observable
+final class PausableDismissProgressModel {
+    private(set) var snapshot: PausableDismissProgressSnapshot = .inactive
 
     func bind(to timer: PausableDismissTimer) {
         snapshot = timer.progressSnapshot()
@@ -45,7 +47,7 @@ struct OverlayDismissButton: View {
 /// Shared pause-aware bottom auto-dismiss progress bar synchronized directly with `PausableDismissTimer`.
 /// Halts immediately while hovered or keyboard-focused and reflects the 3-second minimum grace period on resume.
 struct OverlayAutoDismissBar: View {
-    @ObservedObject var progressModel: PausableDismissProgressModel
+    let progressModel: PausableDismissProgressModel
     let color: Color
     let opacity: Double
     let horizontalInset: CGFloat
