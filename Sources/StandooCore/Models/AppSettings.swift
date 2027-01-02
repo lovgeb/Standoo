@@ -27,7 +27,7 @@ public enum BreakPreset: String, Codable, CaseIterable, Identifiable {
         case .balanced: return "20m work · 20s eye break · Long off"
         case .deepFocus: return "45m work · 30s short · 5m long every 3"
         case .eyeCare: return "15m work · 15s short · 3m long every 4"
-        case .wellness: return "25m work · 45s short · 5m long every 2"
+        case .wellness: return "25m work · 45s short · 5m long every 2 · 3m stand every 4"
         case .custom: return "Tailored intervals"
         }
     }

@@ -9,16 +9,20 @@ struct OnboardingView: View {
     let onFinish: () -> Void
 
     private let motionPolicy = MotionPolicy.shared
+    private let isReturningUser: Bool
     @AccessibilityFocusState private var isStepHeadingFocused: Bool
+    @State private var initialSettings: AppSettings
     @State private var step: Int = 0
     @State private var stepAppeared: Bool = false
     @State private var logoHovered: Bool = false
     @State private var logoBeatPulse: CGFloat = 1.0
     @State private var onboardingTrackIndex: Int = 0
+    @State private var logoPlaybackSequence: Int = 0
     @State private var riseNoteTrigger: Int = 0
     @State private var isLogoAudioMuted: Bool = false
     @State private var isPlayingLogoAudio: Bool = false
     @State private var focusedWellnessDemo: Int = 0  // 0=Blink, 1=Posture, 2=Stand-Up
+    @State private var requestedCalendarInOnboarding: Bool = false
 
     private let totalSteps = 6
 
@@ -30,9 +34,11 @@ struct OnboardingView: View {
         .wellness
     ]
 
-    init(coordinator: AppCoordinator, onFinish: @escaping () -> Void) {
+    init(coordinator: AppCoordinator, reopenedFromSettings: Bool = false, onFinish: @escaping () -> Void) {
         self._coordinator = Bindable(wrappedValue: coordinator)
         self.permissions = coordinator.permissions
+        self.isReturningUser = reopenedFromSettings || coordinator.settings.hasCompletedOnboarding
+        self._initialSettings = State(initialValue: coordinator.settings)
         self.onFinish = onFinish
     }
 
@@ -112,6 +118,11 @@ struct OnboardingView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 stepAppeared = true
                 isStepHeadingFocused = true
+            }
+        }
+        .onChange(of: permissions.calendarState) { _, newState in
+            if requestedCalendarInOnboarding && newState == .granted {
+                coordinator.settings.pauseDuringCalendarEvents = true
             }
         }
         .onDisappear {
@@ -374,7 +385,7 @@ struct OnboardingView: View {
                     staggerStep: 0.025
                 )
                 .accessibilityFocused($isStepHeadingFocused)
-                Text("Select any card to focus it, toggle it on or off, and hear its phase-locked cue.")
+                Text("Select any card to focus it, toggle it on or off, and hear its gentle sound cue.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
             }
@@ -483,8 +494,8 @@ struct OnboardingView: View {
                     withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeLogo) {
                         focusedWellnessDemo = index
                     }
-                    SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
                 }
+                SoundEngine.shared.playCue(cue, volume: 0.55, respectsSyncDelay: false)
             } label: {
                 ZStack {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -579,7 +590,7 @@ struct OnboardingView: View {
                     staggerStep: 0.025
                 )
                 .accessibilityFocused($isStepHeadingFocused)
-                Text("Switch between full atmospheric shaders and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
+                Text("Switch between full animated backgrounds and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
             }
@@ -741,25 +752,36 @@ extension OnboardingView {
                             set: { coordinator.setLaunchAtLogin($0) }
                         )
                     )
-                    if permissions.launchAtLoginStatus == .requiresApproval {
+                    if let message = permissions.launchAtLoginMessage {
                         HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(DesignTokens.overlayAmber)
-                                .decorativeAccessibilityHidden()
-                            Text("Approval needed in System Settings → Login Items.")
+                            Image(
+                                systemName: permissions.launchAtLoginStatus == .requiresApproval
+                                    ? "exclamationmark.triangle.fill"
+                                    : "info.circle"
+                            )
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DesignTokens.overlayAmber)
+                            .decorativeAccessibilityHidden()
+                            Text(message)
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(DesignTokens.overlayAmber)
-                            Spacer()
-                            Button("Open Login Items") {
-                                permissions.openSystemSettings("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if permissions.launchAtLoginStatus == .requiresApproval {
+                                Button("Open Login Items") {
+                                    permissions.openSystemSettings("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.overlayAmber.opacity(0.14)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(DesignTokens.overlayAmber.opacity(0.30), lineWidth: 1)
+                        )
                         .padding(.bottom, 6)
                     }
                     Divider().overlay(Color.white.opacity(0.10))
@@ -792,22 +814,31 @@ extension OnboardingView {
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08)))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
 
-                HStack(spacing: 12) {
+                let calendarGranted = permissions.calendarState == .granted
+                let calendarAutoPauseActive = calendarGranted && coordinator.settings.pauseDuringCalendarEvents
+                HStack(alignment: .top, spacing: 12) {
                     permissionPillCard(
                         title: "Screen Recording",
                         subtitle: "Live Split curtain (optional)",
                         granted: permissions.screenRecordingGranted,
                         isWarning: false,
                         buttonTitle: permissions.screenRecordingGranted ? "Granted" : "Allow",
+                        footerNotice: permissions.screenRecordingGranted ? nil : SystemPermissionsManager.screenRecordingRelaunchShortGuidance,
                         action: { permissions.requestScreenRecordingAccess() }
                     )
                     permissionPillCard(
                         title: "Calendar Access",
-                        subtitle: "Pause on busy events (optional)",
-                        granted: permissions.calendarState == .granted,
+                        subtitle: calendarAutoPauseActive ? "Pause on busy events · Auto-pause enabled" : "Pause on busy events (optional)",
+                        granted: calendarAutoPauseActive,
                         isWarning: permissions.calendarState == .denied || permissions.calendarState == .restricted,
-                        buttonTitle: calendarActionLabel,
-                        action: { permissions.requestCalendarAccess() }
+                        buttonTitle: calendarGranted ? "Enable" : calendarActionLabel,
+                        footerNotice: nil,
+                        action: {
+                            requestedCalendarInOnboarding = true
+                            permissions.requestCalendarAccess {
+                                coordinator.settings.pauseDuringCalendarEvents = true
+                            }
+                        }
                     )
                 }
             }
@@ -911,20 +942,27 @@ extension OnboardingView {
             Spacer()
 
             if step < totalSteps - 1 {
+                let skipAction = OnboardingSkipAction.resolve(
+                    isReopenedFromSettings: isReturningUser,
+                    hasEdits: coordinator.settings != initialSettings
+                )
                 Button {
                     SoundEngine.shared.stopAll()
                     isPlayingLogoAudio = false
+                    if skipAction.shouldResetToDefaults {
+                        coordinator.settings = AppSettings.default
+                    }
                     coordinator.completeOnboarding()
                     onFinish()
                 } label: {
-                    Text("Start with Defaults")
+                    Text(skipAction.buttonTitle)
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(Color.white.opacity(0.76))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
-                .accessibilityLabel("Skip setup and start with defaults")
+                .accessibilityLabel(skipAction.accessibilityLabel)
             }
 
             Button {
@@ -966,6 +1004,8 @@ extension OnboardingView {
     private func triggerOnboardingLogoEasterEgg() {
         guard !isLogoAudioMuted else { return }
         onboardingTrackIndex = (onboardingTrackIndex % 4) + 1
+        logoPlaybackSequence &+= 1
+        let sequence = logoPlaybackSequence
         isPlayingLogoAudio = true
         withAnimation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.onboardingWelcomeQuick) {
             riseNoteTrigger &+= 1
@@ -982,6 +1022,11 @@ extension OnboardingView {
                     withAnimation(MotionTokens.onboardingWelcomeLogo) {
                         logoBeatPulse = 1.0
                     }
+                }
+            },
+            onComplete: {
+                if logoPlaybackSequence == sequence {
+                    isPlayingLogoAudio = false
                 }
             }
         )
@@ -1029,34 +1074,65 @@ extension OnboardingView {
         granted: Bool,
         isWarning: Bool,
         buttonTitle: String,
+        footerNotice: String?,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: granted ? "checkmark.circle.fill" : (isWarning ? "exclamationmark.triangle.fill" : "circle.dashed"))
-                .font(.system(size: 16))
-                .foregroundStyle(granted ? DesignTokens.accentMint : (isWarning ? DesignTokens.accentAmber : Color.white.opacity(0.55)))
-                .decorativeAccessibilityHidden()
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text(subtitle)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color.white.opacity(0.64))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: granted ? "checkmark.circle.fill" : (isWarning ? "exclamationmark.triangle.fill" : "circle.dashed"))
+                    .font(.system(size: 16))
+                    .foregroundStyle(granted ? DesignTokens.accentMint : (isWarning ? DesignTokens.accentAmber : Color.white.opacity(0.55)))
+                    .decorativeAccessibilityHidden()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(subtitle)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.white.opacity(0.64))
+                }
+                Spacer()
+                if granted {
+                    Text("Granted")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(DesignTokens.accentMint)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(DesignTokens.accentMint.opacity(0.16)))
+                        .overlay(Capsule().strokeBorder(DesignTokens.accentMint.opacity(0.32), lineWidth: 1))
+                } else {
+                    Button(buttonTitle, action: action)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                        .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
+                }
             }
-            Spacer()
-            if !granted {
-                Button(buttonTitle, action: action)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
-                    .buttonStyle(.pressShrink(scale: 0.92, reduceMotion: motionPolicy.shouldReduceMotion))
+            if let footerNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(DesignTokens.overlayAmber)
+                        .decorativeAccessibilityHidden()
+                    Text(footerNotice)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.overlayAmber.opacity(0.12)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(DesignTokens.overlayAmber.opacity(0.30), lineWidth: 1)
+                )
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
     }

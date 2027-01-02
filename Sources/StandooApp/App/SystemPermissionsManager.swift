@@ -81,6 +81,11 @@ public final class SystemPermissionsManager {
         }
     }
 
+    public static let screenRecordingRelaunchShortGuidance =
+        "Relaunch Standoo after allowing in System Settings"
+    public static let screenRecordingRelaunchGuidance =
+        "macOS requires relaunching Standoo after enabling Screen Recording in System Settings."
+
     public func requestScreenRecordingAccess() {
         _ = CGRequestScreenCaptureAccess()
         screenRecordingGranted = CGPreflightScreenCaptureAccess()
@@ -89,19 +94,23 @@ public final class SystemPermissionsManager {
         }
     }
 
-    public func requestCalendarAccess() {
+    public func requestCalendarAccess(onGranted: (() -> Void)? = nil) {
         refreshSyncStatuses()
         switch calendarState {
         case .notDetermined:
             CalendarMonitor.shared.requestAccess { [weak self] _ in
                 Task { @MainActor in
-                    self?.calendarState = CalendarMonitor.shared.permissionState
+                    let updatedState = CalendarMonitor.shared.permissionState
+                    self?.calendarState = updatedState
+                    if updatedState == .granted {
+                        onGranted?()
+                    }
                 }
             }
         case .denied, .restricted:
             openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
         case .granted:
-            break
+            onGranted?()
         }
     }
 
