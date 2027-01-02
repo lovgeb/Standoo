@@ -40,7 +40,7 @@ struct SmartPauseSettingsView: View {
                     value: $coordinator.settings.smartPauseCooldownSeconds,
                     range: 0...300,
                     step: 15,
-                    formatValue: { "\($0)s" }
+                    formatValue: { TimeFormatting.formatSeconds($0) }
                 )
             }
 
@@ -114,17 +114,21 @@ struct SmartPauseSettingsView: View {
                                         .foregroundStyle(DesignTokens.accentMint)
                                         .help("Calendar access granted")
                                 case .notDetermined:
-                                    Button("Grant Calendar Access") {
+                                    SettingsActionButton(
+                                        title: "Grant Calendar Access",
+                                        role: .tinted(DesignTokens.accentWarmAmber),
+                                        size: .compact
+                                    ) {
                                         permissions.requestCalendarAccess()
                                     }
-                                    .controlSize(.small)
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(DesignTokens.ctaAmber)
                                 case .denied, .restricted:
-                                    Button("Open Calendar Settings") {
+                                    SettingsActionButton(
+                                        title: "Open Calendar Settings",
+                                        role: .neutral,
+                                        size: .compact
+                                    ) {
                                         permissions.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
                                     }
-                                    .controlSize(.small)
                                 }
                             }
                             HiddenLabelToggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
@@ -150,10 +154,12 @@ struct SmartPauseSettingsView: View {
                 footer: "Turn off always-on virtual mics or audio interfaces that shouldn't pause breaks."
             ) {
                 if audioDevices.isEmpty && disconnectedIgnoredMicUIDs.isEmpty {
-                    Text("No audio input devices detected.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 12)
+                    SettingsEmptyStateCard(
+                        icon: "mic.slash",
+                        iconColor: .secondary,
+                        title: "No microphones detected",
+                        subtitle: "Connect a microphone or audio interface to choose which inputs pause breaks during meetings."
+                    )
                 } else {
                     ForEach(Array(audioDevices.enumerated()), id: \.element.id) { idx, dev in
                         if idx > 0 { SettingsRowDivider() }
@@ -167,26 +173,42 @@ struct SmartPauseSettingsView: View {
                                 set: { enabled in
                                     if enabled {
                                         coordinator.settings.ignoredMicUIDs.removeAll { $0 == dev.uid }
-                                    } else if !coordinator.settings.ignoredMicUIDs.contains(dev.uid) {
-                                        coordinator.settings.ignoredMicUIDs.append(dev.uid)
+                                        coordinator.settings.ignoredMicNames.removeValue(forKey: dev.uid)
+                                    } else {
+                                        if !coordinator.settings.ignoredMicUIDs.contains(dev.uid) {
+                                            coordinator.settings.ignoredMicUIDs.append(dev.uid)
+                                        }
+                                        coordinator.settings.ignoredMicNames[dev.uid] = dev.name
                                     }
                                 }
                             )
                         )
                     }
 
-                    ForEach(disconnectedIgnoredMicUIDs, id: \.self) { uid in
-                        SettingsRowDivider()
-                        SettingsRow(title: uid, subtitle: "Disconnected excluded device") {
-                            ScopedRowActionButton(
-                                "Remove",
-                                accessibilityLabel: "Remove excluded microphone \(uid)",
-                                role: .destructive
+                    ForEach(Array(disconnectedIgnoredMicUIDs.enumerated()), id: \.element) { idx, uid in
+                        if idx > 0 || !audioDevices.isEmpty { SettingsRowDivider() }
+                        let friendlyName = coordinator.settings.ignoredMicNames[uid] ?? "Disconnected microphone"
+                        VStack(alignment: .leading, spacing: 4) {
+                            SettingsRow(
+                                title: friendlyName,
+                                subtitle: "Disconnected",
+                                icon: "mic.slash",
+                                iconColor: .secondary
                             ) {
-                                coordinator.settings.ignoredMicUIDs.removeAll { $0 == uid }
+                                SettingsActionButton(
+                                    title: "Remove",
+                                    role: .destructive,
+                                    size: .compact,
+                                    accessibilityLabel: "Remove excluded microphone \(friendlyName)"
+                                ) {
+                                    removeDisconnectedIgnoredMic(uid: uid, friendlyName: friendlyName)
+                                }
                             }
-                            .controlSize(.small)
-                            .minimumHitTarget()
+                            .help(uid)
+
+                            TechnicalDetailsDisclosure("Device ID: \(uid)")
+                                .padding(.leading, 38)
+                                .padding(.bottom, 6)
                         }
                     }
                 }
@@ -195,7 +217,10 @@ struct SmartPauseSettingsView: View {
             // Excluded Meeting Apps
             excludedAppsSection(
                 title: "Excluded Meeting Apps",
-                emptyMessage: "No excluded meeting apps.",
+                emptyState: (
+                    title: "No excluded meeting apps",
+                    subtitle: "Add apps that should never trigger meeting detection when running in the background."
+                ),
                 icon: "video.slash",
                 removeLabelPrefix: "Remove excluded meeting app",
                 knownApps: MeetingMonitor.knownMeetingApps,
@@ -206,7 +231,10 @@ struct SmartPauseSettingsView: View {
             // Excluded Screen Recorders
             excludedAppsSection(
                 title: "Excluded Screen Recorders",
-                emptyMessage: "No excluded screen recorders.",
+                emptyState: (
+                    title: "No excluded screen recorders",
+                    subtitle: "Add capture tools that shouldn't pause breaks while open."
+                ),
                 icon: "record.circle",
                 removeLabelPrefix: "Remove excluded recorder",
                 knownApps: WindowAndMediaMonitor.knownRecorderApps,
@@ -218,80 +246,82 @@ struct SmartPauseSettingsView: View {
             SettingsSectionCard(
                 "Deep Focus Apps",
                 headerTrailing: {
-                    Text("\(coordinator.settings.deepFocusRules.count) rules")
+                    Text(TimeFormatting.formatCount(coordinator.settings.deepFocusRules.count, singular: "rule"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 },
                 content: {
                     VStack(alignment: .leading, spacing: 8) {
                         if coordinator.settings.deepFocusRules.isEmpty {
-                            Text("No deep-focus apps added yet. Add creative tools, IDEs, or presentation apps to pause automatically.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 10)
+                            SettingsEmptyStateCard(
+                                icon: "app.dashed",
+                                iconColor: DesignTokens.accentIndigo,
+                                title: "No Deep Focus apps yet",
+                                subtitle: "Add creative tools, IDEs, or presentation apps to pause breaks automatically.",
+                                actionTitle: "Add Deep Focus App…",
+                                actionIcon: "plus"
+                            ) {
+                                addDeepFocusApp()
+                            }
                         } else {
                             ForEach(Array($coordinator.settings.deepFocusRules.enumerated()), id: \.element.id) { idx, $rule in
                                 if idx > 0 { SettingsRowDivider() }
                                 let ruleSnapshot = rule
-                                HStack(spacing: 12) {
-                                    SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
-                                    VStack(alignment: .leading, spacing: 1) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 12) {
+                                        SettingsIconBadge(symbol: "app.dashed", color: DesignTokens.accentIndigo, size: 28, isActive: true)
                                         Text(rule.appName)
                                             .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        Text(rule.bundleIdentifier)
-                                            .font(.system(size: 10.5, design: .monospaced))
-                                            .foregroundStyle(.secondary)
                                             .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
-                                        ForEach(DeepFocusTriggerMode.allCases) { mode in
-                                            Text(mode.displayName).tag(mode)
+                                        Spacer()
+                                        HiddenLabelPicker("\(rule.appName) trigger mode", selection: $rule.triggerMode) {
+                                            ForEach(DeepFocusTriggerMode.allCases) { mode in
+                                                Text(mode.displayName).tag(mode)
+                                            }
                                         }
+                                        .frame(width: 196)
+                                        AccessibleIconButton(
+                                            accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
+                                            help: "Delete \(rule.appName)",
+                                            minHitTarget: 24
+                                        ) {
+                                            deleteDeepFocusRule(ruleSnapshot, at: idx)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
                                     }
-                                    .frame(width: 196)
-                                    AccessibleIconButton(
-                                        accessibilityLabel: "Delete \(rule.appName) Deep Focus rule",
-                                        help: "Delete \(rule.appName)",
-                                        minHitTarget: 24
-                                    ) {
-                                        deleteDeepFocusRule(ruleSnapshot, at: idx)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+                                    .padding(.top, 8)
+                                    .help(rule.bundleIdentifier)
+
+                                    TechnicalDetailsDisclosure("Bundle ID: \(rule.bundleIdentifier)")
+                                        .padding(.leading, 40)
+                                        .padding(.bottom, 6)
                                 }
-                                .padding(.vertical, 8)
                                 .contextMenu {
                                     Button("Delete", role: .destructive) {
                                         deleteDeepFocusRule(ruleSnapshot, at: idx)
                                     }
                                 }
                             }
-                        }
 
-                        SettingsRowDivider()
+                            SettingsRowDivider()
 
-                        Button {
-                            pickApp { bundleID, name in
-                                if !coordinator.settings.deepFocusRules.contains(where: { $0.bundleIdentifier == bundleID }) {
-                                    coordinator.settings.deepFocusRules.append(
-                                        DeepFocusAppRule(bundleIdentifier: bundleID, appName: name)
-                                    )
+                            Button {
+                                addDeepFocusApp()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "plus.circle.fill")
+                                        .foregroundStyle(DesignTokens.accentTeal)
+                                    Text("Add Deep Focus App…")
+                                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                                 }
+                                .padding(.vertical, 8)
                             }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "plus.circle.fill")
-                                    .foregroundStyle(DesignTokens.accentTeal)
-                                Text("Add Deep Focus App…")
-                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            }
-                            .padding(.vertical, 8)
+                            .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                         }
-                        .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
                     }
                 })
 
@@ -305,7 +335,7 @@ struct SmartPauseSettingsView: View {
                     ),
                     range: 30...300,
                     step: 15,
-                    formatValue: { "\($0)s" }
+                    formatValue: { TimeFormatting.formatSeconds($0) }
                 )
                 SettingsRowDivider()
                 SettingsStepperRow(
@@ -315,7 +345,7 @@ struct SmartPauseSettingsView: View {
                         set: { updateIdleThresholds(naturalBreakSeconds: $0 * 60, edited: .naturalBreak) }
                     ),
                     range: 1...30,
-                    formatValue: { "\($0) min" }
+                    formatValue: { TimeFormatting.formatMinutes($0) }
                 )
                 SettingsRowDivider()
                 VStack(alignment: .leading, spacing: 4) {
@@ -326,7 +356,7 @@ struct SmartPauseSettingsView: View {
                             set: { updateIdleThresholds(restartSeconds: $0 * 60, edited: .restart) }
                         ),
                         range: 2...60,
-                        formatValue: { "\($0) min" }
+                        formatValue: { TimeFormatting.formatMinutes($0) }
                     )
                     let effectiveRestart = NaturalBreakClassifier.effectiveRestartThresholdSeconds(for: coordinator.settings)
                     if effectiveRestart > coordinator.settings.naturalBreakRestartThresholdSeconds {
@@ -364,7 +394,7 @@ struct SmartPauseSettingsView: View {
 
     private func excludedAppsSection(
         title: String,
-        emptyMessage: String,
+        emptyState: (title: String, subtitle: String),
         icon: String,
         removeLabelPrefix: String,
         knownApps: [(bundleID: String, name: String)],
@@ -405,33 +435,72 @@ struct SmartPauseSettingsView: View {
             },
             content: {
                 if bundleIDs.wrappedValue.isEmpty {
-                    Text(emptyMessage)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 10)
+                    SettingsEmptyStateCard(
+                        icon: icon,
+                        iconColor: .secondary,
+                        title: emptyState.title,
+                        subtitle: emptyState.subtitle
+                    )
                 } else {
                     ForEach(Array(bundleIDs.wrappedValue.enumerated()), id: \.element) { idx, bundleID in
                         if idx > 0 { SettingsRowDivider() }
-                        SettingsRow(
-                            title: displayName(for: bundleID, knownMap: knownMap),
-                            subtitle: bundleID,
-                            icon: icon,
-                            iconColor: .secondary
-                        ) {
-                            ScopedRowActionButton(
-                                "Remove",
-                                accessibilityLabel: "\(removeLabelPrefix) \(bundleID)",
-                                role: .destructive
+                        let appName = displayName(for: bundleID, knownMap: knownMap)
+                        VStack(alignment: .leading, spacing: 4) {
+                            SettingsRow(
+                                title: appName,
+                                icon: icon,
+                                iconColor: .secondary
                             ) {
-                                bundleIDs.wrappedValue.removeAll { $0 == bundleID }
+                                SettingsActionButton(
+                                    title: "Remove",
+                                    role: .destructive,
+                                    size: .compact,
+                                    accessibilityLabel: "\(removeLabelPrefix) \(appName)"
+                                ) {
+                                    bundleIDs.wrappedValue.removeAll { $0 == bundleID }
+                                    undoBuffer?.register(message: "Removed \"\(appName)\"") {
+                                        guard !bundleIDs.wrappedValue.contains(bundleID) else { return }
+                                        let insertionIndex = min(idx, bundleIDs.wrappedValue.count)
+                                        bundleIDs.wrappedValue.insert(bundleID, at: insertionIndex)
+                                    }
+                                }
                             }
-                            .controlSize(.small)
-                            .minimumHitTarget()
+                            .help(bundleID)
+
+                            TechnicalDetailsDisclosure("Bundle ID: \(bundleID)")
+                                .padding(.leading, 38)
+                                .padding(.bottom, 6)
                         }
                     }
                 }
             }
         )
+    }
+
+    private func addDeepFocusApp() {
+        pickApp { bundleID, name in
+            if !coordinator.settings.deepFocusRules.contains(where: { $0.bundleIdentifier == bundleID }) {
+                coordinator.settings.deepFocusRules.append(
+                    DeepFocusAppRule(bundleIdentifier: bundleID, appName: name)
+                )
+            }
+        }
+    }
+
+    private func removeDisconnectedIgnoredMic(uid: String, friendlyName: String) {
+        let originalIndex = coordinator.settings.ignoredMicUIDs.firstIndex(of: uid) ?? coordinator.settings.ignoredMicUIDs.count
+        let savedName = coordinator.settings.ignoredMicNames[uid]
+        coordinator.settings.ignoredMicUIDs.removeAll { $0 == uid }
+        coordinator.settings.ignoredMicNames.removeValue(forKey: uid)
+        undoBuffer?.register(message: "Removed excluded microphone \"\(friendlyName)\"") {
+            if !coordinator.settings.ignoredMicUIDs.contains(uid) {
+                let insertionIndex = min(originalIndex, coordinator.settings.ignoredMicUIDs.count)
+                coordinator.settings.ignoredMicUIDs.insert(uid, at: insertionIndex)
+            }
+            if let savedName {
+                coordinator.settings.ignoredMicNames[uid] = savedName
+            }
+        }
     }
 
     private func deleteDeepFocusRule(_ rule: DeepFocusAppRule, at index: Int) {

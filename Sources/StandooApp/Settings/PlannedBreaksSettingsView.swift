@@ -100,7 +100,7 @@ struct PlannedBreaksSettingsView: View {
                         text: item.formattedTime,
                         color: item.isEnabled ? DesignTokens.accentTeal : .secondary
                     )
-                    Text(TimeFormatting.formatDurationSummary(item.durationSeconds))
+                    Text(TimeFormatting.formatSettingsDuration(item.durationSeconds))
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
@@ -122,18 +122,15 @@ struct PlannedBreaksSettingsView: View {
 
             Spacer()
 
-            ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(item.name)") {
+            SettingsActionButton(
+                title: "Edit",
+                role: .neutral,
+                size: .compact,
+                accessibilityLabel: "Edit \(item.name)"
+            ) {
                 editingItem = item
                 isPresentingEditor = true
             }
-            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background {
-                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-            }
-            .minimumHitTarget()
 
             AccessibleIconButton(
                 accessibilityLabel: "Delete \(item.name)",
@@ -217,7 +214,7 @@ private struct PlannedBreakEditorSheet: View {
                         Text("Planned Break")
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
                             .accessibilityAddTraits(.isHeader)
-                        Text("\(draft.formattedTime) · \(max(1, draft.durationSeconds / 60)) min")
+                        Text("\(draft.formattedTime) · \(TimeFormatting.formatMinutes(max(1, draft.durationSeconds / 60)))")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -229,9 +226,13 @@ private struct PlannedBreakEditorSheet: View {
                         .textFieldStyle(.roundedBorder)
 
                     HStack(spacing: 12) {
-                        compactStepper(label: "Hour", value: $draft.hour, range: 0...23, step: 1) { String(format: "%02d", $0) }
-                        compactStepper(label: "Min", value: $draft.minute, range: 0...59, step: 5) { String(format: "%02d", $0) }
-                        compactStepper(
+                        SettingsCompactStepper(label: "Hour", value: $draft.hour, range: 0...23, step: 1) {
+                            String(format: "%02d", $0)
+                        }
+                        SettingsCompactStepper(label: "Min", value: $draft.minute, range: 0...59, step: 5) {
+                            String(format: "%02d", $0)
+                        }
+                        SettingsCompactStepper(
                             label: "Duration",
                             value: Binding(
                                 get: { max(1, draft.durationSeconds / 60) },
@@ -239,7 +240,7 @@ private struct PlannedBreakEditorSheet: View {
                             ),
                             range: 1...120,
                             step: 5
-                        ) { "\($0)m" }
+                        ) { TimeFormatting.formatMinutes($0) }
                     }
 
                     AccessibleWeekdayPicker(selectedWeekdays: $draft.weekdays)
@@ -278,46 +279,5 @@ private struct PlannedBreakEditorSheet: View {
             Button("Keep Editing", role: .cancel) {}
             Button("Discard", role: .destructive, action: onCancel)
         }
-    }
-
-    private func compactStepper(
-        label: String,
-        value: Binding<Int>,
-        range: ClosedRange<Int>,
-        step: Int,
-        format: @escaping (Int) -> String
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                Button {
-                    value.wrappedValue = max(range.lowerBound, value.wrappedValue - step)
-                } label: {
-                    Image(systemName: "minus").font(.system(size: 9.5, weight: .bold)).frame(width: 20, height: 22)
-                }
-                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-                .accessibilityLabel("Decrease \(label)")
-                Spacer()
-                Text(format(value.wrappedValue))
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                Spacer()
-                Button {
-                    value.wrappedValue = min(range.upperBound, value.wrappedValue + step)
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).frame(width: 20, height: 22)
-                }
-                .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-                .accessibilityLabel("Increase \(label)")
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 }

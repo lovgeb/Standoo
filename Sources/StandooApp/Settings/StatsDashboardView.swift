@@ -271,7 +271,12 @@ struct StatsDashboardView: View {
     // MARK: - Hero Ring Card
 
     private func heroScoreCard(score: ScreenScoreBreakdown, stats: DailyStats, isToday: Bool) -> some View {
-        let accent = score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : DesignTokens.accentTeal
+        let display = ScreenScoreDisplayState(
+            score: score,
+            completedBreaksToday: stats.completedBreaks,
+            emptyTint: DesignTokens.accentTeal
+        )
+        let accent = display.ringTint
         return HStack(spacing: 24) {
             ZStack {
                 Circle()
@@ -305,7 +310,7 @@ struct StatsDashboardView: View {
                     .frame(width: 118, height: 118)
 
                 VStack(spacing: 3) {
-                    Text(score.hasActivity ? "\(score.totalScore)" : "--")
+                    Text(display.scoreText)
                         .font(.system(size: 36, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(motionPolicy.shouldReduceMotion ? .identity : .numericText())

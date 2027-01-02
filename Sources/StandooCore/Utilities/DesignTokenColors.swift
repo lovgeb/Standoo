@@ -134,6 +134,20 @@ public enum SemanticColorCatalog {
         highContrastDark: SRGBColor(hex: 0xFFE8BA)
     )
 
+    public static let accentSky = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0x195BB5),
+        dark: SRGBColor(hex: 0x74B4FF),
+        highContrastLight: SRGBColor(hex: 0x10418A),
+        highContrastDark: SRGBColor(hex: 0x9CCAFF)
+    )
+
+    public static let settingsDetailBackdrop = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0xF4F5F9),
+        dark: SRGBColor(hex: 0x16171D),
+        highContrastLight: SRGBColor(hex: 0xFFFFFF),
+        highContrastDark: SRGBColor(hex: 0x121317)
+    )
+
     // Adaptive foreground tokens for text, icons, badges, and score rings
     public static let textTeal = AdaptiveSRGBColor(
         light: SRGBColor(hex: 0x0D736D),

@@ -122,10 +122,10 @@ struct WellnessSettingsView: View {
                                         }
                                     } label: {
                                         VStack(spacing: 3) {
-                                            Text(size.displayName)
+                                            Text(sizePresetName(for: size))
                                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                            Text(scaleLabel(for: size))
-                                                .font(.system(size: 10, design: .monospaced))
+                                            Text(sizePresetSubtitle(for: size))
+                                                .font(.system(size: 10, design: .rounded))
                                                 .foregroundStyle(.secondary)
                                         }
                                         .frame(maxWidth: .infinity)
@@ -141,7 +141,7 @@ struct WellnessSettingsView: View {
                                         .selectableTile(isSelected: active, cornerRadius: 10, accentColor: selectedBuiltIn.accent)
                                     }
                                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                                    .accessibilityLabel("\(size.displayName) reminder size")
+                                    .accessibilityLabel("\(sizePresetName(for: size)) reminder size")
                                     .accessibilityAddTraits(active ? .isSelected : [])
                                 }
                             }
@@ -205,7 +205,7 @@ struct WellnessSettingsView: View {
                     value: $coordinator.settings.wellness.preBreakAvoidanceSeconds,
                     range: 0...30,
                     step: 2,
-                    formatValue: { "\($0)s" }
+                    formatValue: { TimeFormatting.formatSeconds($0) }
                 )
                 SettingsRowDivider()
                 SettingsToggleRow(
@@ -222,7 +222,7 @@ struct WellnessSettingsView: View {
                         value: $coordinator.settings.wellness.displayDurationSeconds,
                         range: 3...90,
                         step: 3,
-                        formatValue: { "\($0)s" }
+                        formatValue: { TimeFormatting.formatSeconds($0) }
                     )
                 }
             }
@@ -274,10 +274,13 @@ struct WellnessSettingsView: View {
                                             Text(displayTitle)
                                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                                             if item.staysUntilCheckedOff {
-                                                SettingsPillBadge(text: "Hold Orb", color: DesignTokens.accentOrchid)
+                                                SettingsPillBadge(text: "Stays until checked", color: DesignTokens.accentOrchid)
                                             }
                                         }
-                                        Text("Every \(item.intervalMinutes)m · \(item.position.displayName) · \(item.sound.displayName)")
+                                        let subtitle =
+                                            "Every \(TimeFormatting.formatMinutes(item.intervalMinutes))"
+                                            + " · \(item.position.displayName) · \(item.sound.displayName)"
+                                        Text(subtitle)
                                             .font(.system(size: 11))
                                             .foregroundStyle(.secondary)
                                     }
@@ -300,17 +303,14 @@ struct WellnessSettingsView: View {
                                     }
                                     .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: motionPolicy.shouldReduceMotion))
 
-                                    ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(displayTitle)") {
+                                    SettingsActionButton(
+                                        title: "Edit",
+                                        role: .neutral,
+                                        size: .compact,
+                                        accessibilityLabel: "Edit \(displayTitle)"
+                                    ) {
                                         sheetMode = .edit(itemSnapshot)
                                     }
-                                    .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
-                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background {
-                                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-                                    }
-                                    .minimumHitTarget()
 
                                     AccessibleIconButton(
                                         accessibilityLabel: "Delete \(displayTitle)",
@@ -432,62 +432,31 @@ struct WellnessSettingsView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(selectedBuiltIn.title) Reminder Settings")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    Text("Every \(binding.wrappedValue.intervalMinutes) min · \(binding.wrappedValue.sound.displayName)")
+                    Text("Every \(TimeFormatting.formatMinutes(binding.wrappedValue.intervalMinutes)) · \(binding.wrappedValue.sound.displayName)")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button {
+                SettingsActionButton(
+                    title: "Preview Live",
+                    icon: "play.fill",
+                    role: .tinted(selectedBuiltIn.accent),
+                    size: .compact
+                ) {
                     coordinator.previewBuiltInWellness(selectedBuiltIn.kind)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "play.fill").font(.system(size: 9.5, weight: .bold))
-                        Text("Preview Live")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    }
-                    .foregroundStyle(selectedBuiltIn.accent)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background {
-                        Capsule(style: .continuous).fill(selectedBuiltIn.accent.opacity(0.14))
-                    }
                 }
-                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
             }
 
             HStack(spacing: 12) {
-                // Inline interval control
-                HStack(spacing: 4) {
-                    Text("Every")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Button {
-                        binding.wrappedValue.intervalMinutes = max(3, binding.wrappedValue.intervalMinutes - 1)
-                    } label: {
-                        Image(systemName: "minus").font(.system(size: 9.5, weight: .bold)).frame(width: 22, height: 22)
-                    }
-                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-                    .accessibilityLabel("Decrease \(selectedBuiltIn.title) interval")
-                    Text("\(binding.wrappedValue.intervalMinutes)m")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .frame(minWidth: 34)
-                    Button {
-                        binding.wrappedValue.intervalMinutes = min(120, binding.wrappedValue.intervalMinutes + 1)
-                    } label: {
-                        Image(systemName: "plus").font(.system(size: 9.5, weight: .bold)).frame(width: 22, height: 22)
-                    }
-                    .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
-                    .accessibilityLabel("Increase \(selectedBuiltIn.title) interval")
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background {
-                    Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-                }
-                .overlay {
-                    Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-                }
+                SettingsCompactStepper(
+                    label: "\(selectedBuiltIn.title) interval",
+                    prefix: "Every",
+                    value: binding.intervalMinutes,
+                    range: 3...120,
+                    step: 1,
+                    style: .inlineCapsule,
+                    formatValue: { TimeFormatting.formatMinutes($0) }
+                )
 
                 // Styled neutral Menu pill matching the interval pill (replaces bright-blue stock Picker chrome)
                 AccessibleMenuButton(
@@ -665,48 +634,38 @@ struct WellnessSettingsView: View {
         }
     }
 
-    // MARK: - 82pt Horizontal Custom Reminder Preview Strip (LookAway parity)
+    // MARK: - Adaptive Horizontal Custom Reminder Preview Strip
 
     private var customPreviewStrip: some View {
         let items = coordinator.settings.wellness.customReminders
-        let count = items.count
-        return ZStack {
-            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-                let offset = (Double(idx) - 0.5 * Double(count - 1)) * 82.0 + (items.isEmpty ? 0 : -41.0)
-                Button {
-                    sheetMode = .edit(item)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: item.symbolName)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(DesignTokens.overlayMint)
-                        Text(item.title.isEmpty ? "Reminder" : item.title)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background {
-                        Capsule(style: .continuous).fill(Color.black.opacity(0.68))
-                    }
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [DesignTokens.accentOrchid.opacity(0.65), DesignTokens.accentWarmAmber.opacity(0.55)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1
-                            )
-                    }
-                    .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 4)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                ForEach(items) { item in
+                    customPreviewPill(for: item)
                 }
-                .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
-                .offset(x: CGFloat(offset) * 0.45)
-                .zIndex(Double(count - idx))
             }
+            .padding(.horizontal, 12)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(items) { item in
+                        customPreviewPill(for: item)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.05),
+                        .init(color: .black, location: 0.95),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
         }
         .frame(maxWidth: .infinity)
         .frame(height: 54)
@@ -714,6 +673,44 @@ struct WellnessSettingsView: View {
             motionPolicy.shouldReduceMotion ? nil : MotionTokens.customLightBounce,
             value: items.count
         )
+    }
+
+    private func customPreviewPill(for item: CustomWellnessReminder) -> some View {
+        let label = item.displayTitle
+        return Button {
+            sheetMode = .edit(item)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: item.symbolName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DesignTokens.accentMint)
+                    .decorativeAccessibilityHidden()
+                Text(label)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                Capsule(style: .continuous).fill(Color.black.opacity(0.68))
+            }
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [DesignTokens.accentOrchid.opacity(0.65), DesignTokens.accentWarmAmber.opacity(0.55)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            }
+            .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 4)
+        }
+        .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: motionPolicy.shouldReduceMotion))
+        .accessibilityLabel("Edit \(label)")
     }
 
     private var selectedConfigBinding: Binding<BuiltInWellnessConfig> {
@@ -741,11 +738,19 @@ struct WellnessSettingsView: View {
         return "speaker.wave.3.fill"
     }
 
-    private func scaleLabel(for size: ReminderSize) -> String {
+    private func sizePresetName(for size: ReminderSize) -> String {
         switch size {
-        case .small: return "0.65×"
-        case .medium: return "0.825×"
-        case .large: return "1.0×"
+        case .small: return "Compact"
+        case .medium: return "Balanced"
+        case .large: return "Large"
+        }
+    }
+
+    private func sizePresetSubtitle(for size: ReminderSize) -> String {
+        switch size {
+        case .small: return "Subtle"
+        case .medium: return "Default"
+        case .large: return "Prominent"
         }
     }
 }
@@ -847,7 +852,7 @@ private struct WellnessStudioPreviewCard<Stage: View>: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    Text("\(intervalMinutes)m · \(subtitle)")
+                    Text("\(TimeFormatting.formatMinutes(intervalMinutes)) · \(subtitle)")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -945,13 +950,13 @@ private struct CustomReminderEditorSheet: View {
 
                     HStack(spacing: 10) {
                         SettingsPillBadge(
-                            text: String(format: "Shows for %.1fs", holdReadout),
+                            text: String(format: "Shows for %.1f sec", holdReadout),
                             color: DesignTokens.overlayMint,
                             icon: "clock",
                             onDarkSurface: true
                         )
                         SettingsPillBadge(
-                            text: draft.staysUntilCheckedOff ? "Folds to Hold Orb" : "Auto-dismiss",
+                            text: draft.staysUntilCheckedOff ? "Minimizes until checked off" : "Auto-dismiss",
                             color: draft.staysUntilCheckedOff ? DesignTokens.overlayOrchid : .white.opacity(0.85),
                             onDarkSurface: true
                         )
@@ -1021,64 +1026,87 @@ private struct CustomReminderEditorSheet: View {
             .frame(height: 260)
             .clipShape(RoundedRectangle(cornerRadius: 0))
 
-            // Form body revealed with LookAway easeOut(0.25, delay: 0.08)
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
+            // Scrollable form body revealed with easeOut(0.25, delay: 0.08)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
                     Text(isNew ? "New Custom Reminder" : "Edit Custom Reminder")
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Spacer()
-                }
 
-                TextField("Title (e.g. Drink Water)", text: $draft.title)
-                    .textFieldStyle(.roundedBorder)
-                TextField("Supporting message (optional)", text: $draft.message)
-                    .textFieldStyle(.roundedBorder)
+                    TextField("Title (e.g. Drink Water)", text: $draft.title)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Supporting message (optional)", text: $draft.message)
+                        .textFieldStyle(.roundedBorder)
 
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Interval")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        Stepper("Every \(draft.intervalMinutes) min", value: $draft.intervalMinutes, in: 5...240, step: 5)
-                            .controlSize(.small)
+                    HStack(alignment: .top, spacing: 12) {
+                        SettingsCompactStepper(
+                            label: "Interval",
+                            value: $draft.intervalMinutes,
+                            range: 5...240,
+                            step: 5,
+                            style: .field,
+                            formatValue: { TimeFormatting.formatMinutes($0) }
+                        )
+
+                        styledMenuField(
+                            title: "Position",
+                            options: ReminderPosition.allCases,
+                            selection: $draft.position,
+                            label: { $0.displayName }
+                        )
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Position")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
-                        HiddenLabelPicker("Position", selection: $draft.position) {
-                            ForEach(ReminderPosition.allCases) { Text($0.displayName).tag($0) }
+                    HStack(alignment: .bottom, spacing: 12) {
+                        styledMenuField(
+                            title: "Size",
+                            options: ReminderSize.allCases,
+                            selection: $draft.size,
+                            label: sizePresetLabel(for:)
+                        )
+
+                        styledMenuField(
+                            title: "Sound",
+                            options: SoundChoice.allCases,
+                            selection: $draft.sound,
+                            label: { $0.displayName }
+                        )
+
+                        AccessibleIconButton(
+                            accessibilityLabel: "Preview custom reminder sound",
+                            help: "Preview sound",
+                            minHitTarget: 24
+                        ) {
+                            SoundEngine.shared.play(draft.sound, volume: soundVolume)
+                        } label: {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                                .background {
+                                    Circle().fill(DesignTokens.subtleSurface(for: colorScheme))
+                                }
                         }
+                        .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: motionPolicy.shouldReduceMotion))
+                        .disabled(draft.sound == .none)
                     }
+
+                    AccessibleIconPicker(title: "Icon", symbols: symbols, selection: $draft.symbolName)
+
+                    Toggle("Stay on screen until checked off (minimizes to top edge)", isOn: $draft.staysUntilCheckedOff)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .tint(DesignTokens.accentOrchid)
                 }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 16)
+                .opacity(isRevealed ? 1.0 : 0.0)
+                .offset(y: isRevealed ? 0 : 8)
+                .animation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.editorContentReveal, value: isRevealed)
+            }
 
-                HStack(spacing: 12) {
-                    Picker("Size", selection: $draft.size) {
-                        ForEach(ReminderSize.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    Picker("Sound", selection: $draft.sound) {
-                        ForEach(SoundChoice.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    Button {
-                        SoundEngine.shared.play(draft.sound, volume: soundVolume)
-                    } label: {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 11.5))
-                    }
-                    .controlSize(.small)
-                    .disabled(draft.sound == .none)
-                    .accessibilityLabel("Preview custom reminder sound")
-                }
+            SettingsRowDivider()
 
-                AccessibleIconPicker(title: "Icon", symbols: symbols, selection: $draft.symbolName)
-
-                Toggle("Stay on screen until checked off (folds into breathing top orb)", isOn: $draft.staysUntilCheckedOff)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .tint(DesignTokens.accentOrchid)
-
+            // Pinned footer with validation and actions
+            VStack(alignment: .leading, spacing: 10) {
                 InlineValidationMessage(
                     message: draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? "Enter a title for this reminder before saving."
@@ -1104,12 +1132,10 @@ private struct CustomReminderEditorSheet: View {
                     .keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(22)
-            .opacity(isRevealed ? 1.0 : 0.0)
-            .offset(y: isRevealed ? 0 : 8)
-            .animation(motionPolicy.shouldReduceMotion ? nil : MotionTokens.editorContentReveal, value: isRevealed)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 14)
         }
-        .frame(width: 560)
+        .frame(width: 560, height: 540)
         .onAppear {
             isRevealed = true
         }
@@ -1117,5 +1143,65 @@ private struct CustomReminderEditorSheet: View {
             Button("Keep Editing", role: .cancel) {}
             Button("Discard", role: .destructive, action: onCancel)
         }
+    }
+
+    private func sizePresetLabel(for size: ReminderSize) -> String {
+        switch size {
+        case .small: return "Compact"
+        case .medium: return "Balanced"
+        case .large: return "Large"
+        }
+    }
+
+    private func styledMenuField<Option: Identifiable & Equatable>(
+        title: String,
+        options: [Option],
+        selection: Binding<Option>,
+        label: @escaping (Option) -> String
+    ) -> some View {
+        let currentLabel = label(selection.wrappedValue)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+            Menu {
+                ForEach(options) { option in
+                    Button {
+                        selection.wrappedValue = option
+                    } label: {
+                        if selection.wrappedValue == option {
+                            Label(label(option), systemImage: "checkmark")
+                        } else {
+                            Text(label(option))
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(currentLabel)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .background {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("\(title): \(currentLabel)")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

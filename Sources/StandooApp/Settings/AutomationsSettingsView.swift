@@ -73,29 +73,23 @@ struct AutomationsSettingsView: View {
                                 }
                             }
                             Spacer()
-                            ScopedRowActionButton("Run", accessibilityLabel: "Run \(ruleSnapshot.name)") {
+                            SettingsActionButton(
+                                title: "Run",
+                                role: .neutral,
+                                size: .compact,
+                                accessibilityLabel: "Run \(ruleSnapshot.name)"
+                            ) {
                                 executor.testRun(rule: ruleSnapshot, settings: coordinator.settings)
                             }
-                            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background {
-                                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-                            }
-                            .minimumHitTarget()
 
-                            ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(ruleSnapshot.name)") {
+                            SettingsActionButton(
+                                title: "Edit",
+                                role: .neutral,
+                                size: .compact,
+                                accessibilityLabel: "Edit \(ruleSnapshot.name)"
+                            ) {
                                 sheetMode = .edit(ruleSnapshot)
                             }
-                            .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background {
-                                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-                            }
-                            .minimumHitTarget()
 
                             AccessibleIconButton(
                                 accessibilityLabel: "Delete \(ruleSnapshot.name)",

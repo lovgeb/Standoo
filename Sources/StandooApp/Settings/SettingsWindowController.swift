@@ -66,9 +66,9 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .screenBreaks: return DesignTokens.accentTeal
         case .plannedBreaks: return DesignTokens.accentIndigo
         case .breakScreen: return DesignTokens.accentOrchid
-        case .wellness: return Color(red: 0.91, green: 0.43, blue: 0.56)
+        case .wellness: return DesignTokens.accentMagenta
         case .smartPause: return DesignTokens.accentAmber
-        case .officeHours: return Color(red: 0.36, green: 0.62, blue: 0.96)
+        case .officeHours: return DesignTokens.accentSky
         case .soundsAndShortcuts: return DesignTokens.accentWarmAmber
         case .automations: return DesignTokens.accentCoral
         case .general: return Color.secondary

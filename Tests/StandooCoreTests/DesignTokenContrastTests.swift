@@ -220,7 +220,8 @@ final class DesignTokenContrastTests: XCTestCase {
             ("accentOrchid", SemanticColorCatalog.accentOrchid),
             ("accentWarmAmber", SemanticColorCatalog.accentWarmAmber),
             ("accentMagenta", SemanticColorCatalog.accentMagenta),
-            ("accentNoteGold", SemanticColorCatalog.accentNoteGold)
+            ("accentNoteGold", SemanticColorCatalog.accentNoteGold),
+            ("accentSky", SemanticColorCatalog.accentSky)
         ]
 
         for (name, token) in accents {
@@ -255,6 +256,30 @@ final class DesignTokenContrastTests: XCTestCase {
                 "\(name) highContrastDark on darkMaterial must achieve >= 4.5:1"
             )
         }
+    }
+
+    func testSettingsDetailBackdropMeetsWCAGAAContrast() {
+        let backdrop = SemanticColorCatalog.settingsDetailBackdrop
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.black.contrastRatio(against: backdrop.light),
+            12.0,
+            "Primary black text on light settingsDetailBackdrop must achieve strong contrast"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.white.contrastRatio(against: backdrop.dark),
+            12.0,
+            "Primary white text on dark settingsDetailBackdrop must achieve strong contrast"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.black.contrastRatio(against: backdrop.highContrastLight),
+            12.0,
+            "Primary black text on highContrastLight settingsDetailBackdrop must achieve strong contrast"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.white.contrastRatio(against: backdrop.highContrastDark),
+            12.0,
+            "Primary white text on highContrastDark settingsDetailBackdrop must achieve strong contrast"
+        )
     }
 
     func testFrostedCaptionChipsMeetWCAGAAContrastOverWhiteWindows() {

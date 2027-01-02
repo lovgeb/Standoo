@@ -106,6 +106,8 @@ enum DesignTokens {
     static let accentWarmAmber = adaptiveColor(SemanticColorCatalog.accentWarmAmber)
     static let accentMagenta = adaptiveColor(SemanticColorCatalog.accentMagenta)
     static let accentNoteGold = adaptiveColor(SemanticColorCatalog.accentNoteGold)
+    static let accentSky = adaptiveColor(SemanticColorCatalog.accentSky)
+    static let settingsDetailBackdrop = adaptiveColor(SemanticColorCatalog.settingsDetailBackdrop)
 
     static let softGradient = LinearGradient(
         colors: [textTeal, textMint],
@@ -261,6 +263,35 @@ enum DesignTokens {
             return Color.white.opacity(0.12)
         }
         return Color.black.opacity(0.09)
+    }
+}
+
+// MARK: - Shared Screen Score Display State
+
+struct ScreenScoreDisplayState {
+    let hasActivity: Bool
+    let scoreText: String
+    let ringProgress: CGFloat
+    let ringTint: Color
+    let breaksTodayText: String
+    let accessibilitySummary: String
+
+    init(
+        score: ScreenScoreBreakdown,
+        completedBreaksToday: Int,
+        emptyTint: Color = .secondary
+    ) {
+        self.hasActivity = score.hasActivity
+        self.scoreText = score.hasActivity ? "\(score.totalScore)" : "--"
+        self.ringProgress = score.hasActivity ? CGFloat(max(0, min(100, score.totalScore))) / 100.0 : 0
+        self.ringTint = score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : emptyTint
+        let breaksText = "\(TimeFormatting.formatCount(completedBreaksToday, singular: "break")) today"
+        self.breaksTodayText = breaksText
+        if score.hasActivity {
+            self.accessibilitySummary = "Screen Score \(score.totalScore), \(breaksText)"
+        } else {
+            self.accessibilitySummary = "Screen Score not yet rated, \(breaksText)"
+        }
     }
 }
 

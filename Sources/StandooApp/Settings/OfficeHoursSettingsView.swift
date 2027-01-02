@@ -5,6 +5,7 @@ struct OfficeHoursSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
 
     @ScaledMetric(relativeTo: .body) private var weekdayMinWidth: CGFloat = 92
     @ScaledMetric(relativeTo: .body) private var timePickerMinWidth: CGFloat = 58
@@ -158,6 +159,7 @@ struct OfficeHoursSettingsView: View {
 
     private func applyMondayToWeekdays() {
         guard let monday = coordinator.settings.officeHours.schedules.first(where: { $0.weekday == 2 }) else { return }
+        let previousSchedules = coordinator.settings.officeHours.schedules
         for idx in coordinator.settings.officeHours.schedules.indices {
             let wd = coordinator.settings.officeHours.schedules[idx].weekday
             if (2...6).contains(wd) {
@@ -166,6 +168,11 @@ struct OfficeHoursSettingsView: View {
                 coordinator.settings.officeHours.schedules[idx].startMinute = monday.startMinute
                 coordinator.settings.officeHours.schedules[idx].endHour = monday.endHour
                 coordinator.settings.officeHours.schedules[idx].endMinute = monday.endMinute
+            }
+        }
+        if coordinator.settings.officeHours.schedules != previousSchedules {
+            undoBuffer?.register(message: "Copied Monday schedule to weekdays") {
+                coordinator.settings.officeHours.schedules = previousSchedules
             }
         }
     }
