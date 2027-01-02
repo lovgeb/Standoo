@@ -45,9 +45,9 @@ struct SoundsAndShortcutsSettingsView: View {
                 )
                 SettingsRowDivider()
 
-                SettingsRow(title: "Master Volume", subtitle: "Adjusts volume for break chimes and previews.") {
+                SettingsRow(title: "Break Chime Volume", subtitle: "Adjusts volume for break chimes and break previews.") {
                     HStack(spacing: 10) {
-                        Image(systemName: volumeSymbol)
+                        Image(systemName: volumeSymbol(for: coordinator.settings.soundVolume))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(DesignTokens.accentWarmAmber)
                             .frame(width: 20)
@@ -79,6 +79,22 @@ struct SoundsAndShortcutsSettingsView: View {
 
             // Wellness Cue Preview Bar
             SettingsSectionCard("Preview Wellness Sounds") {
+                SettingsRow(title: "Wellness Volume", subtitle: "Synced with Wellness Reminders audio level.") {
+                    HStack(spacing: 10) {
+                        Image(systemName: volumeSymbol(for: coordinator.settings.wellness.soundVolume))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(DesignTokens.accentOrchid)
+                            .frame(width: 20)
+                        Slider(value: $coordinator.settings.wellness.soundVolume, in: 0.0...1.0, step: 0.0078125)
+                            .frame(width: 220)
+                            .tint(DesignTokens.accentOrchid)
+                        Text("\(Int(round(coordinator.settings.wellness.soundVolume * 100)))%")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                }
+                SettingsRowDivider()
                 HStack(spacing: 10) {
                     cueButton(label: "Blink", icon: "eye", color: DesignTokens.accentMagenta, cue: .blink)
                     cueButton(label: "Posture", icon: "figure.seated.side", color: DesignTokens.accentOrchid, cue: .posture)
@@ -87,6 +103,19 @@ struct SoundsAndShortcutsSettingsView: View {
                     cueButton(label: "Checked", icon: "checkmark.circle.fill", color: DesignTokens.accentMint, cue: .reminderTicked)
                 }
                 .padding(.vertical, 10)
+
+                if coordinator.isScreenCaptureActive && coordinator.settings.wellness.muteDuringScreenRecording {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform.slash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DesignTokens.accentAmber)
+                            .decorativeAccessibilityHidden()
+                        Text("Screen recording detected — automatic wellness cues are muted, but previews always play.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.bottom, 8)
+                }
             }
 
             // Global Keyboard Shortcuts
@@ -140,11 +169,10 @@ struct SoundsAndShortcutsSettingsView: View {
         }
     }
 
-    private var volumeSymbol: String {
-        let v = coordinator.settings.soundVolume
-        if v <= 0.01 { return "speaker.slash.fill" }
-        if v < 0.34 { return "speaker.wave.1.fill" }
-        if v < 0.67 { return "speaker.wave.2.fill" }
+    private func volumeSymbol(for value: Double) -> String {
+        if value <= 0.01 { return "speaker.slash.fill" }
+        if value < 0.34 { return "speaker.wave.1.fill" }
+        if value < 0.67 { return "speaker.wave.2.fill" }
         return "speaker.wave.3.fill"
     }
 
@@ -163,7 +191,7 @@ struct SoundsAndShortcutsSettingsView: View {
                     help: "Preview \(title)",
                     minHitTarget: 24
                 ) {
-                    SoundEngine.shared.play(selection.wrappedValue, volume: coordinator.settings.soundVolume)
+                    SoundEngine.shared.play(selection.wrappedValue, volume: coordinator.settings.soundVolume, isPreview: true)
                 } label: {
                     Image(systemName: "play.fill")
                         .font(.system(size: 10, weight: .bold))
@@ -205,7 +233,7 @@ struct SoundsAndShortcutsSettingsView: View {
 
     private func cueButton(label: String, icon: String, color: Color, cue: AcousticCue) -> some View {
         Button {
-            SoundEngine.shared.playCue(cue, volume: coordinator.settings.wellness.soundVolume, respectsSyncDelay: false)
+            SoundEngine.shared.playCue(cue, volume: coordinator.settings.wellness.soundVolume, respectsSyncDelay: false, isPreview: true)
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: icon)

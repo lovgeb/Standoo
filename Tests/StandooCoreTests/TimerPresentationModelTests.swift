@@ -462,4 +462,33 @@ final class TimerPresentationModelTests: XCTestCase {
             "Hold"
         )
     }
+
+    func testSmartPausedBannerUsesNamedAttributionsAndPropagatesActions() {
+        let attributions: [SmartPauseAttribution] = [
+            SmartPauseAttribution(
+                reason: .meeting,
+                detail: "Zoom",
+                exclusionAction: .excludeMeetingApp(bundleID: "us.zoom.xos", displayName: "Zoom")
+            ),
+            SmartPauseAttribution(
+                reason: .calendarEvent,
+                detail: "Design Sync",
+                exclusionAction: nil
+            )
+        ]
+
+        let model = TimerPresentationModel(
+            state: .smartPaused(reasons: [.meeting, .calendarEvent], cooldownRemaining: nil),
+            secondsUntilNextBreak: 600,
+            effectiveIntervalTargetSeconds: 1200,
+            nextBreakKind: .short,
+            currentSessionSeconds: 600,
+            smartPauseAttributions: attributions
+        )
+
+        XCTAssertEqual(model.contextBanner?.title, "Smart Pause (2 active)")
+        XCTAssertEqual(model.contextBanner?.detail, "Meeting / Call: Zoom, Calendar Event: Design Sync")
+        XCTAssertEqual(model.contextBanner?.attributions, attributions)
+        XCTAssertEqual(attributions[0].exclusionAction?.buttonTitle, "Exclude Zoom")
+    }
 }

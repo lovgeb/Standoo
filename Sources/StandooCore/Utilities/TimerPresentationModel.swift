@@ -21,7 +21,8 @@ public struct TimerStatePresentation: Equatable {
     public init(
         state: EngineState,
         nextBreakKind: BreakKind,
-        nextOfficeHoursResumeDate: Date? = nil
+        nextOfficeHoursResumeDate: Date? = nil,
+        smartPauseAttributions: [SmartPauseAttribution] = []
     ) {
         switch state {
         case .running:
@@ -95,7 +96,16 @@ public struct TimerStatePresentation: Equatable {
             self.canRestartCycle = true
 
         case .smartPaused(let reasons, let cooldown):
-            let sortedNames = reasons.map(\.displayName).sorted()
+            let effectiveAttributions: [SmartPauseAttribution]
+            if !smartPauseAttributions.isEmpty {
+                effectiveAttributions = smartPauseAttributions
+            } else {
+                effectiveAttributions =
+                    reasons
+                    .sorted { $0.displayName < $1.displayName }
+                    .map { SmartPauseAttribution(reason: $0) }
+            }
+            let sortedNames = effectiveAttributions.map(\.formattedLabel)
             self.visualTone = .smartPaused
             self.isMutedRing = true
             self.isActivePulse = false
@@ -113,7 +123,8 @@ public struct TimerStatePresentation: Equatable {
                     symbolName: "moon.zzz.fill",
                     title: "Smart Pause Cooldown",
                     detail: detail,
-                    tone: .smartPaused
+                    tone: .smartPaused,
+                    attributions: effectiveAttributions
                 )
             } else if !sortedNames.isEmpty {
                 let joined = sortedNames.joined(separator: ", ")
@@ -121,14 +132,16 @@ public struct TimerStatePresentation: Equatable {
                     symbolName: "moon.zzz.fill",
                     title: sortedNames.count == 1 ? "Smart Pause Active" : "Smart Pause (\(sortedNames.count) active)",
                     detail: joined,
-                    tone: .smartPaused
+                    tone: .smartPaused,
+                    attributions: effectiveAttributions
                 )
             } else {
                 self.contextBanner = TimerPresentationModel.ContextBanner(
                     symbolName: "moon.zzz.fill",
                     title: "Smart Pause Active",
                     detail: "Breaks are paused automatically.",
-                    tone: .smartPaused
+                    tone: .smartPaused,
+                    attributions: []
                 )
             }
 
@@ -209,6 +222,7 @@ public struct TimerLiveReadout: Equatable {
         currentSessionSeconds: Int,
         manualPauseRemainingSeconds: Int? = nil,
         nextOfficeHoursResumeDate: Date? = nil,
+        smartPauseAttributions: [SmartPauseAttribution] = [],
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
@@ -267,7 +281,16 @@ public struct TimerLiveReadout: Equatable {
             }
 
         case .smartPaused(let reasons, let cooldown):
-            let sortedNames = reasons.map(\.displayName).sorted()
+            let effectiveAttributions: [SmartPauseAttribution]
+            if !smartPauseAttributions.isEmpty {
+                effectiveAttributions = smartPauseAttributions
+            } else {
+                effectiveAttributions =
+                    reasons
+                    .sorted { $0.displayName < $1.displayName }
+                    .map { SmartPauseAttribution(reason: $0) }
+            }
+            let sortedNames = effectiveAttributions.map(\.formattedLabel)
             if let cooldown, cooldown > 0 {
                 self.primaryReadout = TimeFormatting.formatCountdown(cooldown)
                 self.subtitle = "Resuming in \(TimeFormatting.formatDurationSummary(cooldown))"
@@ -361,12 +384,20 @@ public struct TimerPresentationModel: Equatable {
         public let title: String
         public let detail: String
         public let tone: VisualTone
+        public let attributions: [SmartPauseAttribution]
 
-        public init(symbolName: String, title: String, detail: String, tone: VisualTone) {
+        public init(
+            symbolName: String,
+            title: String,
+            detail: String,
+            tone: VisualTone,
+            attributions: [SmartPauseAttribution] = []
+        ) {
             self.symbolName = symbolName
             self.title = title
             self.detail = detail
             self.tone = tone
+            self.attributions = attributions
         }
     }
 
@@ -457,13 +488,15 @@ public struct TimerPresentationModel: Equatable {
         currentSessionSeconds: Int,
         manualPauseRemainingSeconds: Int? = nil,
         nextOfficeHoursResumeDate: Date? = nil,
+        smartPauseAttributions: [SmartPauseAttribution] = [],
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
         let statePresentation = TimerStatePresentation(
             state: state,
             nextBreakKind: nextBreakKind,
-            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            smartPauseAttributions: smartPauseAttributions
         )
         let liveReadout = TimerLiveReadout(
             state: state,
@@ -473,6 +506,7 @@ public struct TimerPresentationModel: Equatable {
             currentSessionSeconds: currentSessionSeconds,
             manualPauseRemainingSeconds: manualPauseRemainingSeconds,
             nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            smartPauseAttributions: smartPauseAttributions,
             now: now,
             calendar: calendar
         )

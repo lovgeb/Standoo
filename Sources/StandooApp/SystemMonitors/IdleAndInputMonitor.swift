@@ -33,25 +33,11 @@ public final class IdleAndInputMonitor {
     }
 
     public func currentIdleSeconds() -> Double {
-        let eventTypes: [CGEventType] = [
-            .mouseMoved,
-            .leftMouseDown,
-            .rightMouseDown,
-            .otherMouseDown,
-            .leftMouseDragged,
-            .rightMouseDragged,
-            .scrollWheel,
-            .keyDown,
-            .flagsChanged
-        ]
-        var minIdle = Double.greatestFiniteMagnitude
-        for type in eventTypes {
-            let secs = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
-            if secs >= 0 && secs < minIdle {
-                minIdle = secs
-            }
+        guard let anyInputEventType = CGEventType(rawValue: ~0) else {
+            return 0
         }
-        return minIdle.isFinite ? minIdle : 0
+        let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInputEventType)
+        return seconds.isFinite && seconds >= 0 ? seconds : 0
     }
 
     public func isCurrentlyTyping() -> Bool {
@@ -63,9 +49,11 @@ public final class IdleAndInputMonitor {
     }
 
     public func isCurrentlyDragging() -> Bool {
-        let pressed = NSEvent.pressedMouseButtons != 0
+        if NSEvent.pressedMouseButtons != 0 {
+            return true
+        }
         let dragIdle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDragged)
-        return pressed || (dragIdle >= 0 && dragIdle < 0.8)
+        return dragIdle >= 0 && dragIdle < 0.8
     }
 
     private func registerObservers() {

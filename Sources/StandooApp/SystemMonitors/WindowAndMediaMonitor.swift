@@ -1,5 +1,4 @@
 import AppKit
-import CoreAudio
 import CoreGraphics
 import Darwin
 import Foundation
@@ -13,7 +12,11 @@ public struct WindowMediaStatus {
     public let runningBundleIDs: Set<String>
     public let isVideoPlayingForeground: Bool
     public let isVideoPlayingBackground: Bool
+    public let activeVideoAppName: String?
     public let isFullscreenGame: Bool
+    public let isPresentationActive: Bool
+    public let activeKeepAwakeIdentifiers: Set<String>
+    public let activeKeepAwakeNames: [String: String]
     public let screenRecordingAppName: String?
     public let screenRecordingBundleID: String?
     public let activeScreenRecorderBundleIDs: Set<String>
@@ -75,10 +78,24 @@ public final class WindowAndMediaMonitor {
         .map { (bundleID: $0.key, name: $0.value) }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
+    nonisolated private static let knownCLIKeepAwakeTools: [String: String] = [
+        "caffeinate": "caffeinate"
+    ]
+
+    nonisolated private static let knownKeepAwakeAppNames: [String: String] = [
+        "com.if.Amphetamine": "Amphetamine",
+        "com.lightheadsw.caffeine": "Caffeine",
+        "com.intelliscapesolutions.caffeine": "Caffeine",
+        "com.newmarcel.KeepingYouAwake": "KeepingYouAwake",
+        "info.marcel-dierkes.KeepingYouAwake": "KeepingYouAwake",
+        "com.sindresorhus.Lungo": "Lungo"
+    ]
+
     nonisolated private static let processResolver = ProcessBundleResolver()
 
     private static let browserBundleIDs: Set<String> = SmartPauseEvaluator.defaultBrowserBundleIDs
     private static let gameBundlePrefixes: [String] = SmartPauseEvaluator.defaultGameBundlePrefixes
+    private static let presentationBundleIDs: Set<String> = SmartPauseEvaluator.defaultPresentationBundleIDs
 
     private let probeQueue = DispatchQueue(label: "com.lovgeb.Standoo.windowMediaMonitor", qos: .utility)
 
@@ -89,6 +106,7 @@ public final class WindowAndMediaMonitor {
     private var screenCaptureDwellTracker = ScreenCaptureDwellTracker(dwellSeconds: 1.5)
     private var cachedAudioOutputBundleIDs: Set<String> = []
     private var cachedDisplaySleepBundleIDs: Set<String> = []
+    private var cachedKeepAwakeHolders: [String: String] = [:]
 
     private var lastWindowProbeDate: Date = .distantPast
     private var lastMediaProbeDate: Date = .distantPast
@@ -161,15 +179,24 @@ public final class WindowAndMediaMonitor {
         }
 
         let hasPotentialMediaApp = !runningIDs.isDisjoint(with: Self.videoBundleIDs) || !runningIDs.isDisjoint(with: Self.browserBundleIDs)
-        let needsMediaProbe = isMonitoringActive && settings.pauseDuringVideo && hasPotentialMediaApp
+        let needsAudioOutputProbe = isMonitoringActive && settings.pauseDuringVideo && hasPotentialMediaApp
+        let needsDisplaySleepProbe =
+            isMonitoringActive && (settings.pauseDuringKeepAwake || (settings.pauseDuringVideo && hasPotentialMediaApp))
 
-        if !needsMediaProbe {
+        if !needsAudioOutputProbe {
             cachedAudioOutputBundleIDs = []
+        }
+        if !needsDisplaySleepProbe {
             cachedDisplaySleepBundleIDs = []
-        } else if !isMediaProbeInFlight && now.timeIntervalSince(lastMediaProbeDate) >= 2.0 {
+            cachedKeepAwakeHolders = [:]
+        }
+        if (needsAudioOutputProbe || needsDisplaySleepProbe) && !isMediaProbeInFlight && now.timeIntervalSince(lastMediaProbeDate) >= 2.0 {
             scheduleMediaProbe(
+                needsAudioOutput: needsAudioOutputProbe,
+                needsDisplaySleep: needsDisplaySleepProbe,
                 runningBundleIDs: runningIDs,
                 pidToBundleID: workspace.pidToBundleID,
+                bundleIDToAppName: workspace.bundleIDToAppName,
                 now: now
             )
         }
@@ -210,6 +237,14 @@ public final class WindowAndMediaMonitor {
         )
         let isVideoPlayingForeground = frontBid.map { activeVideoBundles.contains($0) } ?? false
         let isVideoPlayingBackground = activeVideoBundles.contains { $0 != frontBid }
+        let activeVideoAppName: String?
+        if isVideoPlayingForeground {
+            activeVideoAppName = frontName ?? frontBid.flatMap { workspace.bundleIDToAppName[$0] ?? $0 }
+        } else if let backgroundBid = activeVideoBundles.sorted().first {
+            activeVideoAppName = workspace.bundleIDToAppName[backgroundBid] ?? backgroundBid
+        } else {
+            activeVideoAppName = nil
+        }
 
         // Fullscreen game detection: known game bundle prefixes in fullscreen.
         let isGame =
@@ -218,6 +253,13 @@ public final class WindowAndMediaMonitor {
                 Self.gameBundlePrefixes.contains { bid.hasPrefix($0) }
             } ?? false)
 
+        // Presentation detection: known presentation apps in fullscreen.
+        let isPresentationActive =
+            isFullscreen
+            && (frontBid.map { Self.presentationBundleIDs.contains($0) } ?? false)
+
+        let keepAwakeHolders = settings.pauseDuringKeepAwake && isMonitoringActive ? cachedKeepAwakeHolders : [:]
+
         return WindowMediaStatus(
             frontmostBundleID: frontBid,
             frontmostAppName: frontName,
@@ -225,7 +267,11 @@ public final class WindowAndMediaMonitor {
             runningBundleIDs: runningIDs,
             isVideoPlayingForeground: isVideoPlayingForeground,
             isVideoPlayingBackground: isVideoPlayingBackground,
+            activeVideoAppName: activeVideoAppName,
             isFullscreenGame: isGame,
+            isPresentationActive: isPresentationActive,
+            activeKeepAwakeIdentifiers: Set(keepAwakeHolders.keys),
+            activeKeepAwakeNames: keepAwakeHolders,
             screenRecordingAppName: primaryRecorderName,
             screenRecordingBundleID: primaryRecorderBid,
             activeScreenRecorderBundleIDs: activeRecorders
@@ -409,51 +455,56 @@ public final class WindowAndMediaMonitor {
     // MARK: - Offloaded Media Signal Probe (CoreAudio Output + IOKit Display-Sleep Assertions)
 
     private func scheduleMediaProbe(
+        needsAudioOutput: Bool,
+        needsDisplaySleep: Bool,
         runningBundleIDs: Set<String>,
         pidToBundleID: [pid_t: String],
+        bundleIDToAppName: [String: String],
         now: Date
     ) {
         isMediaProbeInFlight = true
         lastMediaProbeDate = now
 
         probeQueue.async { [weak self] in
-            Self.processResolver.evictDeadPIDs(
-                isAlive: { pid in Darwin.kill(pid, 0) == 0 || errno != ESRCH },
-                runningBundleIDs: runningBundleIDs
-            )
-            let audioBundles = Self.queryActiveAudioOutputBundleIDs(
-                pidToBundleID: pidToBundleID,
-                runningBundleIDs: runningBundleIDs
-            )
-            let displaySleepBundles = Self.queryDisplaySleepAssertionBundleIDs(
-                pidToBundleID: pidToBundleID,
-                runningBundleIDs: runningBundleIDs
-            )
+            let audioBundles: Set<String>
+            if needsAudioOutput {
+                audioBundles = Self.queryActiveAudioOutputBundleIDs(
+                    pidToBundleID: pidToBundleID,
+                    runningBundleIDs: runningBundleIDs
+                )
+            } else {
+                audioBundles = []
+            }
+
+            let displaySleepResult: (bundleIDs: Set<String>, keepAwakeHolders: [String: String])
+            if needsDisplaySleep {
+                if !needsAudioOutput {
+                    Self.processResolver.evictDeadPIDs(
+                        isAlive: { pid in Darwin.kill(pid, 0) == 0 || errno != ESRCH },
+                        runningBundleIDs: runningBundleIDs
+                    )
+                }
+                displaySleepResult = Self.queryDisplaySleepAssertions(
+                    pidToBundleID: pidToBundleID,
+                    runningBundleIDs: runningBundleIDs,
+                    bundleIDToAppName: bundleIDToAppName
+                )
+            } else {
+                displaySleepResult = ([], [:])
+            }
+
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isMediaProbeInFlight = false
-                self.cachedAudioOutputBundleIDs = audioBundles
-                self.cachedDisplaySleepBundleIDs = displaySleepBundles
+                if needsAudioOutput {
+                    self.cachedAudioOutputBundleIDs = audioBundles
+                }
+                if needsDisplaySleep {
+                    self.cachedDisplaySleepBundleIDs = displaySleepResult.bundleIDs
+                    self.cachedKeepAwakeHolders = displaySleepResult.keepAwakeHolders
+                }
             }
         }
-    }
-
-    private nonisolated static func parentPID(for pid: pid_t) -> pid_t? {
-        guard pid > 0 else { return nil }
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        let result = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
-        guard result == size else { return nil }
-        let ppid = pid_t(info.pbi_ppid)
-        return ppid > 1 ? ppid : nil
-    }
-
-    private nonisolated static func processPath(for pid: pid_t) -> String? {
-        guard pid > 0 else { return nil }
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        let len = proc_pidpath(pid, &buffer, UInt32(buffer.count))
-        guard len > 0 else { return nil }
-        return String(cString: buffer)
     }
 
     private nonisolated static func resolveBundleID(
@@ -467,8 +518,8 @@ public final class WindowAndMediaMonitor {
             processBundleID: processBundleID,
             pidToBundleID: pidToBundleID,
             runningBundleIDs: runningBundleIDs,
-            parentPIDProvider: Self.parentPID(for:),
-            processPathProvider: Self.processPath(for:)
+            parentPIDProvider: CoreAudioProcessInspector.parentPID(for:),
+            processPathProvider: CoreAudioProcessInspector.processPath(for:)
         )
     }
 
@@ -479,88 +530,30 @@ public final class WindowAndMediaMonitor {
         guard #available(macOS 14.2, *) else {
             return []
         }
-
-        var listAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyProcessObjectList,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var dataSize: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &listAddress, 0, nil, &dataSize) == noErr,
-            dataSize > 0
-        else {
-            return []
-        }
-        let count = Int(dataSize) / MemoryLayout<AudioObjectID>.size
-        var processIDs = [AudioObjectID](repeating: 0, count: count)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &listAddress, 0, nil, &dataSize, &processIDs) == noErr else {
-            return []
-        }
-
-        var outputAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioProcessPropertyIsRunningOutput,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var pidAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioProcessPropertyPID,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var bundleAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioProcessPropertyBundleID,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-
-        var activeBundles: Set<String> = []
-        for procObj in processIDs {
-            var isRunningOutput: UInt32 = 0
-            var runSize = UInt32(MemoryLayout<UInt32>.size)
-            guard AudioObjectGetPropertyData(procObj, &outputAddr, 0, nil, &runSize, &isRunningOutput) == noErr,
-                isRunningOutput != 0
-            else {
-                continue
-            }
-
-            var pid: pid_t = 0
-            var pidSize = UInt32(MemoryLayout<pid_t>.size)
-            let hasPID = AudioObjectGetPropertyData(procObj, &pidAddr, 0, nil, &pidSize, &pid) == noErr
-
-            var unmanagedBundle: Unmanaged<CFString>?
-            var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-            let processBundleID: String?
-            let status = AudioObjectGetPropertyData(procObj, &bundleAddr, 0, nil, &bundleSize, &unmanagedBundle)
-            if status == noErr, let cfStr = unmanagedBundle?.takeRetainedValue() {
-                processBundleID = cfStr as String
-            } else {
-                processBundleID = nil
-            }
-
-            if let resolved = resolveBundleID(
-                for: hasPID ? pid : -1,
-                processBundleID: processBundleID,
-                pidToBundleID: pidToBundleID,
-                runningBundleIDs: runningBundleIDs
-            ) {
-                activeBundles.insert(resolved)
-            }
-        }
-        return activeBundles
+        return CoreAudioProcessInspector.queryRunningProcesses(
+            direction: .output,
+            pidToBundleID: pidToBundleID,
+            runningBundleIDs: runningBundleIDs,
+            resolver: processResolver
+        ).bundleIDs
     }
 
-    private nonisolated static func queryDisplaySleepAssertionBundleIDs(
+    private nonisolated static func queryDisplaySleepAssertions(
         pidToBundleID: [pid_t: String],
-        runningBundleIDs: Set<String>
-    ) -> Set<String> {
+        runningBundleIDs: Set<String>,
+        bundleIDToAppName: [String: String]
+    ) -> (bundleIDs: Set<String>, keepAwakeHolders: [String: String]) {
         var unmanagedAssertions: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&unmanagedAssertions) == kIOReturnSuccess,
             let dict = unmanagedAssertions?.takeRetainedValue() as NSDictionary?
         else {
-            return []
+            return ([], [:])
         }
 
+        let ownBundleID = Bundle.main.bundleIdentifier
         var activeBundles: Set<String> = []
+        var keepAwakeHolders: [String: String] = [:]
+
         for (key, value) in dict {
             guard let pidNum = key as? NSNumber,
                 let assertions = value as? [[String: Any]]
@@ -581,8 +574,24 @@ public final class WindowAndMediaMonitor {
                 runningBundleIDs: runningBundleIDs
             ) {
                 activeBundles.insert(resolved)
+                let isExcludedFromKeepAwake =
+                    resolved == ownBundleID
+                    || !runningBundleIDs.contains(resolved)
+                    || Self.videoBundleIDs.contains(resolved)
+                    || Self.browserBundleIDs.contains(resolved)
+                    || SmartPauseEvaluator.defaultPresentationBundleIDs.contains(resolved)
+                    || Self.recorderBundleIDs[resolved] != nil
+                if !isExcludedFromKeepAwake {
+                    let displayName = bundleIDToAppName[resolved] ?? Self.knownKeepAwakeAppNames[resolved] ?? resolved
+                    keepAwakeHolders[resolved] = displayName
+                }
+            } else if let path = CoreAudioProcessInspector.processPath(for: pid) {
+                let executableName = (path as NSString).lastPathComponent
+                if let displayName = Self.knownCLIKeepAwakeTools[executableName] {
+                    keepAwakeHolders["cli:\(executableName)"] = displayName
+                }
             }
         }
-        return activeBundles
+        return (activeBundles, keepAwakeHolders)
     }
 }

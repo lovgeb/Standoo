@@ -97,6 +97,48 @@ public final class BreakSchedulerEngine {
         return false
     }
 
+    public var activeSmartPauseAttributions: [SmartPauseAttribution] {
+        smartPauseEvaluator.lastActiveAttributions
+    }
+
+    /// Returns true only when `holdWhileTypingOrDragging` is enabled and a break is imminent or already held,
+    /// allowing callers to skip WindowServer typing/drag IPC during normal work ticks.
+    public func shouldCheckTypingOrDragging(at now: Date) -> Bool {
+        guard settings.holdWhileTypingOrDragging, !isStopped, !isOnBreak, !isManuallyPaused else {
+            return false
+        }
+        if case .holdingForInput = state {
+            return true
+        }
+        let rawDelta = lastTickDate.map { max(0, Int(now.timeIntervalSince($0).rounded())) } ?? 1
+        let activeDelta = rawDelta > 60 ? 0 : min(rawDelta, 60)
+        let projectedRemaining = effectiveIntervalTargetSeconds - (elapsedWorkSeconds + activeDelta)
+        if projectedRemaining <= 0 {
+            return true
+        }
+        let dayContext = resolvedDayContext(for: now)
+        if plannedBreakScheduler.hasDuePlannedBreak(
+            at: now,
+            plannedBreaks: settings.plannedBreaks,
+            calendar: calendar,
+            dayContext: dayContext
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /// Temporarily overrides active Smart Pause reasons for the current session and resumes the timer.
+    public func overrideSmartPause(now: Date = Date()) -> [EngineEffect] {
+        guard !isStopped, !isOnBreak else { return [] }
+        smartPauseEvaluator.overrideCurrentReasons()
+        lastTickDate = now
+        if case .smartPaused = state {
+            state = .running
+        }
+        return []
+    }
+
     public var screenScore: ScreenScoreBreakdown {
         screenScoreCache.score(
             for: dailyStats,

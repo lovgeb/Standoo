@@ -25,6 +25,9 @@ public final class AppCoordinator {
             SoundEngine.shared.muteNonCriticalDuringScreenRecording = settings.wellness.muteDuringScreenRecording
             if !settings.pauseDuringScreenRecording && !settings.wellness.muteDuringScreenRecording {
                 SoundEngine.shared.setScreenCaptureActive(false)
+                if isScreenCaptureActive {
+                    isScreenCaptureActive = false
+                }
             }
             if oldValue.hotKeys != settings.hotKeys {
                 registerHotKeys()
@@ -43,6 +46,13 @@ public final class AppCoordinator {
             }
             if oldValue.excludedMeetingBundleIDs != settings.excludedMeetingBundleIDs {
                 cachedExcludedMeetingBundleIDs = Set(settings.excludedMeetingBundleIDs)
+            }
+            let calendarFiltersChanged =
+                oldValue.excludedCalendarIdentifiers != settings.excludedCalendarIdentifiers
+                || oldValue.calendarPauseOnlyWithAttendees != settings.calendarPauseOnlyWithAttendees
+                || oldValue.calendarPauseIgnoreTentativeInvites != settings.calendarPauseIgnoreTentativeInvites
+            if calendarFiltersChanged {
+                CalendarMonitor.shared.updateFilterPreferences(calendarFilterPreferences)
             }
         }
     }
@@ -74,6 +84,8 @@ public final class AppCoordinator {
     public private(set) var cachedRecentStats: [DailyStats] = []
     public private(set) var recentStatsRevision: Int = 0
     public private(set) var earliestRecordedDateKey: String?
+    public private(set) var activeSmartPauseAttributions: [SmartPauseAttribution] = []
+    public private(set) var isScreenCaptureActive: Bool = false
 
     @ObservationIgnored internal let settingsStore = SettingsStore()
     @ObservationIgnored internal let statsStore = StatsStore()
@@ -152,6 +164,7 @@ public final class AppCoordinator {
             pauseDuringMeetings: settings.pauseDuringMeetings,
             pauseOnCameraOnly: settings.pauseOnCameraOnly
         )
+        CalendarMonitor.shared.updateFilterPreferences(calendarFilterPreferences)
 
         Task { @MainActor [weak self] in
             if let currentFilter = try? await StandooFocusFilter.current {
@@ -477,6 +490,628 @@ public final class AppCoordinator {
         }
     }
 
+    public func statusJSONString() -> String {
+        let score = engine.screenScore
+        let payload: [String: Any] = [
+            "state": engine.state.statusLabel,
+            "secondsUntilNextBreak": engine.secondsUntilNextBreak,
+            "nextBreakKind": engine.nextBreakKind.kindKey,
+            "completedBreaksInCycle": engine.completedBreaksInCycle,
+            "screenScore": score.hasActivity ? score.totalScore : NSNull(),
+            "screenScoreGrade": score.gradeLabel,
+            "completedBreaksToday": engine.dailyStats.completedBreaks,
+            "standBreaksToday": engine.dailyStats.standBreaksCompleted,
+            "totalActiveSecondsToday": engine.dailyStats.totalActiveSeconds
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+            let str = String(data: data, encoding: .utf8)
+        else {
+            return "{}"
+        }
+        return str
+    }
+
+    private func wireCallbacks() {
+        overlayController.onSkip = { [weak self] in self?.skipOrAdvanceSkip() }
+        overlayController.onEndEarly = { [weak self] in self?.endBreakEarly() }
+        overlayController.onPostponeFive = { [weak self] in
+            self?.postponeActiveBreak(by: 300)
+        }
+        overlayController.onLockScreen = { [weak self] in self?.lockMacScreen() }
+
+        preBreakHUDController.onStartNow = { [weak self] in self?.startNextBreakNow() }
+        preBreakHUDController.onPostpone = { [weak self] secs in
+            guard let self = self else { return false }
+            let effects = self.engine.postponeBreak(by: secs)
+            guard !effects.isEmpty else { return false }
+            self.applyEffects(effects)
+            self.syncPublishedState()
+            return true
+        }
+        preBreakHUDController.onAdvanceSkip = { [weak self] in
+            guard let self = self else { return false }
+            let effects = self.engine.advanceSkipNextBreak()
+            guard !effects.isEmpty else { return false }
+            self.applyEffects(effects)
+            self.syncPublishedState()
+            return true
+        }
+
+        wellnessOverlayController.onCheckOff = { [weak self] sourceId in
+            self?.engine.wellnessEngine.acknowledgeCheckOff(sourceId: sourceId)
+        }
+
+        naturalBreakToastController.onUndo = { [weak self] in
+            self?.undoNaturalBreakDecision()
+        }
+
+        ActiveUsageTracker.shared.onAutomationDenied = { [weak self] bundleID in
+            Task { @MainActor in
+                self?.permissions.recordAutomationDenied(bundleID: bundleID)
+            }
+        }
+        ActiveUsageTracker.shared.onAutomationSucceeded = { [weak self] bundleID in
+            Task { @MainActor in
+                self?.permissions.recordAutomationSucceeded(bundleID: bundleID)
+            }
+        }
+
+        settingsStore.onSaveResult = { [weak self] result in
+            Task { @MainActor in
+                self?.handleSettingsSaveResult(result)
+            }
+        }
+    }
+
+    public func focusActiveHUD() {
+        if preBreakHUDController.focusIfVisible() { return }
+        if naturalBreakToastController.focusIfVisible() { return }
+        _ = wellnessOverlayController.focusIfVisible()
+    }
+
+    private func skipOrEndBreakFromShortcut() {
+        if case .onBreak(let session) = engine.state {
+            if session.isPreview || session.isCustom || (settings.skipDifficulty != .hardcore && session.canEndEarly) {
+                endBreakEarly()
+                return
+            }
+        }
+        skipOrAdvanceSkip()
+    }
+
+    private func registerHotKeys() {
+        hotKeyStatuses = GlobalHotKeyManager.shared.configure(config: settings.hotKeys) { [weak self] action in
+            guard let self = self else { return }
+            switch action {
+            case .toggleQuickLook: self.toggleQuickLook()
+            case .startNextBreak: self.startNextBreakNow()
+            case .startStandBreak: self.startStandBreakNow()
+            case .startLongBreak: self.startLongBreakNow()
+            case .startCustomBreak:
+                self.startCustomBreak(seconds: self.settings.hotKeys.customBreakShortcutSeconds, message: nil)
+            case .togglePause: self.togglePauseOrResume()
+            case .restartCycle: self.restartCycle()
+            case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
+            case .postponeBreak:
+                self.postponeBreak(by: self.settings.hotKeys.postponeShortcutSeconds)
+            case .focusActiveHUD: self.focusActiveHUD()
+            }
+        }
+    }
+
+    private func startTickLoop() {
+        tickTimer?.invalidate()
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.performTick()
+            }
+        }
+        tickTimer?.tolerance = 0.2
+    }
+
+    private func startPreviewTickLoop() {
+        previewTimer?.invalidate()
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if !self.engine.isOnBreak || self.tickTimer != nil {
+                    self.previewTimer?.invalidate()
+                    self.previewTimer = nil
+                    return
+                }
+                let effects = self.engine.tick(now: Date(), snapshot: ActivitySnapshot())
+                self.applyEffects(effects)
+                self.syncPublishedState()
+                if !self.engine.isOnBreak {
+                    self.previewTimer?.invalidate()
+                    self.previewTimer = nil
+                }
+            }
+        }
+        previewTimer?.tolerance = 0.1
+    }
+
+    private func performTick() {
+        let now = Date()
+        let isEngineInactiveForSmartPause: Bool
+        switch engine.state {
+        case .stopped, .manualPaused, .onBreak, .outsideOfficeHours:
+            isEngineInactiveForSmartPause = true
+        default:
+            isEngineInactiveForSmartPause = false
+        }
+
+        let idle = IdleAndInputMonitor.shared
+        let isScreenAway = idle.isScreenLocked || idle.isSystemAsleep
+        let shouldSkipMonitors = isEngineInactiveForSmartPause || isScreenAway
+
+        let snapshot: ActivitySnapshot
+        if shouldSkipMonitors {
+            SoundEngine.shared.setScreenCaptureActive(false)
+            if isScreenCaptureActive {
+                isScreenCaptureActive = false
+            }
+            snapshot = ActivitySnapshot(
+                idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
+                isScreenLocked: idle.isScreenLocked,
+                isSystemAsleep: idle.isSystemAsleep,
+                isFocusFilterPaused: isFocusFilterPaused
+            )
+        } else {
+            let meeting: MeetingDetectionStatus
+            if settings.pauseDuringMeetings {
+                meeting = MeetingMonitor.shared.detectStatus(
+                    excludedBundleIDs: cachedExcludedMeetingBundleIDs
+                )
+            } else {
+                meeting = MeetingDetectionStatus(
+                    isMicActive: false,
+                    activeMicUIDs: [],
+                    activeMicProcessBundleIDs: [],
+                    hasUnattributedMicProcess: false,
+                    isCameraActive: false,
+                    activeMeetingAppName: nil,
+                    activeMeetingBundleID: nil
+                )
+            }
+
+            let wm = WindowAndMediaMonitor.shared.detectStatus(
+                settings: settings,
+                isMonitoringActive: true,
+                now: now
+            )
+            let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
+            let captureActive = shouldMonitorScreenCapture && wm.screenRecordingBundleID != nil
+            SoundEngine.shared.setScreenCaptureActive(captureActive)
+            if isScreenCaptureActive != captureActive {
+                isScreenCaptureActive = captureActive
+            }
+            let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
+            let calendarTitle = calendarBusy ? CalendarMonitor.shared.activeEventTitle : nil
+            let domain = ActiveUsageTracker.shared.currentDomain(
+                frontmostBundleID: wm.frontmostBundleID,
+                browserPreferences: settings.browserTracking,
+                now: now
+            )
+            let shouldCheckInput = engine.shouldCheckTypingOrDragging(at: now)
+
+            snapshot = ActivitySnapshot(
+                idleSeconds: idle.currentIdleSeconds(),
+                isTyping: shouldCheckInput ? idle.isCurrentlyTyping() : false,
+                isDragging: shouldCheckInput ? idle.isCurrentlyDragging() : false,
+                isScreenLocked: idle.isScreenLocked,
+                isSystemAsleep: idle.isSystemAsleep,
+                isMicActive: meeting.isMicActive,
+                activeMicUIDs: meeting.activeMicUIDs,
+                activeMicNamesByUID: meeting.activeMicNamesByUID,
+                activeMicProcessBundleIDs: meeting.activeMicProcessBundleIDs,
+                hasUnattributedMicProcess: meeting.hasUnattributedMicProcess,
+                isCameraActive: meeting.isCameraActive,
+                activeMeetingAppName: meeting.activeMeetingAppName,
+                activeMeetingBundleID: meeting.activeMeetingBundleID,
+                frontmostAppBundleID: wm.frontmostBundleID,
+                frontmostAppName: wm.frontmostAppName,
+                isFrontmostFullscreen: wm.isFrontmostFullscreen,
+                runningAppBundleIDs: wm.runningBundleIDs,
+                isVideoPlayingForeground: wm.isVideoPlayingForeground,
+                isVideoPlayingBackground: wm.isVideoPlayingBackground,
+                activeVideoAppName: wm.activeVideoAppName,
+                isFullscreenGame: wm.isFullscreenGame,
+                isPresentationActive: wm.isPresentationActive,
+                activeKeepAwakeIdentifiers: wm.activeKeepAwakeIdentifiers,
+                activeKeepAwakeNames: wm.activeKeepAwakeNames,
+                screenRecordingAppName: wm.screenRecordingAppName,
+                screenRecordingBundleID: wm.screenRecordingBundleID,
+                activeScreenRecorderBundleIDs: wm.activeScreenRecorderBundleIDs,
+                isInCalendarMeeting: calendarBusy,
+                activeCalendarEventTitle: calendarTitle,
+                isFocusFilterPaused: isFocusFilterPaused,
+                activeBrowserDomain: domain
+            )
+        }
+
+        let effects = engine.tick(now: now, snapshot: snapshot)
+        applyEffects(effects)
+        syncPublishedState()
+    }
+
+    private func applyEffects(_ effects: [EngineEffect]) {
+        for effect in effects {
+            switch effect {
+            case .showPreBreakHUD(let nextKind, let secondsRemaining, let visibleSeconds):
+                preBreakHUDController.showPreBreakBanner(
+                    nextKind: nextKind,
+                    secondsRemaining: secondsRemaining,
+                    visibleSeconds: visibleSeconds,
+                    settings: settings,
+                    capabilities: preBreakCapabilities
+                )
+            case .updatePreBreakHUD(let nextKind, let secondsRemaining):
+                preBreakHUDController.updatePreBreakCountdown(
+                    nextKind: nextKind,
+                    secondsRemaining: secondsRemaining
+                )
+            case .hidePreBreakHUD:
+                preBreakHUDController.hidePreBreakBanner()
+            case .updateCursorCountdown(let secondsRemaining):
+                preBreakHUDController.updateCursorCountdown(
+                    secondsRemaining: secondsRemaining,
+                    pauseAnimations: settings.pauseAnimations
+                )
+            case .startBreakOverlay(let session):
+                wellnessOverlayController.hideAll()
+                overlayController.show(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
+            case .updateBreakOverlay(let session):
+                overlayController.update(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
+            case .endBreakOverlay:
+                overlayController.hide(settings: settingsForBreakOverlay())
+                previewBreakStyleOverride = nil
+            case .playSound(let sound):
+                SoundEngine.shared.play(sound, volume: settings.soundVolume)
+            case .triggerAutomation(let trigger, let kind, let durationSeconds):
+                AutomationExecutor.shared.execute(
+                    rules: settings.automations,
+                    trigger: trigger,
+                    kind: kind,
+                    durationSeconds: durationSeconds
+                )
+            case .showWellnessReminders(let reminders):
+                // Sound cues are phase-locked inside each choreography view to avoid double-playing.
+                wellnessOverlayController.show(
+                    reminders: reminders,
+                    config: settings.wellness,
+                    soundVolume: settings.wellness.soundVolume,
+                    playsAudio: true,
+                    pauseAnimations: settings.pauseAnimations
+                )
+            case .showNaturalBreakToast(let decision):
+                naturalBreakToastController.show(decision: decision, settings: settings)
+            case .showOvertimeNudge(let overtimeSeconds):
+                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds, settings: settings)
+            case .lockScreen:
+                lockMacScreen()
+            case .statsUpdated:
+                if engine.dailyStats.hasActivity {
+                    recordEarliestDateKeyIfNeeded(engine.dailyStats.dateKey)
+                }
+                statsDirtyTicks += 1
+                if statsDirtyTicks >= 15 {
+                    statsDirtyTicks = 0
+                    statsStore.save(engine.dailyStats)
+                }
+            case .dayRolledOver(let previousDayStats, _):
+                statsDirtyTicks = 0
+                statsStore.save(previousDayStats)
+                if previousDayStats.hasActivity {
+                    recordEarliestDateKeyIfNeeded(previousDayStats.dateKey)
+                }
+                let withPrevious = SevenDayWindowMerger.merging(
+                    cachedRecentStats: cachedRecentStats,
+                    todayStats: previousDayStats
+                )
+                cachedRecentStats = SevenDayWindowMerger.merging(
+                    cachedRecentStats: withPrevious,
+                    todayStats: engine.dailyStats
+                )
+                recentStatsRevision &+= 1
+                hydrateRecentStatsAsync(forceRescanEarliest: false)
+            }
+        }
+    }
+
+}
+
+extension AppCoordinator {
+    internal func syncPublishedState() {
+        let now = Date()
+
+        let newEngineState = engine.state
+        if engineState != newEngineState {
+            engineState = newEngineState
+        }
+
+        let newSecondsUntilNextBreak = engine.secondsUntilNextBreak
+        if secondsUntilNextBreak != newSecondsUntilNextBreak {
+            secondsUntilNextBreak = newSecondsUntilNextBreak
+        }
+
+        let newEffectiveTarget = engine.effectiveIntervalTargetSeconds
+        if effectiveIntervalTargetSeconds != newEffectiveTarget {
+            effectiveIntervalTargetSeconds = newEffectiveTarget
+        }
+
+        let newNextBreakKind = engine.nextBreakKind
+        if nextBreakKind != newNextBreakKind {
+            nextBreakKind = newNextBreakKind
+        }
+
+        let newCompletedInCycle = engine.completedBreaksInCycle
+        if completedBreaksInCycle != newCompletedInCycle {
+            completedBreaksInCycle = newCompletedInCycle
+        }
+
+        let newStatsRevision = engine.statsRevision
+        if lastSyncedStatsRevision != newStatsRevision {
+            lastSyncedStatsRevision = newStatsRevision
+            let newTodayStats = engine.dailyStats
+            todayStats = newTodayStats
+            if todayCompletedBreaks != newTodayStats.completedBreaks {
+                todayCompletedBreaks = newTodayStats.completedBreaks
+            }
+            if todayStandBreaksCompleted != newTodayStats.standBreaksCompleted {
+                todayStandBreaksCompleted = newTodayStats.standBreaksCompleted
+            }
+            if todayDateKey != newTodayStats.dateKey {
+                todayDateKey = newTodayStats.dateKey
+            }
+            if todayCurrentSessionSeconds != newTodayStats.currentSessionSeconds {
+                todayCurrentSessionSeconds = newTodayStats.currentSessionSeconds
+            }
+        }
+
+        let newCurrentScore = engine.screenScore
+        if currentScore != newCurrentScore {
+            currentScore = newCurrentScore
+        }
+
+        let newLastNaturalBreakDecision = engine.lastNaturalBreakDecision
+        if lastNaturalBreakDecision != newLastNaturalBreakDecision {
+            lastNaturalBreakDecision = newLastNaturalBreakDecision
+        }
+
+        let newDeferredPlannedBreak = engine.plannedBreakScheduler.currentDeferredBreak
+        if deferredPlannedBreak != newDeferredPlannedBreak {
+            deferredPlannedBreak = newDeferredPlannedBreak
+        }
+
+        let newManualPauseRemaining = MenuBarStateFormatter.manualPauseRemainingSeconds(state: engine.state, now: now)
+        if manualPauseRemainingSeconds != newManualPauseRemaining {
+            manualPauseRemainingSeconds = newManualPauseRemaining
+        }
+
+        let newOfficeHoursResume: Date?
+        if newEngineState == .outsideOfficeHours {
+            newOfficeHoursResume = OfficeHoursEvaluator.nextOfficeHoursStart(
+                after: now,
+                config: settings.officeHours
+            )
+        } else {
+            newOfficeHoursResume = nil
+        }
+        if nextOfficeHoursResumeDate != newOfficeHoursResume {
+            nextOfficeHoursResumeDate = newOfficeHoursResume
+        }
+
+        let newNextUpcomingPlannedBreak = engine.nextUpcomingPlannedBreak(after: now)?.item
+        if nextUpcomingPlannedBreak != newNextUpcomingPlannedBreak {
+            nextUpcomingPlannedBreak = newNextUpcomingPlannedBreak
+        }
+
+        let newAttributions = engine.activeSmartPauseAttributions
+        if activeSmartPauseAttributions != newAttributions {
+            activeSmartPauseAttributions = newAttributions
+        }
+
+        statusBarController?.updateDisplay()
+    }
+
+    private func settingsForBreakOverlay() -> AppSettings {
+        guard let overrideStyle = previewBreakStyleOverride else {
+            return settings
+        }
+        var copy = settings
+        copy.breakScreenStyle = overrideStyle
+        return copy
+    }
+
+    private func lockMacScreen() {
+        Self.cachedLockScreenFn?()
+    }
+}
+
+extension AppCoordinator {
+    public func timerStatePresentation() -> TimerStatePresentation {
+        TimerStatePresentation(
+            state: engineState,
+            nextBreakKind: nextBreakKind,
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate
+        )
+    }
+
+    public func timerLiveReadout(now: Date = Date(), calendar: Calendar = .current) -> TimerLiveReadout {
+        TimerLiveReadout(
+            state: engineState,
+            secondsUntilNextBreak: secondsUntilNextBreak,
+            effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
+            nextBreakKind: nextBreakKind,
+            currentSessionSeconds: todayCurrentSessionSeconds,
+            manualPauseRemainingSeconds: manualPauseRemainingSeconds,
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    private var calendarFilterPreferences: CalendarFilterPreferences {
+        CalendarFilterPreferences(
+            excludedCalendarIdentifiers: Set(settings.excludedCalendarIdentifiers),
+            onlyWithAttendees: settings.calendarPauseOnlyWithAttendees,
+            ignoreTentativeInvites: settings.calendarPauseIgnoreTentativeInvites
+        )
+    }
+
+    public func applySmartPauseExclusion(_ action: SmartPauseExclusionAction) {
+        switch action {
+        case .excludeMeetingApp(let bundleID, _):
+            if !settings.excludedMeetingBundleIDs.contains(bundleID) {
+                settings.excludedMeetingBundleIDs.append(bundleID)
+            }
+        case .ignoreMicrophone(let uid, _):
+            if !settings.ignoredMicUIDs.contains(uid) {
+                settings.ignoredMicUIDs.append(uid)
+            }
+        case .excludeScreenRecorder(let bundleID, _):
+            if !settings.excludedRecordingBundleIDs.contains(bundleID) {
+                settings.excludedRecordingBundleIDs.append(bundleID)
+            }
+        case .excludeKeepAwake(let identifier, _):
+            if !settings.excludedKeepAwakeIdentifiers.contains(identifier) {
+                settings.excludedKeepAwakeIdentifiers.append(identifier)
+            }
+        }
+        performTick()
+    }
+
+    public func overrideSmartPause() {
+        let effects = engine.overrideSmartPause(now: Date())
+        applyEffects(effects)
+        syncPublishedState()
+    }
+
+    public func timerPresentation(now: Date = Date(), calendar: Calendar = .current) -> TimerPresentationModel {
+        TimerPresentationModel(
+            state: engineState,
+            secondsUntilNextBreak: secondsUntilNextBreak,
+            effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
+            nextBreakKind: nextBreakKind,
+            currentSessionSeconds: todayCurrentSessionSeconds,
+            manualPauseRemainingSeconds: manualPauseRemainingSeconds,
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            smartPauseAttributions: activeSmartPauseAttributions,
+            now: now,
+            calendar: calendar
+        )
+    }
+
+    public func recentSevenDaysStats() -> [DailyStats] {
+        SevenDayWindowMerger.merging(
+            cachedRecentStats: cachedRecentStats,
+            todayStats: todayStats
+        )
+    }
+
+    public func statsWeekWindow(
+        weekOffset: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [DailyStats] {
+        let clampedOffset = min(0, weekOffset)
+        let endDate = calendar.date(byAdding: .day, value: clampedOffset * 7, to: now) ?? now
+        var list = statsStore.loadRecentDays(count: 7, endingAt: endDate, calendar: calendar)
+        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
+            list[idx] = todayStats
+        }
+        return list
+    }
+
+    public func statsWeekWindowAsync(
+        weekOffset: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) async -> [DailyStats] {
+        let clampedOffset = min(0, weekOffset)
+        let endDate = calendar.date(byAdding: .day, value: clampedOffset * 7, to: now) ?? now
+        var list = await statsStore.loadRecentDaysAsync(count: 7, endingAt: endDate, calendar: calendar)
+        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
+            list[idx] = todayStats
+        }
+        return list
+    }
+
+    public func hasStatsBefore(dateKey: String) -> Bool {
+        guard let earliest = earliestRecordedDateKey else {
+            return false
+        }
+        return earliest < dateKey
+    }
+
+    public func refreshRecentStats(forceRescanEarliest: Bool = true) {
+        statsStore.save(engine.dailyStats)
+        if engine.dailyStats.hasActivity {
+            recordEarliestDateKeyIfNeeded(engine.dailyStats.dateKey)
+        }
+        hydrateRecentStatsAsync(forceRescanEarliest: forceRescanEarliest)
+        syncPublishedState()
+    }
+
+    internal func hydrateRecentStatsAsync(forceRescanEarliest: Bool) {
+        recentStatsTask?.cancel()
+        recentStatsTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let loaded = await self.statsStore.loadRecentDaysAsync(count: 7)
+            let earliest = await self.statsStore.earliestRecordedDateKeyAsync(forceRescan: forceRescanEarliest)
+            guard !Task.isCancelled else { return }
+            if self.cachedRecentStats != loaded {
+                self.cachedRecentStats = loaded
+                self.recentStatsRevision &+= 1
+            }
+            if self.earliestRecordedDateKey != earliest {
+                self.earliestRecordedDateKey = earliest
+            }
+        }
+    }
+
+    internal func flushTodayStatsForExport() {
+        statsDirtyTicks = 0
+        statsStore.save(engine.dailyStats)
+        statsStore.flush()
+    }
+
+    internal func clearStatsDay(dateKey: String) throws {
+        try statsStore.clearDay(dateKey: dateKey)
+        if dateKey == engine.dailyStats.dateKey {
+            engine.resetDailyStats(for: dateKey)
+            statsDirtyTicks = 0
+        }
+        let loaded = statsStore.loadRecentDays(count: 7)
+        cachedRecentStats = loaded
+        recentStatsRevision &+= 1
+        earliestRecordedDateKey = statsStore.earliestRecordedDateKey(forceRescan: true)
+        syncPublishedState()
+    }
+
+    internal func clearAllRecordedStats() throws {
+        try statsStore.clearAllStats()
+        engine.resetDailyStats(for: engine.dailyStats.dateKey)
+        statsDirtyTicks = 0
+        cachedRecentStats = [engine.dailyStats]
+        recentStatsRevision &+= 1
+        earliestRecordedDateKey = nil
+        syncPublishedState()
+    }
+
+    private func recordEarliestDateKeyIfNeeded(_ candidate: String) {
+        if let current = earliestRecordedDateKey {
+            if candidate < current {
+                earliestRecordedDateKey = candidate
+            }
+        } else {
+            earliestRecordedDateKey = candidate
+        }
+    }
+}
+
+extension AppCoordinator {
     /// Handles core `URLCommandParser` commands.
     /// In `DEBUG` builds, also handles deterministic preview routes for QA verification:
     /// - `standoo://preview-wellness?kind=blink|posture|standup|custom`
@@ -675,570 +1310,5 @@ public final class AppCoordinator {
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
         return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    public func statusJSONString() -> String {
-        let score = engine.screenScore
-        let payload: [String: Any] = [
-            "state": engine.state.statusLabel,
-            "secondsUntilNextBreak": engine.secondsUntilNextBreak,
-            "nextBreakKind": engine.nextBreakKind.kindKey,
-            "completedBreaksInCycle": engine.completedBreaksInCycle,
-            "screenScore": score.hasActivity ? score.totalScore : NSNull(),
-            "screenScoreGrade": score.gradeLabel,
-            "completedBreaksToday": engine.dailyStats.completedBreaks,
-            "standBreaksToday": engine.dailyStats.standBreaksCompleted,
-            "totalActiveSecondsToday": engine.dailyStats.totalActiveSeconds
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
-            let str = String(data: data, encoding: .utf8)
-        else {
-            return "{}"
-        }
-        return str
-    }
-
-    private func wireCallbacks() {
-        overlayController.onSkip = { [weak self] in self?.skipOrAdvanceSkip() }
-        overlayController.onEndEarly = { [weak self] in self?.endBreakEarly() }
-        overlayController.onPostponeFive = { [weak self] in
-            self?.postponeActiveBreak(by: 300)
-        }
-        overlayController.onLockScreen = { [weak self] in self?.lockMacScreen() }
-
-        preBreakHUDController.onStartNow = { [weak self] in self?.startNextBreakNow() }
-        preBreakHUDController.onPostpone = { [weak self] secs in
-            guard let self = self else { return false }
-            let effects = self.engine.postponeBreak(by: secs)
-            guard !effects.isEmpty else { return false }
-            self.applyEffects(effects)
-            self.syncPublishedState()
-            return true
-        }
-        preBreakHUDController.onAdvanceSkip = { [weak self] in
-            guard let self = self else { return false }
-            let effects = self.engine.advanceSkipNextBreak()
-            guard !effects.isEmpty else { return false }
-            self.applyEffects(effects)
-            self.syncPublishedState()
-            return true
-        }
-
-        wellnessOverlayController.onCheckOff = { [weak self] sourceId in
-            self?.engine.wellnessEngine.acknowledgeCheckOff(sourceId: sourceId)
-        }
-
-        naturalBreakToastController.onUndo = { [weak self] in
-            self?.undoNaturalBreakDecision()
-        }
-
-        ActiveUsageTracker.shared.onAutomationDenied = { [weak self] bundleID in
-            Task { @MainActor in
-                self?.permissions.recordAutomationDenied(bundleID: bundleID)
-            }
-        }
-        ActiveUsageTracker.shared.onAutomationSucceeded = { [weak self] bundleID in
-            Task { @MainActor in
-                self?.permissions.recordAutomationSucceeded(bundleID: bundleID)
-            }
-        }
-
-        settingsStore.onSaveResult = { [weak self] result in
-            Task { @MainActor in
-                self?.handleSettingsSaveResult(result)
-            }
-        }
-    }
-
-    public func focusActiveHUD() {
-        if preBreakHUDController.focusIfVisible() { return }
-        if naturalBreakToastController.focusIfVisible() { return }
-        _ = wellnessOverlayController.focusIfVisible()
-    }
-
-    private func skipOrEndBreakFromShortcut() {
-        if case .onBreak(let session) = engine.state {
-            if session.isPreview || session.isCustom || (settings.skipDifficulty != .hardcore && session.canEndEarly) {
-                endBreakEarly()
-                return
-            }
-        }
-        skipOrAdvanceSkip()
-    }
-
-    private func registerHotKeys() {
-        hotKeyStatuses = GlobalHotKeyManager.shared.configure(config: settings.hotKeys) { [weak self] action in
-            guard let self = self else { return }
-            switch action {
-            case .toggleQuickLook: self.toggleQuickLook()
-            case .startNextBreak: self.startNextBreakNow()
-            case .startStandBreak: self.startStandBreakNow()
-            case .startLongBreak: self.startLongBreakNow()
-            case .startCustomBreak:
-                self.startCustomBreak(seconds: self.settings.hotKeys.customBreakShortcutSeconds, message: nil)
-            case .togglePause: self.togglePauseOrResume()
-            case .restartCycle: self.restartCycle()
-            case .skipOrEndBreak: self.skipOrEndBreakFromShortcut()
-            case .postponeBreak:
-                self.postponeBreak(by: self.settings.hotKeys.postponeShortcutSeconds)
-            case .focusActiveHUD: self.focusActiveHUD()
-            }
-        }
-    }
-
-    private func startTickLoop() {
-        tickTimer?.invalidate()
-        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.performTick()
-            }
-        }
-        tickTimer?.tolerance = 0.2
-    }
-
-    private func startPreviewTickLoop() {
-        previewTimer?.invalidate()
-        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self = self else { return }
-                if !self.engine.isOnBreak || self.tickTimer != nil {
-                    self.previewTimer?.invalidate()
-                    self.previewTimer = nil
-                    return
-                }
-                let effects = self.engine.tick(now: Date(), snapshot: ActivitySnapshot())
-                self.applyEffects(effects)
-                self.syncPublishedState()
-                if !self.engine.isOnBreak {
-                    self.previewTimer?.invalidate()
-                    self.previewTimer = nil
-                }
-            }
-        }
-        previewTimer?.tolerance = 0.1
-    }
-
-    private func performTick() {
-        let now = Date()
-        let isEngineInactiveForSmartPause: Bool
-        switch engine.state {
-        case .stopped, .manualPaused, .onBreak, .outsideOfficeHours:
-            isEngineInactiveForSmartPause = true
-        default:
-            isEngineInactiveForSmartPause = false
-        }
-
-        let idle = IdleAndInputMonitor.shared
-        let isScreenAway = idle.isScreenLocked || idle.isSystemAsleep
-        let shouldSkipMonitors = isEngineInactiveForSmartPause || isScreenAway
-
-        let snapshot: ActivitySnapshot
-        if shouldSkipMonitors {
-            SoundEngine.shared.setScreenCaptureActive(false)
-            snapshot = ActivitySnapshot(
-                idleSeconds: isScreenAway ? idle.currentIdleSeconds() : 0,
-                isScreenLocked: idle.isScreenLocked,
-                isSystemAsleep: idle.isSystemAsleep,
-                isFocusFilterPaused: isFocusFilterPaused
-            )
-        } else {
-            let meeting: MeetingDetectionStatus
-            if settings.pauseDuringMeetings {
-                meeting = MeetingMonitor.shared.detectStatus(
-                    excludedBundleIDs: cachedExcludedMeetingBundleIDs
-                )
-            } else {
-                meeting = MeetingDetectionStatus(
-                    isMicActive: false,
-                    activeMicUIDs: [],
-                    activeMicProcessBundleIDs: [],
-                    hasUnattributedMicProcess: false,
-                    isCameraActive: false,
-                    activeMeetingAppName: nil,
-                    activeMeetingBundleID: nil
-                )
-            }
-
-            let wm = WindowAndMediaMonitor.shared.detectStatus(
-                settings: settings,
-                isMonitoringActive: true,
-                now: now
-            )
-            let shouldMonitorScreenCapture = settings.pauseDuringScreenRecording || settings.wellness.muteDuringScreenRecording
-            SoundEngine.shared.setScreenCaptureActive(
-                shouldMonitorScreenCapture && wm.screenRecordingBundleID != nil
-            )
-            let calendarBusy = settings.pauseDuringCalendarEvents ? CalendarMonitor.shared.isCurrentlyInEvent(now: now) : false
-            let domain = ActiveUsageTracker.shared.currentDomain(
-                frontmostBundleID: wm.frontmostBundleID,
-                browserPreferences: settings.browserTracking,
-                now: now
-            )
-
-            snapshot = ActivitySnapshot(
-                idleSeconds: idle.currentIdleSeconds(),
-                isTyping: idle.isCurrentlyTyping(),
-                isDragging: idle.isCurrentlyDragging(),
-                isScreenLocked: idle.isScreenLocked,
-                isSystemAsleep: idle.isSystemAsleep,
-                isMicActive: meeting.isMicActive,
-                activeMicUIDs: meeting.activeMicUIDs,
-                activeMicProcessBundleIDs: meeting.activeMicProcessBundleIDs,
-                hasUnattributedMicProcess: meeting.hasUnattributedMicProcess,
-                isCameraActive: meeting.isCameraActive,
-                activeMeetingAppName: meeting.activeMeetingAppName,
-                activeMeetingBundleID: meeting.activeMeetingBundleID,
-                frontmostAppBundleID: wm.frontmostBundleID,
-                frontmostAppName: wm.frontmostAppName,
-                isFrontmostFullscreen: wm.isFrontmostFullscreen,
-                runningAppBundleIDs: wm.runningBundleIDs,
-                isVideoPlayingForeground: wm.isVideoPlayingForeground,
-                isVideoPlayingBackground: wm.isVideoPlayingBackground,
-                isFullscreenGame: wm.isFullscreenGame,
-                screenRecordingAppName: wm.screenRecordingAppName,
-                screenRecordingBundleID: wm.screenRecordingBundleID,
-                activeScreenRecorderBundleIDs: wm.activeScreenRecorderBundleIDs,
-                isInCalendarMeeting: calendarBusy,
-                isFocusFilterPaused: isFocusFilterPaused,
-                activeBrowserDomain: domain
-            )
-        }
-
-        let effects = engine.tick(now: now, snapshot: snapshot)
-        applyEffects(effects)
-        syncPublishedState()
-    }
-
-    private func applyEffects(_ effects: [EngineEffect]) {
-        for effect in effects {
-            switch effect {
-            case .showPreBreakHUD(let nextKind, let secondsRemaining, let visibleSeconds):
-                preBreakHUDController.showPreBreakBanner(
-                    nextKind: nextKind,
-                    secondsRemaining: secondsRemaining,
-                    visibleSeconds: visibleSeconds,
-                    settings: settings,
-                    capabilities: preBreakCapabilities
-                )
-            case .updatePreBreakHUD(let nextKind, let secondsRemaining):
-                preBreakHUDController.updatePreBreakCountdown(
-                    nextKind: nextKind,
-                    secondsRemaining: secondsRemaining
-                )
-            case .hidePreBreakHUD:
-                preBreakHUDController.hidePreBreakBanner()
-            case .updateCursorCountdown(let secondsRemaining):
-                preBreakHUDController.updateCursorCountdown(
-                    secondsRemaining: secondsRemaining,
-                    pauseAnimations: settings.pauseAnimations
-                )
-            case .startBreakOverlay(let session):
-                wellnessOverlayController.hideAll()
-                overlayController.show(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
-            case .updateBreakOverlay(let session):
-                overlayController.update(session: session, settings: settingsForBreakOverlay(), canPostpone: session.canPostpone)
-            case .endBreakOverlay:
-                overlayController.hide(settings: settingsForBreakOverlay())
-                previewBreakStyleOverride = nil
-            case .playSound(let sound):
-                SoundEngine.shared.play(sound, volume: settings.soundVolume)
-            case .triggerAutomation(let trigger, let kind, let durationSeconds):
-                AutomationExecutor.shared.execute(
-                    rules: settings.automations,
-                    trigger: trigger,
-                    kind: kind,
-                    durationSeconds: durationSeconds
-                )
-            case .showWellnessReminders(let reminders):
-                // Sound cues are phase-locked inside each choreography view to avoid double-playing.
-                wellnessOverlayController.show(
-                    reminders: reminders,
-                    config: settings.wellness,
-                    soundVolume: settings.wellness.soundVolume,
-                    playsAudio: true,
-                    pauseAnimations: settings.pauseAnimations
-                )
-            case .showNaturalBreakToast(let decision):
-                naturalBreakToastController.show(decision: decision, settings: settings)
-            case .showOvertimeNudge(let overtimeSeconds):
-                preBreakHUDController.showOvertimeNudge(overtimeSeconds: overtimeSeconds, settings: settings)
-            case .lockScreen:
-                lockMacScreen()
-            case .statsUpdated:
-                if engine.dailyStats.hasActivity {
-                    recordEarliestDateKeyIfNeeded(engine.dailyStats.dateKey)
-                }
-                statsDirtyTicks += 1
-                if statsDirtyTicks >= 15 {
-                    statsDirtyTicks = 0
-                    statsStore.save(engine.dailyStats)
-                }
-            case .dayRolledOver(let previousDayStats, _):
-                statsDirtyTicks = 0
-                statsStore.save(previousDayStats)
-                if previousDayStats.hasActivity {
-                    recordEarliestDateKeyIfNeeded(previousDayStats.dateKey)
-                }
-                let withPrevious = SevenDayWindowMerger.merging(
-                    cachedRecentStats: cachedRecentStats,
-                    todayStats: previousDayStats
-                )
-                cachedRecentStats = SevenDayWindowMerger.merging(
-                    cachedRecentStats: withPrevious,
-                    todayStats: engine.dailyStats
-                )
-                recentStatsRevision &+= 1
-                hydrateRecentStatsAsync(forceRescanEarliest: false)
-            }
-        }
-    }
-
-}
-
-extension AppCoordinator {
-    internal func syncPublishedState() {
-        let now = Date()
-
-        let newEngineState = engine.state
-        if engineState != newEngineState {
-            engineState = newEngineState
-        }
-
-        let newSecondsUntilNextBreak = engine.secondsUntilNextBreak
-        if secondsUntilNextBreak != newSecondsUntilNextBreak {
-            secondsUntilNextBreak = newSecondsUntilNextBreak
-        }
-
-        let newEffectiveTarget = engine.effectiveIntervalTargetSeconds
-        if effectiveIntervalTargetSeconds != newEffectiveTarget {
-            effectiveIntervalTargetSeconds = newEffectiveTarget
-        }
-
-        let newNextBreakKind = engine.nextBreakKind
-        if nextBreakKind != newNextBreakKind {
-            nextBreakKind = newNextBreakKind
-        }
-
-        let newCompletedInCycle = engine.completedBreaksInCycle
-        if completedBreaksInCycle != newCompletedInCycle {
-            completedBreaksInCycle = newCompletedInCycle
-        }
-
-        let newStatsRevision = engine.statsRevision
-        if lastSyncedStatsRevision != newStatsRevision {
-            lastSyncedStatsRevision = newStatsRevision
-            let newTodayStats = engine.dailyStats
-            todayStats = newTodayStats
-            if todayCompletedBreaks != newTodayStats.completedBreaks {
-                todayCompletedBreaks = newTodayStats.completedBreaks
-            }
-            if todayStandBreaksCompleted != newTodayStats.standBreaksCompleted {
-                todayStandBreaksCompleted = newTodayStats.standBreaksCompleted
-            }
-            if todayDateKey != newTodayStats.dateKey {
-                todayDateKey = newTodayStats.dateKey
-            }
-            if todayCurrentSessionSeconds != newTodayStats.currentSessionSeconds {
-                todayCurrentSessionSeconds = newTodayStats.currentSessionSeconds
-            }
-        }
-
-        let newCurrentScore = engine.screenScore
-        if currentScore != newCurrentScore {
-            currentScore = newCurrentScore
-        }
-
-        let newLastNaturalBreakDecision = engine.lastNaturalBreakDecision
-        if lastNaturalBreakDecision != newLastNaturalBreakDecision {
-            lastNaturalBreakDecision = newLastNaturalBreakDecision
-        }
-
-        let newDeferredPlannedBreak = engine.plannedBreakScheduler.currentDeferredBreak
-        if deferredPlannedBreak != newDeferredPlannedBreak {
-            deferredPlannedBreak = newDeferredPlannedBreak
-        }
-
-        let newManualPauseRemaining = MenuBarStateFormatter.manualPauseRemainingSeconds(state: engine.state, now: now)
-        if manualPauseRemainingSeconds != newManualPauseRemaining {
-            manualPauseRemainingSeconds = newManualPauseRemaining
-        }
-
-        let newOfficeHoursResume: Date?
-        if newEngineState == .outsideOfficeHours {
-            newOfficeHoursResume = OfficeHoursEvaluator.nextOfficeHoursStart(
-                after: now,
-                config: settings.officeHours
-            )
-        } else {
-            newOfficeHoursResume = nil
-        }
-        if nextOfficeHoursResumeDate != newOfficeHoursResume {
-            nextOfficeHoursResumeDate = newOfficeHoursResume
-        }
-
-        let newNextUpcomingPlannedBreak = engine.nextUpcomingPlannedBreak(after: now)?.item
-        if nextUpcomingPlannedBreak != newNextUpcomingPlannedBreak {
-            nextUpcomingPlannedBreak = newNextUpcomingPlannedBreak
-        }
-
-        statusBarController?.updateDisplay()
-    }
-
-    private func settingsForBreakOverlay() -> AppSettings {
-        guard let overrideStyle = previewBreakStyleOverride else {
-            return settings
-        }
-        var copy = settings
-        copy.breakScreenStyle = overrideStyle
-        return copy
-    }
-
-    private func lockMacScreen() {
-        Self.cachedLockScreenFn?()
-    }
-}
-
-extension AppCoordinator {
-    public func timerStatePresentation() -> TimerStatePresentation {
-        TimerStatePresentation(
-            state: engineState,
-            nextBreakKind: nextBreakKind,
-            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate
-        )
-    }
-
-    public func timerLiveReadout(now: Date = Date(), calendar: Calendar = .current) -> TimerLiveReadout {
-        TimerLiveReadout(
-            state: engineState,
-            secondsUntilNextBreak: secondsUntilNextBreak,
-            effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
-            nextBreakKind: nextBreakKind,
-            currentSessionSeconds: todayCurrentSessionSeconds,
-            manualPauseRemainingSeconds: manualPauseRemainingSeconds,
-            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
-            now: now,
-            calendar: calendar
-        )
-    }
-
-    public func timerPresentation(now: Date = Date(), calendar: Calendar = .current) -> TimerPresentationModel {
-        TimerPresentationModel(
-            state: engineState,
-            secondsUntilNextBreak: secondsUntilNextBreak,
-            effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
-            nextBreakKind: nextBreakKind,
-            currentSessionSeconds: todayCurrentSessionSeconds,
-            manualPauseRemainingSeconds: manualPauseRemainingSeconds,
-            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
-            now: now,
-            calendar: calendar
-        )
-    }
-
-    public func recentSevenDaysStats() -> [DailyStats] {
-        SevenDayWindowMerger.merging(
-            cachedRecentStats: cachedRecentStats,
-            todayStats: todayStats
-        )
-    }
-
-    public func statsWeekWindow(
-        weekOffset: Int,
-        now: Date = Date(),
-        calendar: Calendar = .current
-    ) -> [DailyStats] {
-        let clampedOffset = min(0, weekOffset)
-        let endDate = calendar.date(byAdding: .day, value: clampedOffset * 7, to: now) ?? now
-        var list = statsStore.loadRecentDays(count: 7, endingAt: endDate, calendar: calendar)
-        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
-            list[idx] = todayStats
-        }
-        return list
-    }
-
-    public func statsWeekWindowAsync(
-        weekOffset: Int,
-        now: Date = Date(),
-        calendar: Calendar = .current
-    ) async -> [DailyStats] {
-        let clampedOffset = min(0, weekOffset)
-        let endDate = calendar.date(byAdding: .day, value: clampedOffset * 7, to: now) ?? now
-        var list = await statsStore.loadRecentDaysAsync(count: 7, endingAt: endDate, calendar: calendar)
-        if let idx = list.firstIndex(where: { $0.dateKey == todayStats.dateKey }) {
-            list[idx] = todayStats
-        }
-        return list
-    }
-
-    public func hasStatsBefore(dateKey: String) -> Bool {
-        guard let earliest = earliestRecordedDateKey else {
-            return false
-        }
-        return earliest < dateKey
-    }
-
-    public func refreshRecentStats(forceRescanEarliest: Bool = true) {
-        statsStore.save(engine.dailyStats)
-        if engine.dailyStats.hasActivity {
-            recordEarliestDateKeyIfNeeded(engine.dailyStats.dateKey)
-        }
-        hydrateRecentStatsAsync(forceRescanEarliest: forceRescanEarliest)
-        syncPublishedState()
-    }
-
-    internal func hydrateRecentStatsAsync(forceRescanEarliest: Bool) {
-        recentStatsTask?.cancel()
-        recentStatsTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let loaded = await self.statsStore.loadRecentDaysAsync(count: 7)
-            let earliest = await self.statsStore.earliestRecordedDateKeyAsync(forceRescan: forceRescanEarliest)
-            guard !Task.isCancelled else { return }
-            if self.cachedRecentStats != loaded {
-                self.cachedRecentStats = loaded
-                self.recentStatsRevision &+= 1
-            }
-            if self.earliestRecordedDateKey != earliest {
-                self.earliestRecordedDateKey = earliest
-            }
-        }
-    }
-
-    internal func flushTodayStatsForExport() {
-        statsDirtyTicks = 0
-        statsStore.save(engine.dailyStats)
-        statsStore.flush()
-    }
-
-    internal func clearStatsDay(dateKey: String) throws {
-        try statsStore.clearDay(dateKey: dateKey)
-        if dateKey == engine.dailyStats.dateKey {
-            engine.resetDailyStats(for: dateKey)
-            statsDirtyTicks = 0
-        }
-        let loaded = statsStore.loadRecentDays(count: 7)
-        cachedRecentStats = loaded
-        recentStatsRevision &+= 1
-        earliestRecordedDateKey = statsStore.earliestRecordedDateKey(forceRescan: true)
-        syncPublishedState()
-    }
-
-    internal func clearAllRecordedStats() throws {
-        try statsStore.clearAllStats()
-        engine.resetDailyStats(for: engine.dailyStats.dateKey)
-        statsDirtyTicks = 0
-        cachedRecentStats = [engine.dailyStats]
-        recentStatsRevision &+= 1
-        earliestRecordedDateKey = nil
-        syncPublishedState()
-    }
-
-    private func recordEarliestDateKeyIfNeeded(_ candidate: String) {
-        if let current = earliestRecordedDateKey {
-            if candidate < current {
-                earliestRecordedDateKey = candidate
-            }
-        } else {
-            earliestRecordedDateKey = candidate
-        }
     }
 }

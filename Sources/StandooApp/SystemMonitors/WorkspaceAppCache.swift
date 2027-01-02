@@ -7,19 +7,22 @@ public struct WorkspaceAppSnapshot: Equatable, Sendable {
     public let frontmostAppName: String?
     public let runningBundleIDs: Set<String>
     public let pidToBundleID: [pid_t: String]
+    public let bundleIDToAppName: [String: String]
 
     public init(
         frontmostPID: pid_t? = nil,
         frontmostBundleID: String? = nil,
         frontmostAppName: String? = nil,
         runningBundleIDs: Set<String> = [],
-        pidToBundleID: [pid_t: String] = [:]
+        pidToBundleID: [pid_t: String] = [:],
+        bundleIDToAppName: [String: String] = [:]
     ) {
         self.frontmostPID = frontmostPID
         self.frontmostBundleID = frontmostBundleID
         self.frontmostAppName = frontmostAppName
         self.runningBundleIDs = runningBundleIDs
         self.pidToBundleID = pidToBundleID
+        self.bundleIDToAppName = bundleIDToAppName
     }
 }
 
@@ -44,6 +47,7 @@ public final class WorkspaceAppCache {
     private var frontmostBundleID: String?
     private var frontmostAppName: String?
     private var pidToBundleID: [pid_t: String] = [:]
+    private var bundleIDToAppName: [String: String] = [:]
     private var frontmostChangeObservers: [(WorkspaceAppSnapshot) -> Void] = []
     private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
 
@@ -66,12 +70,17 @@ public final class WorkspaceAppCache {
 
     public func resync() {
         var map: [pid_t: String] = [:]
+        var names: [String: String] = [:]
         for app in NSWorkspace.shared.runningApplications {
             if let bid = app.bundleIdentifier {
                 map[app.processIdentifier] = bid
+                if let name = app.localizedName, !name.isEmpty {
+                    names[bid] = name
+                }
             }
         }
         pidToBundleID = map
+        bundleIDToAppName = names
 
         let front = NSWorkspace.shared.frontmostApplication
         frontmostPID = front?.processIdentifier
@@ -79,6 +88,9 @@ public final class WorkspaceAppCache {
         frontmostAppName = front?.localizedName
         if let front, let bid = front.bundleIdentifier {
             pidToBundleID[front.processIdentifier] = bid
+            if let name = front.localizedName, !name.isEmpty {
+                bundleIDToAppName[bid] = name
+            }
         }
         rebuildSnapshot()
     }
@@ -91,8 +103,9 @@ public final class WorkspaceAppCache {
                 guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
                 let pid = app.processIdentifier
                 let bid = app.bundleIdentifier
+                let name = app.localizedName
                 Task { @MainActor [weak self] in
-                    self?.handleDidLaunch(pid: pid, bundleID: bid)
+                    self?.handleDidLaunch(pid: pid, bundleID: bid, name: name)
                 }
             }
         )
@@ -128,15 +141,21 @@ public final class WorkspaceAppCache {
         )
     }
 
-    private func handleDidLaunch(pid: pid_t, bundleID: String?) {
+    private func handleDidLaunch(pid: pid_t, bundleID: String?, name: String?) {
         if let bundleID {
             pidToBundleID[pid] = bundleID
+            if let name, !name.isEmpty {
+                bundleIDToAppName[bundleID] = name
+            }
             rebuildSnapshot()
         }
     }
 
     private func handleDidTerminate(pid: pid_t) {
-        pidToBundleID.removeValue(forKey: pid)
+        let removedBundleID = pidToBundleID.removeValue(forKey: pid)
+        if let removedBundleID, !pidToBundleID.values.contains(removedBundleID) {
+            bundleIDToAppName.removeValue(forKey: removedBundleID)
+        }
         let frontChanged = (frontmostPID == pid)
         if frontChanged {
             let front = NSWorkspace.shared.frontmostApplication
@@ -157,6 +176,9 @@ public final class WorkspaceAppCache {
         frontmostAppName = name
         if let bundleID {
             pidToBundleID[pid] = bundleID
+            if let name, !name.isEmpty {
+                bundleIDToAppName[bundleID] = name
+            }
         }
         rebuildSnapshot()
         if changed {
@@ -170,7 +192,8 @@ public final class WorkspaceAppCache {
             frontmostBundleID: frontmostBundleID,
             frontmostAppName: frontmostAppName,
             runningBundleIDs: Set(pidToBundleID.values),
-            pidToBundleID: pidToBundleID
+            pidToBundleID: pidToBundleID,
+            bundleIDToAppName: bundleIDToAppName
         )
         snapshot = next
         Self.snapshotLock.lock()

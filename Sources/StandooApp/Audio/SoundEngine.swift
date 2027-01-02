@@ -102,6 +102,7 @@ public final class SoundEngine: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let voiceCount = 3
     private var voices: [AVAudioPlayerNode] = []
+    private var previewVoice: AVAudioPlayerNode?
     private var nextVoiceIndex: Int = 0
     private var activeVoicePlayCount: Int = 0
     private var isNodesAttached = false
@@ -170,19 +171,20 @@ public final class SoundEngine: @unchecked Sendable {
     }
 
     /// Preserved backward-compatible API for playing user-selected break/reminder tones.
-    public func play(_ choice: SoundChoice, volume: Double = 0.65) {
-        play(choice, volume: volume, isWellnessCue: false, syncDelay: 0.0)
+    public func play(_ choice: SoundChoice, volume: Double = 0.65, isPreview: Bool = false) {
+        play(choice, volume: volume, isWellnessCue: false, syncDelay: 0.0, isPreview: isPreview)
     }
 
-    /// Enhanced SoundChoice playback supporting wellness screen-capture muting and phase-lock delay.
+    /// Enhanced SoundChoice playback supporting wellness screen-capture muting, preview bypass, and phase-lock delay.
     public func play(
         _ choice: SoundChoice,
         volume: Double = 0.65,
         isWellnessCue: Bool,
-        syncDelay: TimeInterval = 0.0
+        syncDelay: TimeInterval = 0.0,
+        isPreview: Bool = false
     ) {
         guard choice != .none else { return }
-        guard !shouldMute(choice, isWellnessCue: isWellnessCue) else { return }
+        guard isPreview || !shouldMute(choice, isWellnessCue: isWellnessCue) else { return }
 
         let clampedVol = Float(max(0.0, min(1.0, volume)))
         guard clampedVol > 0.001 else { return }
@@ -192,10 +194,10 @@ public final class SoundEngine: @unchecked Sendable {
 
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
-            guard !self.shouldMute(choice, isWellnessCue: isWellnessCue) else { return }
+            guard isPreview || !self.shouldMute(choice, isWellnessCue: isWellnessCue) else { return }
             let buffer = self.resolveBuffer(for: choice)
             guard let buffer else { return }
-            self.scheduleOnVoice(buffer: buffer, volume: clampedVol, token: token, onComplete: nil)
+            self.scheduleOnVoice(buffer: buffer, volume: clampedVol, token: token, isPreview: isPreview, onComplete: nil)
         }
 
         enqueue(work: work, delay: safeDelay)
@@ -215,10 +217,11 @@ public final class SoundEngine: @unchecked Sendable {
         _ cue: AcousticCue,
         volume: Double = 0.65,
         respectsSyncDelay: Bool = true,
+        isPreview: Bool = false,
         onBeat: ((Int) -> Void)? = nil,
         onComplete: (() -> Void)? = nil
     ) {
-        guard !shouldMute(cue) else {
+        guard isPreview || !shouldMute(cue) else {
             if let onComplete {
                 DispatchQueue.main.async(execute: onComplete)
             }
@@ -250,7 +253,7 @@ public final class SoundEngine: @unchecked Sendable {
 
         let playWork = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
-            guard !self.shouldMute(cue) else {
+            guard isPreview || !self.shouldMute(cue) else {
                 if let onComplete {
                     DispatchQueue.main.async(execute: onComplete)
                 }
@@ -265,7 +268,7 @@ public final class SoundEngine: @unchecked Sendable {
                 }
                 return
             }
-            self.scheduleOnVoice(buffer: buffer, volume: clampedVol, token: token, onComplete: onComplete)
+            self.scheduleOnVoice(buffer: buffer, volume: clampedVol, token: token, isPreview: isPreview, onComplete: onComplete)
         }
 
         enqueue(work: playWork, delay: delay)
@@ -300,6 +303,9 @@ public final class SoundEngine: @unchecked Sendable {
             guard let self = self else { return }
             for voice in self.voices where voice.isPlaying {
                 voice.stop()
+            }
+            if let preview = self.previewVoice, preview.isPlaying {
+                preview.stop()
             }
             self.activeVoicePlayCount = 0
             if self.engine.isRunning {
@@ -454,6 +460,9 @@ public final class SoundEngine: @unchecked Sendable {
         for voice in voices where voice.isPlaying {
             voice.stop()
         }
+        if let preview = previewVoice, preview.isPlaying {
+            preview.stop()
+        }
         activeVoicePlayCount = 0
         if engine.isRunning {
             engine.stop()
@@ -467,6 +476,9 @@ public final class SoundEngine: @unchecked Sendable {
             for voice in voices {
                 engine.attach(voice)
             }
+            let preview = AVAudioPlayerNode()
+            previewVoice = preview
+            engine.attach(preview)
             isNodesAttached = true
             needsGraphReconnect = true
         }
@@ -474,6 +486,10 @@ public final class SoundEngine: @unchecked Sendable {
             for voice in voices {
                 engine.disconnectNodeOutput(voice)
                 engine.connect(voice, to: engine.mainMixerNode, format: format)
+            }
+            if let preview = previewVoice {
+                engine.disconnectNodeOutput(preview)
+                engine.connect(preview, to: engine.mainMixerNode, format: format)
             }
             needsGraphReconnect = false
         }
@@ -490,6 +506,9 @@ public final class SoundEngine: @unchecked Sendable {
         } catch {
             for voice in voices where voice.isPlaying {
                 voice.stop()
+            }
+            if let preview = previewVoice, preview.isPlaying {
+                preview.stop()
             }
             activeVoicePlayCount = 0
             engine.stop()
@@ -509,6 +528,7 @@ public final class SoundEngine: @unchecked Sendable {
         buffer: AVAudioPCMBuffer,
         volume: Float,
         token: Int,
+        isPreview: Bool = false,
         onComplete: (() -> Void)?
     ) {
         guard token == currentToken() else { return }
@@ -525,8 +545,13 @@ public final class SoundEngine: @unchecked Sendable {
             return
         }
 
-        let voice = voices[nextVoiceIndex]
-        nextVoiceIndex = (nextVoiceIndex + 1) % voices.count
+        let voice: AVAudioPlayerNode
+        if isPreview, let preview = previewVoice {
+            voice = preview
+        } else {
+            voice = voices[nextVoiceIndex]
+            nextVoiceIndex = (nextVoiceIndex + 1) % voices.count
+        }
 
         voice.volume = volume
         if voice.isPlaying {
@@ -560,7 +585,7 @@ public final class SoundEngine: @unchecked Sendable {
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, token == self.currentToken() else { return }
             guard self.activeVoicePlayCount == 0, self.engine.isRunning else { return }
-            let anyPlaying = self.voices.contains { $0.isPlaying }
+            let anyPlaying = self.voices.contains { $0.isPlaying } || (self.previewVoice?.isPlaying ?? false)
             if !anyPlaying {
                 self.engine.stop()
             }

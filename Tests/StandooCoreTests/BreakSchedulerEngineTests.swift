@@ -780,4 +780,82 @@ final class BreakSchedulerEngineTests: XCTestCase {
                 })
         }
     }
+
+    func testShouldCheckTypingOrDraggingGating() {
+        var settings = AppSettings.default
+        settings.workIntervalMinutes = 1  // 60s
+        settings.holdWhileTypingOrDragging = true
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        // Normal mid-interval work -> false
+        XCTAssertFalse(engine.shouldCheckTypingOrDragging(at: baseDate.addingTimeInterval(1)))
+
+        // Advance to 58s elapsed (2s remaining) -> still false on a normal 1s tick
+        var t = baseDate!
+        for _ in 0..<58 {
+            t = t.addingTimeInterval(1)
+            _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        }
+        XCTAssertFalse(engine.shouldCheckTypingOrDragging(at: t.addingTimeInterval(1)))
+
+        // Delayed tick (3s jump bridging the remaining 2s) -> true
+        XCTAssertTrue(engine.shouldCheckTypingOrDragging(at: t.addingTimeInterval(3)))
+
+        // Advance to 59s elapsed (1s remaining) -> true on next tick
+        t = t.addingTimeInterval(1)
+        _ = engine.tick(now: t, snapshot: ActivitySnapshot())
+        XCTAssertTrue(engine.shouldCheckTypingOrDragging(at: t.addingTimeInterval(1)))
+
+        // Enter .holdingForInput -> stays true while holding
+        t = t.addingTimeInterval(1)
+        _ = engine.tick(now: t, snapshot: ActivitySnapshot(isTyping: true))
+        XCTAssertEqual(engine.state, .holdingForInput(nextKind: .short))
+        XCTAssertTrue(engine.shouldCheckTypingOrDragging(at: t.addingTimeInterval(1)))
+
+        // Disabled setting -> always false
+        engine.settings.holdWhileTypingOrDragging = false
+        XCTAssertFalse(engine.shouldCheckTypingOrDragging(at: t.addingTimeInterval(1)))
+
+        // Planned break due -> true even mid-interval
+        var plannedSettings = AppSettings.default
+        plannedSettings.workIntervalMinutes = 20
+        plannedSettings.holdWhileTypingOrDragging = true
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.hour, .minute], from: baseDate.addingTimeInterval(60))
+        plannedSettings.plannedBreaks = [
+            PlannedBreak(
+                name: "Lunch",
+                hour: comps.hour ?? 10,
+                minute: comps.minute ?? 1,
+                durationSeconds: 300,
+                isEnabled: true
+            )
+        ]
+        let plannedEngine = BreakSchedulerEngine(settings: plannedSettings, calendar: cal, now: baseDate)
+        XCTAssertFalse(plannedEngine.shouldCheckTypingOrDragging(at: baseDate.addingTimeInterval(1)))
+        XCTAssertTrue(plannedEngine.shouldCheckTypingOrDragging(at: baseDate.addingTimeInterval(60)))
+    }
+
+    func testEngineOverrideSmartPauseResumesRunningImmediately() {
+        var settings = AppSettings.default
+        settings.pauseDuringKeepAwake = true
+        let engine = BreakSchedulerEngine(settings: settings, now: baseDate)
+
+        let snap = ActivitySnapshot(
+            activeKeepAwakeIdentifiers: ["com.if.Amphetamine"],
+            activeKeepAwakeNames: ["com.if.Amphetamine": "Amphetamine"]
+        )
+        let t1 = baseDate.addingTimeInterval(1)
+        _ = engine.tick(now: t1, snapshot: snap)
+        if case .smartPaused(let reasons, _) = engine.state {
+            XCTAssertEqual(reasons, [.keepAwake])
+        } else {
+            XCTFail("Expected .smartPaused state")
+        }
+        XCTAssertEqual(engine.activeSmartPauseAttributions.first?.detail, "Amphetamine")
+
+        _ = engine.overrideSmartPause(now: t1.addingTimeInterval(1))
+        XCTAssertEqual(engine.state, .running)
+        XCTAssertTrue(engine.activeSmartPauseAttributions.isEmpty)
+    }
 }

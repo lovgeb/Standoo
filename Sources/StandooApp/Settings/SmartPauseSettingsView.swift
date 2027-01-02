@@ -11,6 +11,19 @@ struct SmartPauseSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
     @State private var audioDevices: [AudioInputDeviceInfo] = []
+    @State private var availableCalendars: [CalendarSourceInfo] = []
+
+    private static let knownKeepAwakeUtilities: [(bundleID: String, name: String)] = [
+        ("com.if.Amphetamine", "Amphetamine"),
+        ("com.lightheadsw.caffeine", "Caffeine"),
+        ("com.newmarcel.KeepingYouAwake", "KeepingYouAwake"),
+        ("com.sindresorhus.Lungo", "Lungo"),
+        ("cli:caffeinate", "caffeinate (CLI)")
+    ]
+
+    private static let knownKeepAwakeMap: [String: String] = Dictionary(
+        uniqueKeysWithValues: knownKeepAwakeUtilities.map { ($0.bundleID, $0.name) }
+    )
 
     init(coordinator: AppCoordinator) {
         self._coordinator = Bindable(wrappedValue: coordinator)
@@ -22,12 +35,24 @@ struct SmartPauseSettingsView: View {
         return coordinator.settings.ignoredMicUIDs.filter { !connectedUIDs.contains($0) }
     }
 
+    private var removedExcludedCalendarIDs: [String] {
+        let currentIDs = Set(availableCalendars.map(\.id))
+        return coordinator.settings.excludedCalendarIdentifiers.filter { !currentIDs.contains($0) }
+    }
+
+    private var groupedCalendars: [(sourceTitle: String, calendars: [CalendarSourceInfo])] {
+        let grouped = Dictionary(grouping: availableCalendars, by: \.sourceTitle)
+        return grouped.keys
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .map { key in (sourceTitle: key, calendars: grouped[key] ?? []) }
+    }
+
     var body: some View {
         SettingsPageContainer(tab: .smartPause) {
             // Input & Flow Protection
             SettingsSectionCard("Input & Flow Protection") {
                 SettingsToggleRow(
-                    title: "Hold off breaks while typing, dragging, or dictating",
+                    title: "Hold off breaks while typing or dragging",
                     subtitle: "Waits politely until you pause your hands before dimming the screen.",
                     icon: "keyboard",
                     iconColor: DesignTokens.accentTeal,
@@ -99,6 +124,33 @@ struct SmartPauseSettingsView: View {
                 )
 
                 SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Presentations (Keynote / PowerPoint)",
+                    subtitle: "Pauses breaks automatically while presenting in fullscreen.",
+                    icon: "rectangle.on.rectangle.angled",
+                    iconColor: DesignTokens.accentIndigo,
+                    isOn: $coordinator.settings.pauseDuringPresentations
+                )
+
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Any fullscreen app",
+                    subtitle: "Pauses breaks whenever any app is in native fullscreen.",
+                    icon: "arrow.up.left.and.arrow.down.right",
+                    iconColor: DesignTokens.accentTeal,
+                    isOn: $coordinator.settings.pauseDuringFullscreenApps
+                )
+
+                SettingsRowDivider()
+                SettingsToggleRow(
+                    title: "Keep-awake utilities (Amphetamine / caffeinate)",
+                    subtitle: "Pauses breaks while a keep-awake utility holds a display-sleep assertion.",
+                    icon: "cup.and.saucer.fill",
+                    iconColor: DesignTokens.accentWarmAmber,
+                    isOn: $coordinator.settings.pauseDuringKeepAwake
+                )
+
+                SettingsRowDivider()
                 VStack(alignment: .leading, spacing: 6) {
                     SettingsRow(
                         title: "Active calendar events",
@@ -131,21 +183,59 @@ struct SmartPauseSettingsView: View {
                                     }
                                 }
                             }
-                            HiddenLabelToggle("Active calendar events", isOn: $coordinator.settings.pauseDuringCalendarEvents)
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .tint(DesignTokens.accentTeal)
+                            HiddenLabelToggle(
+                                "Active calendar events",
+                                isOn: Binding(
+                                    get: { coordinator.settings.pauseDuringCalendarEvents },
+                                    set: { enabled in
+                                        coordinator.settings.pauseDuringCalendarEvents = enabled
+                                        if enabled && permissions.calendarState == .notDetermined {
+                                            permissions.requestCalendarAccess()
+                                        }
+                                    }
+                                )
+                            )
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .tint(DesignTokens.accentTeal)
                         }
                     }
 
-                    if coordinator.settings.pauseDuringCalendarEvents && (permissions.calendarState == .denied || permissions.calendarState == .restricted) {
-                        Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
-                            .font(.caption)
-                            .foregroundStyle(DesignTokens.accentAmber)
-                            .padding(.leading, 38)
-                            .padding(.bottom, 6)
+                    if coordinator.settings.pauseDuringCalendarEvents {
+                        if permissions.calendarState == .notDetermined {
+                            Text("Calendar access is required to detect active meetings. Approve the macOS permission prompt to enable calendar Smart Pause.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 38)
+                                .padding(.bottom, 6)
+                        } else if permissions.calendarState == .denied || permissions.calendarState == .restricted {
+                            Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.accentAmber)
+                                .padding(.leading, 38)
+                                .padding(.bottom, 6)
+                        }
                     }
                 }
+
+                if coordinator.settings.pauseDuringCalendarEvents && permissions.calendarState == .granted {
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title: "Only pause for meetings with other attendees",
+                        subtitle: "Ignores solo focus blocks or reminders without invited participants.",
+                        isOn: $coordinator.settings.calendarPauseOnlyWithAttendees
+                    )
+                    SettingsRowDivider()
+                    SettingsToggleRow(
+                        title: "Ignore tentative invites",
+                        subtitle: "Skips events marked tentative or where you responded Maybe.",
+                        isOn: $coordinator.settings.calendarPauseIgnoreTentativeInvites
+                    )
+                }
+            }
+
+            if coordinator.settings.pauseDuringCalendarEvents && permissions.calendarState == .granted {
+                calendarsIncludedSection
             }
 
             // Microphones Excluded
@@ -240,6 +330,20 @@ struct SmartPauseSettingsView: View {
                 knownApps: WindowAndMediaMonitor.knownRecorderApps,
                 knownMap: WindowAndMediaMonitor.recorderBundleIDs,
                 bundleIDs: $coordinator.settings.excludedRecordingBundleIDs
+            )
+
+            // Excluded Keep-Awake Utilities
+            excludedAppsSection(
+                title: "Excluded Keep-Awake Utilities",
+                emptyState: (
+                    title: "No excluded keep-awake utilities",
+                    subtitle: "Add utilities that shouldn't pause breaks while active."
+                ),
+                icon: "cup.and.saucer",
+                removeLabelPrefix: "Remove excluded keep-awake utility",
+                knownApps: Self.knownKeepAwakeUtilities,
+                knownMap: Self.knownKeepAwakeMap,
+                bundleIDs: $coordinator.settings.excludedKeepAwakeIdentifiers
             )
 
             // Deep Focus Apps
@@ -381,14 +485,82 @@ struct SmartPauseSettingsView: View {
         }
         .onAppear {
             audioDevices = MeetingMonitor.shared.listAudioInputDevices()
+            availableCalendars = CalendarMonitor.shared.availableCalendars
             permissions.refreshSyncStatuses()
             MeetingMonitor.shared.beginObservingAudioDevices()
+            CalendarMonitor.shared.refreshAvailableCalendars()
         }
         .onDisappear {
             MeetingMonitor.shared.endObservingAudioDevices()
         }
         .onReceive(MeetingMonitor.shared.audioInputDevicesPublisher) { devices in
             audioDevices = devices
+        }
+        .onReceive(CalendarMonitor.shared.availableCalendarsPublisher) { calendars in
+            availableCalendars = calendars
+        }
+        .onChange(of: permissions.calendarState) { _, newState in
+            if newState == .granted {
+                CalendarMonitor.shared.refreshAvailableCalendars()
+            }
+        }
+    }
+
+    private var calendarsIncludedSection: some View {
+        SettingsSectionCard(
+            "Calendars Included in Smart Pause",
+            footer: "Turn off personal, birthday, or holiday calendars that shouldn't pause breaks."
+        ) {
+            if availableCalendars.isEmpty && removedExcludedCalendarIDs.isEmpty {
+                Text("No calendars found.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 10)
+            } else {
+                ForEach(Array(groupedCalendars.enumerated()), id: \.element.sourceTitle) { groupIdx, group in
+                    if groupIdx > 0 { SettingsRowDivider() }
+                    Text(group.sourceTitle)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, groupIdx == 0 ? 4 : 8)
+                        .padding(.bottom, 2)
+
+                    ForEach(Array(group.calendars.enumerated()), id: \.element.id) { idx, cal in
+                        if idx > 0 { SettingsRowDivider() }
+                        let included = !coordinator.settings.excludedCalendarIdentifiers.contains(cal.id)
+                        SettingsToggleRow(
+                            title: cal.title,
+                            icon: included ? "calendar.badge.checkmark" : "calendar.badge.minus",
+                            iconColor: included ? DesignTokens.accentWarmAmber : .secondary,
+                            isOn: Binding(
+                                get: { included },
+                                set: { enabled in
+                                    if enabled {
+                                        coordinator.settings.excludedCalendarIdentifiers.removeAll { $0 == cal.id }
+                                    } else if !coordinator.settings.excludedCalendarIdentifiers.contains(cal.id) {
+                                        coordinator.settings.excludedCalendarIdentifiers.append(cal.id)
+                                    }
+                                }
+                            )
+                        )
+                    }
+                }
+
+                ForEach(removedExcludedCalendarIDs, id: \.self) { removedID in
+                    SettingsRowDivider()
+                    SettingsRow(title: removedID, subtitle: "Removed excluded calendar") {
+                        ScopedRowActionButton(
+                            "Remove",
+                            accessibilityLabel: "Remove excluded calendar \(removedID)",
+                            role: .destructive
+                        ) {
+                            coordinator.settings.excludedCalendarIdentifiers.removeAll { $0 == removedID }
+                        }
+                        .controlSize(.small)
+                        .minimumHitTarget()
+                    }
+                }
+            }
         }
     }
 
