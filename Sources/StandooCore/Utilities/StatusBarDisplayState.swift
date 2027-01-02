@@ -33,7 +33,9 @@ public struct StatusBarDisplayState: Equatable {
             resolvedSymbol = "clock.badge.xmark"
         case .preBreakWarning:
             resolvedSymbol = "eye.trianglebadge.exclamationmark"
-        case .running, .holdingForInput:
+        case .holdingForInput:
+            resolvedSymbol = "hand.raised"
+        case .running:
             resolvedSymbol = "eye"
         }
 

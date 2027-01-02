@@ -1060,6 +1060,28 @@ extension AppCoordinator {
 }
 
 extension AppCoordinator {
+    public func timerStatePresentation() -> TimerStatePresentation {
+        TimerStatePresentation(
+            state: engineState,
+            nextBreakKind: nextBreakKind,
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate
+        )
+    }
+
+    public func timerLiveReadout(now: Date = Date(), calendar: Calendar = .current) -> TimerLiveReadout {
+        TimerLiveReadout(
+            state: engineState,
+            secondsUntilNextBreak: secondsUntilNextBreak,
+            effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
+            nextBreakKind: nextBreakKind,
+            currentSessionSeconds: todayCurrentSessionSeconds,
+            manualPauseRemainingSeconds: manualPauseRemainingSeconds,
+            nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
+            now: now,
+            calendar: calendar
+        )
+    }
+
     public func timerPresentation(now: Date = Date(), calendar: Calendar = .current) -> TimerPresentationModel {
         TimerPresentationModel(
             state: engineState,
@@ -1067,6 +1089,7 @@ extension AppCoordinator {
             effectiveIntervalTargetSeconds: effectiveIntervalTargetSeconds,
             nextBreakKind: nextBreakKind,
             currentSessionSeconds: todayCurrentSessionSeconds,
+            manualPauseRemainingSeconds: manualPauseRemainingSeconds,
             nextOfficeHoursResumeDate: nextOfficeHoursResumeDate,
             now: now,
             calendar: calendar
