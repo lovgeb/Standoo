@@ -74,7 +74,9 @@ struct AutomationsSettingsView: View {
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                            .background {
+                                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                            }
                             .minimumHitTarget()
 
                             ScopedRowActionButton("Edit", accessibilityLabel: "Edit \(ruleSnapshot.name)") {
@@ -84,7 +86,9 @@ struct AutomationsSettingsView: View {
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                            .background {
+                                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                            }
                             .minimumHitTarget()
 
                             AccessibleIconButton(
@@ -221,7 +225,9 @@ struct AutomationsSettingsView: View {
                 .textSelection(.enabled)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                .background {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                }
         }
         .padding(.vertical, 10)
     }
@@ -350,11 +356,13 @@ private struct NewAutomationSheet: View {
                         .scrollContentBackground(.hidden)
                         .padding(8)
                         .frame(minHeight: 115)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                        .overlay(
+                        .background {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
+                        .overlay {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
-                        )
+                        }
                         .accessibilityLabel(kind == .shortcut ? "Shortcut Name" : "Script Content")
                 }
 

@@ -132,7 +132,9 @@ struct GeneralSettingsView: View {
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Capsule(style: .continuous).fill(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.07)))
+                                    .background {
+                                        Capsule(style: .continuous).fill(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.07))
+                                    }
                                     .decorativeAccessibilityHidden()
 
                                     Text(mode.displayName)
@@ -141,14 +143,14 @@ struct GeneralSettingsView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(
+                                .background {
                                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                                         .fill(
                                             selected
                                                 ? DesignTokens.accentTeal.opacity(colorScheme == .dark ? 0.14 : 0.08)
                                                 : DesignTokens.subtleSurface(for: colorScheme)
                                         )
-                                )
+                                }
                                 .selectableTile(isSelected: selected, cornerRadius: 11, accentColor: DesignTokens.accentTeal)
                             }
                             .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: motionPolicy.shouldReduceMotion))
@@ -173,7 +175,9 @@ struct GeneralSettingsView: View {
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .background {
+                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
                 }
             }
 
@@ -209,7 +213,9 @@ struct GeneralSettingsView: View {
                                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                                    .background {
+                                        Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16))
+                                    }
                                 }
                                 settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
                             }
@@ -250,7 +256,9 @@ struct GeneralSettingsView: View {
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
+                                .background {
+                                    Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16))
+                                }
                             }
                             settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
                         }
@@ -278,7 +286,9 @@ struct GeneralSettingsView: View {
                                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
+                                    .background {
+                                        Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18))
+                                    }
                                 }
                                 settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
                             }
@@ -321,7 +331,9 @@ struct GeneralSettingsView: View {
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    .background {
+                        Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
                 }
 
                 SettingsRowDivider()
@@ -340,7 +352,9 @@ struct GeneralSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .background {
+                            Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
 
                         Button("Import…") {
                             coordinator.importSettingsInteractive()
@@ -349,7 +363,9 @@ struct GeneralSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .background {
+                            Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
 
                         Button("Reset…", role: .destructive) {
                             coordinator.resetSettingsToDefaultsInteractive()
@@ -359,7 +375,9 @@ struct GeneralSettingsView: View {
                         .foregroundStyle(DesignTokens.accentCoral)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.accentCoral.opacity(0.14)))
+                        .background {
+                            Capsule(style: .continuous).fill(DesignTokens.accentCoral.opacity(0.14))
+                        }
                     }
                 }
             }
@@ -425,7 +443,9 @@ struct GeneralSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .background {
+                            Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
                         .disabled(coordinator.updater.isChecking)
                     }
                 }
@@ -446,7 +466,9 @@ struct GeneralSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .background {
+                            Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
 
                         Button("Send Feedback…") {
                             coordinator.openFeedbackPage()
@@ -455,7 +477,9 @@ struct GeneralSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                        .background {
+                            Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                        }
                     }
                 }
             }
@@ -473,7 +497,9 @@ struct GeneralSettingsView: View {
         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+        .background {
+            Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+        }
     }
 
     private var calendarIcon: String {

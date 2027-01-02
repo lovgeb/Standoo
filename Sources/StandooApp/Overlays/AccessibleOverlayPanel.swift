@@ -129,11 +129,11 @@ private struct AccessibleOverlayButtonBody<S: InsettableShape>: View {
                     shape
                         .strokeBorder(Color.white.opacity(0.95), lineWidth: 3.0)
                         .padding(-3)
-                        .overlay(
+                        .overlay {
                             shape
                                 .strokeBorder(ringColor, lineWidth: 2.0)
                                 .padding(-1)
-                        )
+                        }
                 }
             }
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

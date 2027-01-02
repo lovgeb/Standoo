@@ -112,10 +112,10 @@ struct PlannedBreaksSettingsView: View {
                             .font(.system(size: 9.5, weight: .bold, design: .rounded))
                             .foregroundStyle(active ? (item.isEnabled ? DesignTokens.accentIndigo : .secondary) : .secondary.opacity(0.35))
                             .frame(width: 18, height: 18)
-                            .background(
+                            .background {
                                 Circle()
                                     .fill(active ? DesignTokens.accentIndigo.opacity(item.isEnabled ? 0.16 : 0.08) : Color.clear)
-                            )
+                            }
                     }
                 }
             }
@@ -130,7 +130,9 @@ struct PlannedBreaksSettingsView: View {
             .font(.system(size: 12, weight: .semibold, design: .rounded))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+            .background {
+                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+            }
             .minimumHitTarget()
 
             AccessibleIconButton(
@@ -312,7 +314,9 @@ private struct PlannedBreakEditorSheet: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+            }
         }
         .frame(maxWidth: .infinity)
     }

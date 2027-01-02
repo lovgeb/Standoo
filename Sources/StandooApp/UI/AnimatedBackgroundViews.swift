@@ -65,8 +65,12 @@ struct AnimatedBackgroundView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.black.opacity(0.55)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                    .background {
+                        Capsule().fill(Color.black.opacity(0.55))
+                    }
+                    .overlay {
+                        Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
+                    }
                     .minimumHitTarget(minSize: 24)
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))

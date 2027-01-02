@@ -134,7 +134,9 @@ struct SoundsAndShortcutsSettingsView: View {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(color)
                         .frame(width: 28, height: 24)
-                        .background(Capsule(style: .continuous).fill(color.opacity(0.14)))
+                        .background {
+                            Capsule(style: .continuous).fill(color.opacity(0.14))
+                        }
                 }
                 .buttonStyle(.pressShrink(scale: 0.90, reduceMotion: a11y.isReduceMotionEnabled))
                 .disabled(selection.wrappedValue == .none)
@@ -158,14 +160,14 @@ struct SoundsAndShortcutsSettingsView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(
+            .background {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(color.opacity(colorScheme == .dark ? 0.14 : 0.09))
-            )
-            .overlay(
+            }
+            .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .strokeBorder(color.opacity(0.24), lineWidth: 0.75)
-            )
+            }
         }
         .buttonStyle(.pressShrink(scale: 0.94, reduceMotion: a11y.isReduceMotionEnabled))
         .accessibilityLabel("Audition \(label) cue")
@@ -220,21 +222,21 @@ struct SoundsAndShortcutsSettingsView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .frame(minWidth: 112)
-                        .background(
+                        .background {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .fill(
                                     isRecording
                                         ? DesignTokens.accentTeal.opacity(0.16)
                                         : (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.90))
                                 )
-                        )
-                        .overlay(
+                        }
+                        .overlay {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .strokeBorder(
                                     isRecording ? DesignTokens.accentTeal : DesignTokens.hairlineBorder(for: colorScheme),
                                     lineWidth: 1
                                 )
-                        )
+                        }
                         .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 2, x: 0, y: 1)
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))

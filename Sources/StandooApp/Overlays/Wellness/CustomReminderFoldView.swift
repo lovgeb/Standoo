@@ -288,7 +288,7 @@ struct CustomReminderFoldView: View {
                 }
             }
             .reportWellnessInteractiveBounds(id: interactiveBoundsID)
-            .background(
+            .background {
                 GeometryReader { geo in
                     Color.clear
                         .onAppear {
@@ -300,7 +300,7 @@ struct CustomReminderFoldView: View {
                             onCapsuleWidth?(newW)
                         }
                 }
-            )
+            }
             .shadow(
                 color: .black.opacity(colorScheme == .dark ? 0.40 : 0.15),
                 radius: 8,

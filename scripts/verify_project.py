@@ -173,9 +173,314 @@ def check_forbidden_and_hygiene(path: Path) -> None:
                 if r"\(.applicationName)" not in phrase:
                     error(f"{rel}: AppShortcut phrase missing \\(.applicationName): '{phrase}'")
 
-    # Static WCAG 2.2 accessibility lint rules for SwiftUI views
+    # Static WCAG 2.2 accessibility lint rules and deprecated SwiftUI modifier guardrail for SwiftUI views
     if "Sources/StandooApp/" in str(rel).replace("\\", "/"):
         check_accessibility_lint(path, text, rel)
+        check_deprecated_swiftui_modifiers(path, text, rel)
+
+
+def _strip_swift_comments_and_strings(text: str) -> str:
+    """Replace Swift comments and string contents with spaces, preserving newlines and offsets."""
+    out = list(text)
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+            continue
+
+        if ch == "/" and nxt == "*":
+            depth = 1
+            out[i] = " "
+            out[i + 1] = " "
+            i += 2
+            while i < n and depth > 0:
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    out[i] = " "
+                    out[i + 1] = " "
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    out[i] = " "
+                    out[i + 1] = " "
+                    i += 2
+                else:
+                    if text[i] != "\n":
+                        out[i] = " "
+                    i += 1
+            continue
+
+        if text[i : i + 3] == '"""':
+            out[i] = out[i + 1] = out[i + 2] = " "
+            i += 3
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    if text[i] != "\n":
+                        out[i] = " "
+                    if text[i + 1] != "\n":
+                        out[i + 1] = " "
+                    i += 2
+                    continue
+                if text[i : i + 3] == '"""':
+                    out[i] = out[i + 1] = out[i + 2] = " "
+                    i += 3
+                    break
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+            continue
+
+        if ch == '"':
+            out[i] = " "
+            i += 1
+            while i < n:
+                c = text[i]
+                if c == "\\" and i + 1 < n:
+                    if text[i + 1] == "(":
+                        out[i] = " "
+                        out[i + 1] = " "
+                        i += 2
+                        pdepth = 1
+                        while i < n and pdepth > 0:
+                            ic = text[i]
+                            if ic == "\n":
+                                pass
+                            elif ic == '"':
+                                out[i] = " "
+                                i += 1
+                                while i < n:
+                                    if text[i] == "\\" and i + 1 < n:
+                                        if text[i] != "\n":
+                                            out[i] = " "
+                                        if text[i + 1] != "\n":
+                                            out[i + 1] = " "
+                                        i += 2
+                                    elif text[i] == '"':
+                                        out[i] = " "
+                                        i += 1
+                                        break
+                                    else:
+                                        if text[i] != "\n":
+                                            out[i] = " "
+                                        i += 1
+                                continue
+                            else:
+                                if ic == "(":
+                                    pdepth += 1
+                                elif ic == ")":
+                                    pdepth -= 1
+                                out[i] = " "
+                            i += 1
+                        continue
+                    if text[i] != "\n":
+                        out[i] = " "
+                    if text[i + 1] != "\n":
+                        out[i + 1] = " "
+                    i += 2
+                    continue
+                if c == "\n":
+                    break
+                if c == '"':
+                    out[i] = " "
+                    i += 1
+                    break
+                out[i] = " "
+                i += 1
+            continue
+
+        i += 1
+
+    return "".join(out)
+
+
+def _find_matching_delimiter(text: str, open_idx: int, open_ch: str = "(", close_ch: str = ")") -> int:
+    depth = 0
+    for idx in range(open_idx, len(text)):
+        ch = text[idx]
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return idx
+    return -1
+
+
+def _split_top_level(expr: str, sep: str) -> list[str]:
+    parts: list[str] = []
+    depth_paren = depth_brace = depth_bracket = 0
+    start = 0
+    for idx, ch in enumerate(expr):
+        if ch == "(":
+            depth_paren += 1
+        elif ch == ")":
+            depth_paren -= 1
+        elif ch == "{":
+            depth_brace += 1
+        elif ch == "}":
+            depth_brace -= 1
+        elif ch == "[":
+            depth_bracket += 1
+        elif ch == "]":
+            depth_bracket -= 1
+        elif ch == sep and depth_paren == 0 and depth_brace == 0 and depth_bracket == 0:
+            parts.append(expr[start:idx])
+            start = idx + 1
+    parts.append(expr[start:])
+    return parts
+
+
+def _split_top_level_ternary(expr: str) -> tuple[str, str] | None:
+    """If expr is a top-level ternary `cond ? a : b`, return `(a, b)`."""
+    depth_paren = depth_brace = depth_bracket = 0
+    q_idx = -1
+    nested_q = 0
+    for idx, ch in enumerate(expr):
+        if ch == "(":
+            depth_paren += 1
+        elif ch == ")":
+            depth_paren -= 1
+        elif ch == "{":
+            depth_brace += 1
+        elif ch == "}":
+            depth_brace -= 1
+        elif ch == "[":
+            depth_bracket += 1
+        elif ch == "]":
+            depth_bracket -= 1
+        elif depth_paren == 0 and depth_brace == 0 and depth_bracket == 0:
+            if ch == "?":
+                # Ignore optional chaining or nil-coalescing (`?.`, `??`)
+                nxt = expr[idx + 1] if idx + 1 < len(expr) else ""
+                prev = expr[idx - 1] if idx > 0 else ""
+                if nxt in (".", "?") or prev == "?":
+                    continue
+                if q_idx == -1:
+                    q_idx = idx
+                else:
+                    nested_q += 1
+            elif ch == ":" and q_idx != -1:
+                if nested_q == 0:
+                    return expr[q_idx + 1 : idx].strip(), expr[idx + 1 :].strip()
+                nested_q -= 1
+    return None
+
+
+def _strip_wrapping_parens(expr: str) -> str:
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        if _find_matching_delimiter(expr, 0, "(", ")") == len(expr) - 1:
+            expr = expr[1:-1].strip()
+        else:
+            break
+    return expr
+
+
+def _consume_balanced_call_suffix(expr: str, pos: int) -> int:
+    """If expr[pos:] starts with `(...)`, return index after matching `)`, else pos."""
+    n = len(expr)
+    while pos < n and expr[pos].isspace():
+        pos += 1
+    if pos < n and expr[pos] == "(":
+        end = _find_matching_delimiter(expr, pos, "(", ")")
+        return end + 1 if end != -1 else -1
+    return pos
+
+
+def _is_pure_shape_style_expr(expr: str) -> bool:
+    """Return True if expr is a pure SwiftUI ShapeStyle (Color, Gradient, Material, etc.) with no View modifiers."""
+    expr = _strip_wrapping_parens(expr)
+    if not expr:
+        return False
+
+    ternary = _split_top_level_ternary(expr)
+    if ternary is not None:
+        true_branch, false_branch = ternary
+        return _is_pure_shape_style_expr(true_branch) and _is_pure_shape_style_expr(false_branch)
+
+    # Pure gradient or AnyShapeStyle initializer with no chained View modifiers
+    grad_match = re.match(
+        r"^(?:LinearGradient|RadialGradient|AngularGradient|EllipticalGradient|MeshGradient|AnyShapeStyle)\s*\(",
+        expr,
+    )
+    if grad_match:
+        end = _find_matching_delimiter(expr, grad_match.end() - 1, "(", ")")
+        return end != -1 and expr[end + 1 :].strip() == ""
+
+    # Pure Color(...) or Color.<member> or DesignTokens.<color> or leading-dot Color/Material literal,
+    # optionally followed only by .opacity(...)
+    color_head = re.match(
+        r"^(?:"
+        r"Color\s*(?=\()|"
+        r"Color\.[A-Za-z_]\w*|"
+        r"DesignTokens\.[A-Za-z_]\w*|"
+        r"\.(?:clear|black|white|red|green|blue|orange|yellow|pink|purple|gray|mint|teal|cyan|indigo|brown|"
+        r"primary|secondary|accentColor|ultraThinMaterial|thinMaterial|regularMaterial|thickMaterial|"
+        r"ultraThickMaterial|bar)\b"
+        r")",
+        expr,
+    )
+    if color_head:
+        pos = color_head.end()
+        pos = _consume_balanced_call_suffix(expr, pos)
+        if pos == -1:
+            return False
+        rest = expr[pos:].strip()
+        while rest:
+            op_match = re.match(r"^\.\s*opacity\s*\(", rest)
+            if not op_match:
+                return False
+            end = _find_matching_delimiter(rest, op_match.end() - 1, "(", ")")
+            if end == -1:
+                return False
+            rest = rest[end + 1 :].strip()
+        return True
+
+    return False
+
+
+def check_deprecated_swiftui_modifiers(path: Path, text: str, rel: Path) -> None:
+    """Flag deprecated direct-View .background(_:alignment:) and .overlay(_:alignment:) calls."""
+    clean = _strip_swift_comments_and_strings(text)
+    for match in re.finditer(r"\.(background|overlay)\s*\(", clean):
+        modifier = match.group(1)
+        open_idx = match.end() - 1
+        close_idx = _find_matching_delimiter(clean, open_idx, "(", ")")
+        if close_idx == -1:
+            continue
+
+        # Trailing-closure overloads such as `.overlay(alignment: .top) { ... }` are modern
+        lookahead = close_idx + 1
+        while lookahead < len(clean) and clean[lookahead].isspace():
+            lookahead += 1
+        if lookahead < len(clean) and clean[lookahead] == "{":
+            continue
+
+        arg_clean = clean[open_idx + 1 : close_idx].strip()
+        if not arg_clean:
+            continue
+
+        # Allow ShapeStyle overloads with `in:` or `ignoresSafeAreaEdges:` parameters
+        top_args = _split_top_level(arg_clean, ",")
+        if len(top_args) >= 2 and any(
+            re.match(r"^\s*(?:in|ignoresSafeAreaEdges)\s*:", part) for part in top_args[1:]
+        ):
+            continue
+
+        if len(top_args) == 1 and _is_pure_shape_style_expr(top_args[0]):
+            continue
+
+        line_no = text[: match.start()].count("\n") + 1
+        error(
+            f"{rel}:{line_no}: deprecated direct-View .{modifier}(...) call; "
+            f"use .{modifier} {{ ... }} closure syntax or a ShapeStyle overload"
+        )
 
 
 def check_accessibility_lint(path: Path, text: str, rel: Path) -> None:

@@ -93,26 +93,44 @@ struct OpticalGlassModifier<S: InsettableShape>: ViewModifier {
         Group {
             if useSolidHighContrast {
                 content
-                    .background(shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme)))
-                    .overlay(specularRimOverlay)
+                    .background {
+                        shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme))
+                    }
+                    .overlay {
+                        specularRimOverlay
+                    }
             } else if isFrostedChip {
                 content
-                    .background(frostedChipBackground)
-                    .overlay(specularRimOverlay)
+                    .background {
+                        frostedChipBackground
+                    }
+                    .overlay {
+                        specularRimOverlay
+                    }
             } else {
                 #if compiler(>=6.2)
                     if #available(macOS 26.0, *) {
                         applyNativeGlass(to: content)
-                            .overlay(specularRimOverlay)
+                            .overlay {
+                                specularRimOverlay
+                            }
                     } else {
                         content
-                            .background(legacyFourLayerBackground)
-                            .overlay(specularRimOverlay)
+                            .background {
+                                legacyFourLayerBackground
+                            }
+                            .overlay {
+                                specularRimOverlay
+                            }
                     }
                 #else
                     content
-                        .background(legacyFourLayerBackground)
-                        .overlay(specularRimOverlay)
+                        .background {
+                            legacyFourLayerBackground
+                        }
+                        .overlay {
+                            specularRimOverlay
+                        }
                 #endif
             }
         }
@@ -448,7 +466,7 @@ struct GlassOrbView<Content: View>: View {
                     )
                 )
                 // Luminous LookAway capsule inner rim & specular highlight (radius 2.0, y: 1.0)
-                .overlay(
+                .overlay {
                     shape
                         .strokeBorder(
                             LinearGradient(
@@ -461,9 +479,9 @@ struct GlassOrbView<Content: View>: View {
                             lineWidth: 1.0
                         )
                         .allowsHitTesting(false)
-                )
+                }
                 // Dual directional rim caustic sheen
-                .overlay(
+                .overlay {
                     shape
                         .fill(
                             LinearGradient(
@@ -477,7 +495,7 @@ struct GlassOrbView<Content: View>: View {
                             )
                         )
                         .allowsHitTesting(false)
-                )
+                }
                 // LookAway unified capsule drop shadow (radius 8, y: 2)
                 .shadow(
                     color: .black.opacity(colorScheme == .dark ? 0.40 : 0.15),
@@ -1091,12 +1109,12 @@ struct SelectableTileModifier: ViewModifier {
         )
         content
             .clipShape(shape)
-            .overlay(
+            .overlay {
                 shape.strokeBorder(
                     isSelected ? selectedStroke : unselectedStroke,
                     lineWidth: isSelected ? 1.5 : 1.0
                 )
-            )
+            }
             .shadow(
                 color: isSelected ? accentColor.opacity(0.18) : .clear,
                 radius: 6,
