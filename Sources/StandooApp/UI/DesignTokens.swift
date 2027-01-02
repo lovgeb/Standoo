@@ -16,6 +16,25 @@ enum DesignTokens {
     static let textCoral = adaptiveColor(SemanticColorCatalog.textCoral)
     static let controlTrack = adaptiveColor(SemanticColorCatalog.controlTrack)
     static let interactiveBorder = controlTrack
+    static let mutedText = adaptiveColor(SemanticColorCatalog.mutedText)
+    static let pillLightBacking = color(from: SemanticColorCatalog.pillLightBacking)
+    static let pillDarkBacking = color(from: SemanticColorCatalog.pillDarkBacking)
+
+    static func pillBacking(for colorScheme: ColorScheme, onDarkSurface: Bool = false) -> Color {
+        (onDarkSurface || colorScheme == .dark) ? pillDarkBacking : pillLightBacking
+    }
+
+    @MainActor
+    static func usesSolidHighContrastSurface(
+        reduceTransparency: Bool,
+        colorSchemeContrast: ColorSchemeContrast,
+        monitor: AccessibilityMotionMonitor = .shared
+    ) -> Bool {
+        reduceTransparency
+            || monitor.isReduceTransparencyEnabled
+            || colorSchemeContrast == .increased
+            || monitor.isIncreaseContrastEnabled
+    }
 
     /// Adaptive Overnight badge background fill (14% light, 16% dark).
     static let overnightPillFill = Color(
@@ -35,6 +54,7 @@ enum DesignTokens {
     static let overlayScrimBase = color(from: SemanticColorCatalog.overlayScrimBase)
     static let overlayMint = color(from: SemanticColorCatalog.textMint.dark)
     static let overlayAmber = color(from: SemanticColorCatalog.textAmber.dark)
+    static let overlayOrchid = color(from: SemanticColorCatalog.overlayOrchid)
     static let overlayPillScrim = color(from: SemanticColorCatalog.overlayPillScrim)
     static let overlayRingTrack = color(from: SemanticColorCatalog.overlayRingTrack)
     static let wellnessScrimBase = color(from: SemanticColorCatalog.wellnessScrimBase)
@@ -276,10 +296,11 @@ struct VisualEffectBlur: View {
     private let a11y = AccessibilityMotionMonitor.shared
 
     private var useSolidSurface: Bool {
-        reduceTransparency
-            || a11y.isReduceTransparencyEnabled
-            || colorSchemeContrast == .increased
-            || a11y.isIncreaseContrastEnabled
+        DesignTokens.usesSolidHighContrastSurface(
+            reduceTransparency: reduceTransparency,
+            colorSchemeContrast: colorSchemeContrast,
+            monitor: a11y
+        )
     }
 
     var body: some View {
@@ -309,10 +330,11 @@ struct GlassCardModifier: ViewModifier {
     private let a11y = AccessibilityMotionMonitor.shared
 
     private var useSolidHighContrast: Bool {
-        reduceTransparency
-            || a11y.isReduceTransparencyEnabled
-            || colorSchemeContrast == .increased
-            || a11y.isIncreaseContrastEnabled
+        DesignTokens.usesSolidHighContrastSurface(
+            reduceTransparency: reduceTransparency,
+            colorSchemeContrast: colorSchemeContrast,
+            monitor: a11y
+        )
     }
 
     func body(content: Content) -> some View {
@@ -432,11 +454,7 @@ struct AccessibleCardButtonStyle: ButtonStyle {
             configuration.label
                 .opacity(configuration.isPressed ? 0.82 : 1.0)
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Color.accentColor, lineWidth: isFocused ? 2.5 : 0)
-                        .padding(-2)
-                }
+                .accessibleFocusRing(isFocused: isFocused, cornerRadius: cornerRadius)
         }
     }
 }

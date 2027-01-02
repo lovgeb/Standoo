@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import StandooCore
+import SwiftUI
 
 /// Centralized motion policy combining macOS Reduce Motion and Standoo's in-app Pause Animations preference.
 @MainActor
@@ -69,5 +70,62 @@ final class MotionPolicy {
             environmentReduceMotion: environmentReduceMotion,
             pauseAnimationsOverride: pauseAnimations
         ) || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+}
+
+// MARK: - Shared RepeatForever Motion Modifier (WCAG 2.2 SC 2.2.2)
+
+/// Starts a repeating animation when motion is allowed and cancels it inside a
+/// disabled-animation `Transaction` the moment motion is paused or reduced.
+struct RepeatForeverMotionModifier: ViewModifier {
+    @Binding var isActive: Bool
+    let isEnabled: Bool
+    let animation: Animation
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                syncMotion(enabled: isEnabled)
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                syncMotion(enabled: enabled)
+            }
+            .onDisappear {
+                resetWithoutAnimation()
+            }
+    }
+
+    private func syncMotion(enabled: Bool) {
+        if enabled {
+            withAnimation(animation.repeatForever(autoreverses: true)) {
+                isActive = true
+            }
+        } else {
+            resetWithoutAnimation()
+        }
+    }
+
+    private func resetWithoutAnimation() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isActive = false
+        }
+    }
+}
+
+extension View {
+    func repeatForeverMotion(
+        isActive: Binding<Bool>,
+        isEnabled: Bool,
+        animation: Animation
+    ) -> some View {
+        modifier(
+            RepeatForeverMotionModifier(
+                isActive: isActive,
+                isEnabled: isEnabled,
+                animation: animation
+            )
+        )
     }
 }

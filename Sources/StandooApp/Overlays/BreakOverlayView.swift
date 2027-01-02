@@ -88,20 +88,15 @@ struct BreakOverlayView: View {
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .onAppear {
-            if shouldAnimateMotion {
-                withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
-                    breathePhase = true
-                }
-            }
             if model.isPrimaryScreen {
                 controlsVisibility.revealTemporarily(delay: 3.4, isPreview: model.isPreview)
             }
         }
-        .onChange(of: shouldAnimateMotion) { _, canAnimate in
-            if !canAnimate {
-                breathePhase = false
-            }
-        }
+        .repeatForeverMotion(
+            isActive: $breathePhase,
+            isEnabled: shouldAnimateMotion,
+            animation: .easeInOut(duration: 4.0)
+        )
         .onDisappear {
             controlsVisibility.cancelAutoHide()
         }
@@ -895,6 +890,7 @@ private struct FloatingControlPillView: View {
                     lockBadge(title: "Break Locked", icon: "lock.fill")
                 } else if model.canEndEarly {
                     pillActionButton(title: "End Break", icon: "checkmark.circle.fill", keyHint: "Esc", isPrimary: true, action: onEndEarly)
+                        .focused($focusedControl, equals: .primaryAction)
                 } else if model.canSkip {
                     if settings.skipDifficulty == .balanced {
                         holdToSkipControl

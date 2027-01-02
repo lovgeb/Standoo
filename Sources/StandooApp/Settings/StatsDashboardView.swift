@@ -9,6 +9,8 @@ struct StatsDashboardView: View {
     private let a11y = AccessibilityMotionMonitor.shared
     private let motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var ringProgress: CGFloat = 0
     @State private var selectedDayKey: String?
     @State private var weekOffset: Int = 0
@@ -355,8 +357,13 @@ struct StatsDashboardView: View {
         .padding(14)
         .background {
             let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-            if a11y.isReduceTransparencyEnabled {
-                shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme))
+            let useSolidHighContrast = DesignTokens.usesSolidHighContrastSurface(
+                reduceTransparency: reduceTransparency,
+                colorSchemeContrast: colorSchemeContrast,
+                monitor: a11y
+            )
+            if useSolidHighContrast {
+                shape.fill(Color(nsColor: .controlBackgroundColor))
             } else {
                 shape
                     .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.76))
@@ -366,17 +373,40 @@ struct StatsDashboardView: View {
             }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [accent.opacity(0.30), Color.white.opacity(colorScheme == .dark ? 0.08 : 0.45)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
+            Group {
+                let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+                let useSolidHighContrast = DesignTokens.usesSolidHighContrastSurface(
+                    reduceTransparency: reduceTransparency,
+                    colorSchemeContrast: colorSchemeContrast,
+                    monitor: a11y
                 )
+                if useSolidHighContrast {
+                    shape.strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
+                } else {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [accent.opacity(0.30), Color.white.opacity(colorScheme == .dark ? 0.08 : 0.45)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+                }
+            }
+            .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.26 : 0.07), radius: 14, x: 0, y: 6)
+        .shadow(
+            color: DesignTokens.usesSolidHighContrastSurface(
+                reduceTransparency: reduceTransparency,
+                colorSchemeContrast: colorSchemeContrast,
+                monitor: a11y
+            )
+                ? .clear
+                : .black.opacity(colorScheme == .dark ? 0.26 : 0.07),
+            radius: 14,
+            x: 0,
+            y: 6
+        )
     }
 
     private func scoreBar(title: String, detail: String, value: Int, maxValue: Int, color: Color, hasActivity: Bool) -> some View {
@@ -575,7 +605,14 @@ struct StatsDashboardView: View {
                                 .padding(.vertical, 4)
                                 .background {
                                     Capsule(style: .continuous)
-                                        .fill(active ? DesignTokens.scoreColor(for: entry.totalScore).opacity(0.18) : Color.clear)
+                                        .fill(active ? DesignTokens.pillBacking(for: colorScheme) : Color.clear)
+                                }
+                                .overlay {
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(
+                                            active ? DesignTokens.scoreColor(for: entry.totalScore).opacity(0.55) : Color.clear,
+                                            lineWidth: active ? 1 : 0
+                                        )
                                 }
                                 .foregroundStyle(active ? DesignTokens.scoreColor(for: entry.totalScore) : .secondary)
                         }

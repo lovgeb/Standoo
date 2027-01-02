@@ -21,6 +21,84 @@ extension View {
     func decorativeAccessibilityHidden() -> some View {
         accessibilityHidden(true)
     }
+
+    func accessibleFocusRing(
+        isFocused: Bool,
+        cornerRadius: CGFloat = 8,
+        color: Color = .accentColor,
+        lineWidth: CGFloat = 2.5
+    ) -> some View {
+        modifier(
+            FocusRingModifier(
+                isFocused: isFocused,
+                cornerRadius: cornerRadius,
+                color: color,
+                lineWidth: lineWidth
+            )
+        )
+    }
+}
+
+// MARK: - Reusable Focus Ring Modifier (WCAG 2.2 SC 2.4.7, Technique G195)
+
+struct FocusRingModifier: ViewModifier {
+    let isFocused: Bool
+    var cornerRadius: CGFloat = 8
+    var color: Color = .accentColor
+    var lineWidth: CGFloat = 2.5
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(color, lineWidth: isFocused ? lineWidth : 0)
+                    .padding(-2)
+                    .opacity(isFocused ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+// MARK: - Accessible Borderless Menu Wrapper (WCAG 2.2 SC 2.4.7, Failure F78)
+
+struct AccessibleMenuButton<MenuContent: View, LabelContent: View>: View {
+    let accessibilityLabel: String
+    var cornerRadius: CGFloat = 8
+    var ringColor: Color = .accentColor
+    let content: () -> MenuContent
+    let label: () -> LabelContent
+
+    @FocusState private var isFocused: Bool
+
+    init(
+        accessibilityLabel: String,
+        cornerRadius: CGFloat = 8,
+        ringColor: Color = .accentColor,
+        @ViewBuilder content: @escaping () -> MenuContent,
+        @ViewBuilder label: @escaping () -> LabelContent
+    ) {
+        assert(
+            !accessibilityLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            "AccessibleMenuButton requires a non-empty accessibilityLabel")
+        self.accessibilityLabel = accessibilityLabel
+        self.cornerRadius = cornerRadius
+        self.ringColor = ringColor
+        self.content = content
+        self.label = label
+    }
+
+    var body: some View {
+        Menu {
+            content()
+        } label: {
+            label()
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .focused($isFocused)
+        .accessibleFocusRing(isFocused: isFocused, cornerRadius: cornerRadius, color: ringColor)
+        .accessibilityLabel(accessibilityLabel)
+    }
 }
 
 // MARK: - Decorative Symbol

@@ -499,7 +499,10 @@ struct WellnessSettingsView: View {
                 }
 
                 // Styled neutral Menu pill matching the interval pill (replaces bright-blue stock Picker chrome)
-                Menu {
+                AccessibleMenuButton(
+                    accessibilityLabel: "\(selectedBuiltIn.title) sound: \(binding.wrappedValue.sound.displayName)",
+                    cornerRadius: 14
+                ) {
                     ForEach(SoundChoice.allCases) { sound in
                         Button {
                             binding.wrappedValue.sound = sound
@@ -526,13 +529,10 @@ struct WellnessSettingsView: View {
                         Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
                     }
                     .overlay {
-                        Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                        Capsule(style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
                     }
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
-                .accessibilityLabel("\(selectedBuiltIn.title) sound: \(binding.wrappedValue.sound.displayName)")
 
                 AccessibleIconButton(
                     accessibilityLabel: "Preview \(selectedBuiltIn.title) sound",
@@ -567,13 +567,10 @@ struct WellnessSettingsView: View {
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(
-                            isMessageFieldFocused
-                                ? selectedBuiltIn.accent.opacity(0.55)
-                                : DesignTokens.hairlineBorder(for: colorScheme),
-                            lineWidth: isMessageFieldFocused ? 1 : 0.75
-                        )
+                        .strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
+                .accessibleFocusRing(isFocused: isMessageFieldFocused, cornerRadius: 9)
                 .accessibilityLabel("\(selectedBuiltIn.title) message")
         }
     }
@@ -691,7 +688,7 @@ struct WellnessSettingsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: item.symbolName)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(DesignTokens.accentMint)
+                            .foregroundStyle(DesignTokens.overlayMint)
                         Text(item.title.isEmpty ? "Reminder" : item.title)
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
@@ -962,11 +959,13 @@ private struct CustomReminderEditorSheet: View {
                         SettingsPillBadge(
                             text: String(format: "Shows for %.1fs", holdReadout),
                             color: DesignTokens.overlayMint,
-                            icon: "clock"
+                            icon: "clock",
+                            onDarkSurface: true
                         )
                         SettingsPillBadge(
                             text: draft.staysUntilCheckedOff ? "Folds to Hold Orb" : "Auto-dismiss",
-                            color: draft.staysUntilCheckedOff ? DesignTokens.accentOrchid : .white.opacity(0.85)
+                            color: draft.staysUntilCheckedOff ? DesignTokens.overlayOrchid : .white.opacity(0.85),
+                            onDarkSurface: true
                         )
                         Spacer()
                         Button {

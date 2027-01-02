@@ -516,14 +516,6 @@ private struct PreBreakBannerView: View {
     private let motionPolicy = MotionPolicy.shared
     @State private var glowPulse: Bool = false
 
-    private var shouldAnimatePulse: Bool {
-        HUDPulseAnimationPolicy.shouldAnimatePulse(
-            isVisible: model.isVisible,
-            reduceMotion: motionPolicy.shouldReduceMotion,
-            pauseAnimations: model.pauseAnimations
-        )
-    }
-
     private var ctaFill: Color {
         switch model.nextKind {
         case .planned: return DesignTokens.ctaAmber
@@ -636,26 +628,11 @@ private struct PreBreakBannerView: View {
         }
         .padding(18)
         .onHover(perform: onHoverChanged)
-        .onAppear {
-            updatePulseAnimation(active: shouldAnimatePulse)
-        }
-        .onChange(of: shouldAnimatePulse) { _, active in
-            updatePulseAnimation(active: active)
-        }
-    }
-
-    private func updatePulseAnimation(active: Bool) {
-        if active {
-            withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                glowPulse = true
-            }
-        } else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                glowPulse = false
-            }
-        }
+        .repeatForeverMotion(
+            isActive: $glowPulse,
+            isEnabled: !motionPolicy.shouldReduceMotion(pauseAnimations: model.pauseAnimations),
+            animation: .easeInOut(duration: 2.0)
+        )
     }
 
     private func hudPillButton(
@@ -747,14 +724,6 @@ private struct OvertimeNudgeView: View {
     private let motionPolicy = MotionPolicy.shared
     @State private var pulse: Bool = false
 
-    private var shouldAnimatePulse: Bool {
-        HUDPulseAnimationPolicy.shouldAnimatePulse(
-            isVisible: model.isVisible,
-            reduceMotion: motionPolicy.shouldReduceMotion,
-            pauseAnimations: model.pauseAnimations
-        )
-    }
-
     var body: some View {
         HStack(spacing: 11) {
             ZStack {
@@ -817,25 +786,10 @@ private struct OvertimeNudgeView: View {
         )
         .padding(18)
         .onHover(perform: onHoverChanged)
-        .onAppear {
-            updatePulseAnimation(active: shouldAnimatePulse)
-        }
-        .onChange(of: shouldAnimatePulse) { _, active in
-            updatePulseAnimation(active: active)
-        }
-    }
-
-    private func updatePulseAnimation(active: Bool) {
-        if active {
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        } else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                pulse = false
-            }
-        }
+        .repeatForeverMotion(
+            isActive: $pulse,
+            isEnabled: !motionPolicy.shouldReduceMotion(pauseAnimations: model.pauseAnimations),
+            animation: .easeInOut(duration: 1.8)
+        )
     }
 }

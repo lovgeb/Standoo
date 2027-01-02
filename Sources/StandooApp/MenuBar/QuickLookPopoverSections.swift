@@ -302,12 +302,15 @@ struct QuickLookActionsSection: View {
                             .decorativeAccessibilityHidden()
                         Text("Start Long Break")
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignTokens.mutedText)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                     .background {
                         RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
                     }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 7))
@@ -383,7 +386,10 @@ struct QuickLookActionsSection: View {
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     .accessibilityLabel("Resume Standoo")
                 } else {
-                    Menu {
+                    AccessibleMenuButton(
+                        accessibilityLabel: "Pause duration menu",
+                        cornerRadius: 8
+                    ) {
                         Button("For 15 minutes") { coordinator.pauseManual(for: 900) }
                         Button("For 30 minutes") { coordinator.pauseManual(for: 1800) }
                         Button("For 1 hour") { coordinator.pauseManual(for: 3600) }
@@ -395,30 +401,27 @@ struct QuickLookActionsSection: View {
                             .font(.system(size: 11.5, weight: .medium, design: .rounded))
                             .frame(maxWidth: .infinity)
                             .padding(.trailing, 10)
+                            .padding(.vertical, 8)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(Color.primary.opacity(0.72))
+                                    .padding(.trailing, 10)
+                                    .allowsHitTesting(false)
+                                    .decorativeAccessibilityHidden()
+                            }
+                            .background {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                            }
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
+                            }
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .overlay(alignment: .trailing) {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(Color.primary.opacity(0.72))
-                            .padding(.trailing, 10)
-                            .allowsHitTesting(false)
-                            .decorativeAccessibilityHidden()
-                    }
-                    .background {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
-                    }
                     .disabled(!statePresentation.canPause)
                     .opacity(statePresentation.canPause ? 1.0 : 0.45)
                     .help(statePresentation.canPause ? "Pause break reminders" : "Pause is unavailable in the current state")
-                    .accessibilityLabel("Pause duration menu")
                 }
 
                 AccessibleIconButton(
@@ -442,7 +445,7 @@ struct QuickLookActionsSection: View {
                         }
                         .overlay {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
+                                .strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
                         }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
@@ -514,7 +517,7 @@ struct QuickLookActionsSection: View {
                     .minimumScaleFactor(0.85)
                 Text(subtitle)
                     .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.62))
+                    .foregroundStyle(DesignTokens.mutedText)
                     .monospacedDigit()
                     .lineLimit(1)
             }
@@ -524,7 +527,7 @@ struct QuickLookActionsSection: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
             }
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))

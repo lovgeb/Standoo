@@ -178,6 +178,21 @@ public enum SemanticColorCatalog {
         highContrastDark: SRGBColor(hex: 0xAEAEB2)
     )
 
+    // Adaptive muted text verified >= 4.5:1 on lightMaterial, lightSurface, darkMaterial, and darkSurface
+    public static let mutedText = AdaptiveSRGBColor(
+        light: SRGBColor(hex: 0x59595E),
+        dark: SRGBColor(hex: 0xA8A8AD),
+        highContrastLight: SRGBColor(hex: 0x3A3A3C),
+        highContrastDark: SRGBColor(hex: 0xC7C7CC)
+    )
+
+    // Contrast-safe neutral pill backings for SettingsPillBadge and active day pills
+    public static let pillLightBacking = SRGBColor(hex: 0xF8F9FB)
+    public static let pillDarkBacking = SRGBColor(hex: 0x1C1C1E, alpha: 0.85)
+
+    // Dark-surface overlay accent tokens
+    public static let overlayOrchid = accentOrchid.dark
+
     // Overnight badge tint fills
     public static let overnightPillLightFill = SRGBColor(hex: 0x3B4CC0, alpha: 0.14)
     public static let overnightPillDarkFill = SRGBColor(hex: 0xA6B6FF, alpha: 0.16)

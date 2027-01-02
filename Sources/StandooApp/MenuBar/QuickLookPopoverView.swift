@@ -122,12 +122,12 @@ struct QuickLookPopoverView: View {
         }
         .onAppear {
             confirmingRestart = false
-            if !reduceMotion {
-                withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                    statusPulse = true
-                }
-            }
         }
+        .repeatForeverMotion(
+            isActive: $statusPulse,
+            isEnabled: !reduceMotion,
+            animation: .easeInOut(duration: 1.8)
+        )
         .onDisappear {
             confirmingRestart = false
         }
@@ -201,7 +201,7 @@ private struct QuickLookHeaderSection: View {
                         )
                     }
                     .overlay {
-                        Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1)
+                        Circle().strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
                     }
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
@@ -283,7 +283,7 @@ private struct QuickLookHeroCard: View {
                     .allowsHitTesting(false)
 
                 Circle()
-                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 8)
+                    .stroke(DesignTokens.controlTrack, lineWidth: 8)
                     .frame(width: 136, height: 136)
                     .decorativeAccessibilityHidden()
 
@@ -429,7 +429,7 @@ private struct QuickLookHeroLiveReadout: View {
 
             Text(readout.subtitle)
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(isMutedRing ? 0.60 : 0.72))
+                .foregroundStyle(DesignTokens.mutedText)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -455,7 +455,7 @@ private struct QuickLookScoreStrip: View {
         HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 4.5)
+                    .stroke(DesignTokens.controlTrack, lineWidth: 4.5)
                 Circle()
                     .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
                     .stroke(scoreTint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
@@ -526,7 +526,7 @@ private struct QuickLookScoreStrip: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
