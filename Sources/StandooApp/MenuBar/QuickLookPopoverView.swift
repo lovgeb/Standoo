@@ -117,7 +117,9 @@ struct QuickLookPopoverView: View {
             .padding(16)
         }
         .frame(minWidth: 332, idealWidth: 348, maxWidth: 420)
-        .background(popoverBackground)
+        .background {
+            popoverBackground
+        }
         .onAppear {
             confirmingRestart = false
             if !reduceMotion {
@@ -191,14 +193,16 @@ private struct QuickLookHeaderSection: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(confirmingRestart ? DesignTokens.accentAmber : Color.primary.opacity(0.78))
                     .frame(width: 28, height: 28)
-                    .background(
+                    .background {
                         Circle().fill(
                             confirmingRestart
                                 ? DesignTokens.accentAmber.opacity(0.18)
                                 : DesignTokens.subtleSurface(for: colorScheme)
                         )
-                    )
-                    .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+                    }
+                    .overlay {
+                        Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1)
+                    }
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
             .disabled(!statePresentation.canRestartCycle)
@@ -239,7 +243,9 @@ private struct QuickLookHeaderStatusBadge: View {
             .monospacedDigit()
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+            .background {
+                Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+            }
             .lineLimit(1)
     }
 }
@@ -328,11 +334,12 @@ private struct QuickLookHeroCard: View {
                                     : (isCurrent ? heroAccent.opacity(0.45) : Color.primary.opacity(0.18))
                             )
                             .frame(width: isLast ? 14 : (isCurrent ? 11 : 7), height: 6)
-                            .overlay(
-                                isLast
-                                    ? Capsule(style: .continuous).strokeBorder(heroSecondary.opacity(0.55), lineWidth: 0.8)
-                                    : nil
-                            )
+                            .overlay {
+                                if isLast {
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(heroSecondary.opacity(0.55), lineWidth: 0.8)
+                                }
+                            }
                             .animation(reduceMotion ? nil : MotionTokens.settingsGridAndStep, value: filled)
                     }
                 }
@@ -469,14 +476,14 @@ private struct QuickLookScoreStrip: View {
                         .foregroundStyle(scoreTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(
+                        .background {
                             Capsule(style: .continuous)
                                 .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.85))
-                        )
-                        .overlay(
+                        }
+                        .overlay {
                             Capsule(style: .continuous)
                                 .strokeBorder(scoreTint.opacity(0.45), lineWidth: 0.75)
-                        )
+                        }
                 }
                 HStack(spacing: 6) {
                     HStack(spacing: 3.5) {
@@ -515,8 +522,12 @@ private struct QuickLookScoreStrip: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             "Screen Score: "

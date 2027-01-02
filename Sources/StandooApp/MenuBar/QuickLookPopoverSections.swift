@@ -50,14 +50,14 @@ struct QuickLookContextBannersSection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(
                     banner.tone == .smartPaused
                         ? DesignTokens.textAmber.opacity(0.14)
                         : DesignTokens.subtleSurface(for: colorScheme)
                 )
-        )
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(banner.title): \(banner.detail)")
     }
@@ -97,7 +97,9 @@ struct QuickLookContextBannersSection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14))
+        }
         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 
@@ -123,7 +125,9 @@ struct QuickLookContextBannersSection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14))
+        }
     }
 
     private func naturalBreakUndoBanner(_ decision: NaturalBreakDecision) -> some View {
@@ -145,7 +149,9 @@ struct QuickLookContextBannersSection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textTeal.opacity(0.14))
+        }
     }
 
     private func deferredPlannedBanner(_ info: DeferredPlannedBreakInfo) -> some View {
@@ -184,7 +190,9 @@ struct QuickLookContextBannersSection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14)))
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.textAmber.opacity(0.14))
+        }
     }
 
     private func upcomingPlannedRow(_ item: PlannedBreak) -> some View {
@@ -204,7 +212,9 @@ struct QuickLookContextBannersSection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.7)))
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.7))
+        }
     }
 }
 
@@ -242,10 +252,10 @@ struct QuickLookActionsSection: View {
                     .foregroundStyle(DesignTokens.ctaInk)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8.5)
-                    .background(
+                    .background {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(DesignTokens.ctaTeal)
-                    )
+                    }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .disabled(!statePresentation.canStartBreakNow)
@@ -266,8 +276,12 @@ struct QuickLookActionsSection: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
+                    .background {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
+                    }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 10))
                 .disabled(!statePresentation.canStartBreakNow)
@@ -292,7 +306,9 @@ struct QuickLookActionsSection: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6)))
+                    .background {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6))
+                    }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 7))
                 .disabled(!statePresentation.canStartBreakNow)
@@ -360,7 +376,9 @@ struct QuickLookActionsSection: View {
                         .foregroundStyle(DesignTokens.ctaInk)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.ctaTeal))
+                        .background {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.ctaTeal)
+                        }
                     }
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     .accessibilityLabel("Resume Standoo")
@@ -390,11 +408,13 @@ struct QuickLookActionsSection: View {
                             .allowsHitTesting(false)
                             .decorativeAccessibilityHidden()
                     }
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(
+                    .background {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                    }
+                    .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
-                    )
+                    }
                     .disabled(!statePresentation.canPause)
                     .opacity(statePresentation.canPause ? 1.0 : 0.45)
                     .help(statePresentation.canPause ? "Pause break reminders" : "Pause is unavailable in the current state")
@@ -416,14 +436,14 @@ struct QuickLookActionsSection: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(showingCustomBreakPicker ? DesignTokens.accentMint : Color.primary.opacity(0.85))
                         .frame(width: 30, height: 32)
-                        .background(
+                        .background {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(showingCustomBreakPicker ? DesignTokens.accentTeal.opacity(0.20) : DesignTokens.subtleSurface(for: colorScheme))
-                        )
-                        .overlay(
+                        }
+                        .overlay {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
-                        )
+                        }
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                 .disabled(!statePresentation.canStartBreakNow)
@@ -465,7 +485,9 @@ struct QuickLookActionsSection: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                .background {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+                }
                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
@@ -498,8 +520,12 @@ struct QuickLookActionsSection: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4.5)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8))
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
+            }
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
         .accessibilityLabel(accessibilityLabel)
