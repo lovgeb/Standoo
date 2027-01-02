@@ -166,10 +166,10 @@ enum DesignTokens {
         Color(.sRGB, red: srgb.red, green: srgb.green, blue: srgb.blue, opacity: srgb.alpha)
     }
 
-    // MARK: - Semantic & Spatial Typography Tokens (WCAG 2.2 SC 1.4.4 + LookAway Display Scale)
+    // MARK: - Semantic & Spatial Typography Tokens (WCAG 2.2 SC 1.4.4 + Dynamic Type)
 
     enum Typography {
-        // Dynamic-scaling semantic tokens (origin/main WCAG 2.2 AA)
+        // Dynamic-scaling semantic tokens (WCAG 2.2 AA)
         static let heroTitle: Font = .largeTitle.weight(.semibold)
         static let sectionTitle: Font = .title2.weight(.bold)
         static let cardTitle: Font = .headline
@@ -188,22 +188,40 @@ enum DesignTokens {
         static let metricValue: Font = .title3.weight(.bold)
         static let compactCountdown: Font = .title3.weight(.semibold)
 
-        // Spatial display & LookAway editorial tokens
-        static let heroCountdown: Font = .system(size: 72, weight: .light, design: .rounded)
-        static let heroTimer: Font = .system(size: 28, weight: .semibold, design: .rounded)
-        static let screenTitle: Font = .system(size: 32, weight: .semibold, design: .rounded)
-        static let editorialItalic: Font = .system(size: 32, weight: .regular, design: .serif).italic()
+        // Spatial display & LookAway editorial tokens backed by Dynamic Type text styles
+        static let heroCountdown: Font = .system(.largeTitle, design: .rounded, weight: .light)
+        static let heroTimer: Font = .system(.title, design: .rounded, weight: .semibold)
+        static let screenTitle: Font = .system(.largeTitle, design: .rounded, weight: .semibold)
+        static let editorialItalic: Font = .system(.largeTitle, design: .serif, weight: .regular).italic()
         static let body: Font = .body
         static let bodyMedium: Font = .body.weight(.medium)
-        static let microLabel: Font = .system(size: 10.5, weight: .semibold, design: .rounded)
-        static let badge: Font = .system(size: 10, weight: .bold, design: .rounded)
+        static let microLabel: Font = .system(.caption2, design: .rounded, weight: .semibold)
+        static let badge: Font = .system(.caption2, design: .rounded, weight: .bold)
 
         static func scaledFont(
             size: CGFloat,
             weight: Font.Weight = .regular,
-            design: Font.Design = .default
+            design: Font.Design = .default,
+            textScale: CGFloat = 1.0,
+            floor: CGFloat = 11.0
         ) -> Font {
-            .system(size: size, weight: weight, design: design)
+            let clampedScale = max(1.0, min(2.0, textScale))
+            let effectiveSize = max(floor, size * clampedScale)
+            return .system(size: effectiveSize, weight: weight, design: design)
+        }
+
+        static func textStyle(for baseSize: CGFloat) -> Font.TextStyle {
+            switch baseSize {
+            case 28...: return .largeTitle
+            case 22..<28: return .title
+            case 18..<22: return .title2
+            case 15..<18: return .title3
+            case 13.5..<15: return .headline
+            case 12.5..<13.5: return .body
+            case 11.5..<12.5: return .callout
+            case 10.5..<11.5: return .caption
+            default: return .caption2
+            }
         }
     }
 
@@ -513,6 +531,88 @@ enum PanelSizingHelper {
         return CGSize(
             width: min(ceil(rawWidth), maxWidth),
             height: min(ceil(rawHeight), maxHeight)
+        )
+    }
+}
+
+// MARK: - App-Wide Dynamic Type & Text Scale Support (WCAG 2.2 SC 1.4.4)
+
+private struct AppTextScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var appTextScale: CGFloat? {
+        get { self[AppTextScaleKey.self] }
+        set { self[AppTextScaleKey.self] = newValue }
+    }
+}
+
+@MainActor
+final class AppTypographyScale: ObservableObject {
+    static let shared = AppTypographyScale()
+
+    @Published var textScale: CGFloat = 1.0
+
+    private init() {}
+}
+
+private struct ScaledTypographyModifier: ViewModifier {
+    @ScaledMetric private var dynamicSize: CGFloat
+    @Environment(\.appTextScale) private var envTextScale
+    @ObservedObject private var scaleStore = AppTypographyScale.shared
+
+    let weight: Font.Weight
+    let design: Font.Design
+    let italic: Bool
+    let floor: CGFloat
+
+    init(
+        size: CGFloat,
+        weight: Font.Weight,
+        design: Font.Design,
+        relativeTo textStyle: Font.TextStyle,
+        italic: Bool,
+        floor: CGFloat
+    ) {
+        self._dynamicSize = ScaledMetric(wrappedValue: size, relativeTo: textStyle)
+        self.weight = weight
+        self.design = design
+        self.italic = italic
+        self.floor = floor
+    }
+
+    func body(content: Content) -> some View {
+        let userScale = envTextScale ?? scaleStore.textScale
+        let baseFont = DesignTokens.Typography.scaledFont(
+            size: dynamicSize,
+            weight: weight,
+            design: design,
+            textScale: userScale,
+            floor: floor
+        )
+        content.font(italic ? baseFont.italic() : baseFont)
+    }
+}
+
+extension View {
+    func scaledFont(
+        size: CGFloat,
+        weight: Font.Weight = .regular,
+        design: Font.Design = .default,
+        relativeTo textStyle: Font.TextStyle? = nil,
+        italic: Bool = false,
+        floor: CGFloat = 11.0
+    ) -> some View {
+        modifier(
+            ScaledTypographyModifier(
+                size: size,
+                weight: weight,
+                design: design,
+                relativeTo: textStyle ?? DesignTokens.Typography.textStyle(for: size),
+                italic: italic,
+                floor: floor
+            )
         )
     }
 }

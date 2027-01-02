@@ -30,17 +30,7 @@ struct OverlayDismissButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.system(size: 9.5, weight: .bold))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
-                .background {
-                    Circle().fill(Color.primary.opacity(0.06))
-                }
-        }
-        .buttonStyle(AccessibleOverlayButtonStyle(shape: Circle()))
-        .accessibilityLabel(accessibilityLabel)
+        DismissIconButton(label: accessibilityLabel, style: .overlayCircle, action: action)
     }
 }
 

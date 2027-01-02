@@ -50,4 +50,27 @@ nesting:
   type_level: 2
   function_level: 3
 
+custom_rules:
+  raw_xmark_dismiss_button:
+    name: "Raw xmark Dismiss Button"
+    included: "Sources/StandooApp/.*\\.swift"
+    regex: 'Image\s*\(\s*systemName:\s*"xmark"\s*\)'
+    excluded: "Sources/StandooApp/UI/AccessibleControls\\.swift"
+    message: "Use DismissIconButton instead of raw Image(systemName: \"xmark\") to enforce 24pt hit targets and VoiceOver labels (WCAG 2.2 SC 2.5.8)."
+    severity: error
+
+  undersized_hit_target_min_size:
+    name: "Undersized Hit Target"
+    included: "Sources/StandooApp/.*\\.swift"
+    regex: '\.minimumHitTarget\s*\(\s*minSize:\s*(?:[0-9]|1[0-9]|2[0-3])(?:\.[0-9]+)?\s*\)'
+    message: "minimumHitTarget(minSize:) must be at least 24pt (WCAG 2.2 SC 2.5.8)."
+    severity: error
+
+  undersized_stepper_button_frame:
+    name: "Undersized Stepper Button Frame"
+    included: "Sources/StandooApp/.*\\.swift"
+    regex: 'Image\s*\(\s*systemName:\s*"(?:minus|plus|xmark)"\s*\)[^\n]*\.frame\s*\(\s*width:\s*(?:[0-9]|1[0-9]|2[0-4])(?:\.[0-9]+)?\s*,\s*height:\s*(?:[0-9]|1[0-9]|2[0-3])(?:\.[0-9]+)?\s*\)'
+    message: "Stepper/dismiss icon frames must be at least 24x24pt or wrapped in .minimumHitTarget(minSize: 24)."
+    severity: error
+
 reporter: xcode

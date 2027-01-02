@@ -599,7 +599,7 @@ struct SettingsStepperRow: View {
                 } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 10.5, weight: .bold))
-                        .frame(width: 24, height: 22)
+                        .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressShrink(scale: 0.88, reduceMotion: a11y.isReduceMotionEnabled))
@@ -619,7 +619,7 @@ struct SettingsStepperRow: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 10.5, weight: .bold))
-                        .frame(width: 24, height: 22)
+                        .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressShrink(scale: 0.88, reduceMotion: a11y.isReduceMotionEnabled))
@@ -747,19 +747,9 @@ private struct SettingsUndoBanner: View {
             .keyboardShortcut("z", modifiers: .command)
             .accessibilityLabel("Undo change")
 
-            AccessibleIconButton(
-                accessibilityLabel: "Dismiss undo banner",
-                help: "Dismiss",
-                minHitTarget: 24
-            ) {
+            DismissIconButton(label: "Dismiss undo banner", style: .card) {
                 onDismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
             }
-            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

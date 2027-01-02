@@ -699,7 +699,7 @@ struct OnboardingView: View {
                                 } label: {
                                     Circle()
                                         .fill(presetSwatch(preset))
-                                        .frame(width: 16, height: 16)
+                                        .frame(width: 24, height: 24)
                                         .overlay {
                                             Circle().strokeBorder(active ? .white : .clear, lineWidth: 2)
                                         }
@@ -763,7 +763,7 @@ struct OnboardingView: View {
                                 } label: {
                                     Circle()
                                         .fill(textureSwatch(tex))
-                                        .frame(width: 16, height: 16)
+                                        .frame(width: 24, height: 24)
                                         .overlay {
                                             Circle().strokeBorder(active ? .white : .clear, lineWidth: 2)
                                         }
