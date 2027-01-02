@@ -9,7 +9,6 @@ extension AppSettings {
 
         // General & Onboarding
         self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? d.hasCompletedOnboarding
-        self.launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         self.menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? d.menuBarDisplayMode
         let decodedTextScale = try container.decodeIfPresent(Double.self, forKey: .textScale) ?? d.textScale
         self.textScale = Self.clampTextScale(decodedTextScale)

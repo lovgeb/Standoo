@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import StandooCore
 import SwiftUI
 import UniformTypeIdentifiers

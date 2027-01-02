@@ -1,4 +1,3 @@
-import AppIntents
 import AppKit
 import Darwin
 import Foundation
@@ -432,10 +431,7 @@ public final class AppCoordinator {
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {
-        let actual = permissions.setLaunchAtLogin(enabled)
-        if settings.launchAtLogin != actual {
-            settings.launchAtLogin = actual
-        }
+        permissions.setLaunchAtLogin(enabled)
     }
 
     public func setHotKeysSuspended(_ suspended: Bool) {

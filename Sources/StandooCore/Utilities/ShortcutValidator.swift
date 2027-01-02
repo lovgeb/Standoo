@@ -1,5 +1,3 @@
-import Foundation
-
 public enum HotKeyValidationError: Error, Equatable {
     case missingModifier
     case reservedSystemShortcut

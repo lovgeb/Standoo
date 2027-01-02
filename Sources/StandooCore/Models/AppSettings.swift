@@ -838,7 +838,6 @@ public struct AppSettings: Codable, Equatable {
 
     // General & Onboarding
     public var hasCompletedOnboarding: Bool
-    public var launchAtLogin: Bool
     public var menuBarDisplayMode: MenuBarDisplayMode
     public var textScale: Double
 
@@ -945,7 +944,6 @@ public struct AppSettings: Codable, Equatable {
     public init(
         schemaVersion: Int = AppSettings.currentSchemaVersion,
         hasCompletedOnboarding: Bool,
-        launchAtLogin: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
         textScale: Double = 1.0,
         preset: BreakPreset,
@@ -1029,7 +1027,6 @@ public struct AppSettings: Codable, Equatable {
     ) {
         self.schemaVersion = schemaVersion
         self.hasCompletedOnboarding = hasCompletedOnboarding
-        self.launchAtLogin = launchAtLogin
         self.menuBarDisplayMode = menuBarDisplayMode
         self.textScale = Self.clampTextScale(textScale)
         self.preset = preset
@@ -1114,7 +1111,7 @@ public struct AppSettings: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
-        case hasCompletedOnboarding, launchAtLogin, menuBarDisplayMode, textScale
+        case hasCompletedOnboarding, menuBarDisplayMode, textScale
         case preset, workIntervalMinutes, shortBreakSeconds, longBreakEnabled, longBreakEveryNBreaks, longBreakSeconds
         case standBreakEnabled, standBreakEveryNBreaks, standBreakSeconds
         case showPreBreakWarning, preBreakWarningSeconds, preBreakVisibleSeconds, showCursorCountdown
@@ -1140,7 +1137,6 @@ public struct AppSettings: Codable, Equatable {
 
     public static let `default` = AppSettings(
         hasCompletedOnboarding: false,
-        launchAtLogin: false,
         menuBarDisplayMode: .iconAndTime,
         textScale: 1.0,
         preset: .standooErgonomic,

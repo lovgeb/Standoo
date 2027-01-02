@@ -52,18 +52,6 @@ public final class MeetingMonitorStateController {
         return snapshot
     }
 
-    public var isAudioMonitoringActive: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return pauseDuringMeetings
-    }
-
-    public var isCameraMonitoringActive: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return pauseDuringMeetings && pauseOnCameraOnly
-    }
-
     public func configure(pauseDuringMeetings: Bool, pauseOnCameraOnly: Bool) {
         lock.lock()
         let prevAudio = self.pauseDuringMeetings

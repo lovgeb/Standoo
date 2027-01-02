@@ -49,11 +49,6 @@ public enum HotKeyRegistrationStatus: Equatable {
     case registered
     case disabled
     case conflict(OSStatus)
-
-    public var isConflict: Bool {
-        if case .conflict = self { return true }
-        return false
-    }
 }
 
 public final class GlobalHotKeyManager {

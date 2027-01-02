@@ -267,10 +267,7 @@ public enum HitTargetGuardrailScanner {
             let lineNum = idx + 1
             let range = NSRange(line.startIndex..., in: line)
 
-            if !isAccessibleControls,
-                let regex = rawXmarkRegex,
-                regex.firstMatch(in: line, range: range) != nil
-            {
+            if let regex = rawXmarkRegex, !isAccessibleControls, regex.firstMatch(in: line, range: range) != nil {
                 violations.append(
                     Violation(
                         filePath: filePath,
@@ -281,9 +278,7 @@ public enum HitTargetGuardrailScanner {
                 )
             }
 
-            if let regex = undersizedMinRegex,
-                regex.firstMatch(in: line, range: range) != nil
-            {
+            if let regex = undersizedMinRegex, regex.firstMatch(in: line, range: range) != nil {
                 violations.append(
                     Violation(
                         filePath: filePath,
@@ -294,9 +289,7 @@ public enum HitTargetGuardrailScanner {
                 )
             }
 
-            if let regex = undersizedFrameRegex,
-                regex.firstMatch(in: line, range: range) != nil
-            {
+            if let regex = undersizedFrameRegex, regex.firstMatch(in: line, range: range) != nil {
                 violations.append(
                     Violation(
                         filePath: filePath,
