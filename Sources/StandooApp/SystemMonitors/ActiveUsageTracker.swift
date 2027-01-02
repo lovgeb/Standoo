@@ -105,32 +105,6 @@ public final class ActiveUsageTracker {
         return killWork
     }
 
-    private static func drainAvailableNonBlocking(from handle: FileHandle, maxBytes: Int) -> Data {
-        guard maxBytes > 0 else { return Data() }
-        let fd = handle.fileDescriptor
-        guard fd >= 0 else { return Data() }
-
-        var collected = Data()
-        var buffer = [UInt8](repeating: 0, count: min(maxBytes, 4096))
-
-        while collected.count < maxBytes {
-            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            let pollResult = Darwin.poll(&pfd, 1, 0)
-            guard pollResult > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
-                break
-            }
-            let remaining = maxBytes - collected.count
-            let toRead = min(remaining, buffer.count)
-            let bytesRead = Darwin.read(fd, &buffer, toRead)
-            if bytesRead > 0 {
-                collected.append(buffer, count: bytesRead)
-            } else {
-                break
-            }
-        }
-        return collected
-    }
-
     private func launchQuery(
         bundleIdentifier: String,
         family: BrowserTrackingPreference.BrowserFamily,
@@ -180,43 +154,44 @@ public final class ActiveUsageTracker {
                 try? errHandle.close()
             }
 
-            readHandle.readabilityHandler = { handle in
-                bufferLock.lock()
-                let closed = didCloseHandles
-                bufferLock.unlock()
-                guard !closed else {
-                    handle.readabilityHandler = nil
-                    return
-                }
-                guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else {
-                    handle.readabilityHandler = nil
-                    return
-                }
-                bufferLock.lock()
-                let remaining = maxBytes - stdoutData.count
-                if remaining > 0 {
-                    stdoutData.append(chunk.prefix(remaining))
-                }
-                bufferLock.unlock()
+            func closeAllHandles() {
+                closeReadHandlesOnce()
+                try? writeHandle.close()
+                try? errWriteHandle.close()
             }
-            errHandle.readabilityHandler = { handle in
-                bufferLock.lock()
-                let closed = didCloseHandles
-                bufferLock.unlock()
-                guard !closed else {
-                    handle.readabilityHandler = nil
-                    return
-                }
-                guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else {
-                    handle.readabilityHandler = nil
-                    return
-                }
-                bufferLock.lock()
-                let remaining = maxBytes - stderrData.count
+
+            func appendBounded(_ chunk: Data, to buffer: inout Data) {
+                guard !chunk.isEmpty else { return }
+                let remaining = maxBytes - buffer.count
                 if remaining > 0 {
-                    stderrData.append(chunk.prefix(remaining))
+                    buffer.append(chunk.prefix(remaining))
                 }
-                bufferLock.unlock()
+            }
+
+            func makeReadabilityHandler(appendLocked: @escaping (Data) -> Void) -> (FileHandle) -> Void {
+                return { handle in
+                    bufferLock.lock()
+                    let closed = didCloseHandles
+                    bufferLock.unlock()
+                    guard !closed else {
+                        handle.readabilityHandler = nil
+                        return
+                    }
+                    guard let chunk = try? handle.read(upToCount: 4096), !chunk.isEmpty else {
+                        handle.readabilityHandler = nil
+                        return
+                    }
+                    bufferLock.lock()
+                    appendLocked(chunk)
+                    bufferLock.unlock()
+                }
+            }
+
+            readHandle.readabilityHandler = makeReadabilityHandler { chunk in
+                appendBounded(chunk, to: &stdoutData)
+            }
+            errHandle.readabilityHandler = makeReadabilityHandler { chunk in
+                appendBounded(chunk, to: &stderrData)
             }
 
             let watchdog = DispatchWorkItem { [weak self, weak proc] in
@@ -259,23 +234,19 @@ public final class ActiveUsageTracker {
                 pendingKill?.cancel()
                 readHandle.readabilityHandler = nil
                 errHandle.readabilityHandler = nil
-                let remainingOut = Self.drainAvailableNonBlocking(from: readHandle, maxBytes: remainingOutBudget)
-                let remainingErr = Self.drainAvailableNonBlocking(from: errHandle, maxBytes: remainingErrBudget)
+                let remainingOut = AutomationProcessRunner.drainAvailableNonBlocking(
+                    from: readHandle,
+                    maxBytes: remainingOutBudget
+                )
+                let remainingErr = AutomationProcessRunner.drainAvailableNonBlocking(
+                    from: errHandle,
+                    maxBytes: remainingErrBudget
+                )
                 closeReadHandlesOnce()
 
                 bufferLock.lock()
-                if !remainingOut.isEmpty {
-                    let rem = maxBytes - stdoutData.count
-                    if rem > 0 {
-                        stdoutData.append(remainingOut.prefix(rem))
-                    }
-                }
-                if !remainingErr.isEmpty {
-                    let rem = maxBytes - stderrData.count
-                    if rem > 0 {
-                        stderrData.append(remainingErr.prefix(rem))
-                    }
-                }
+                appendBounded(remainingOut, to: &stdoutData)
+                appendBounded(remainingErr, to: &stderrData)
                 let finalOut = stdoutData
                 let finalErr = stderrData
                 bufferLock.unlock()
@@ -306,12 +277,7 @@ public final class ActiveUsageTracker {
             self.stateLock.unlock()
 
             guard stillCurrent else {
-                readHandle.readabilityHandler = nil
-                errHandle.readabilityHandler = nil
-                try? readHandle.close()
-                try? errHandle.close()
-                try? writeHandle.close()
-                try? errWriteHandle.close()
+                closeAllHandles()
                 return
             }
 
@@ -325,12 +291,7 @@ public final class ActiveUsageTracker {
                 )
             } catch {
                 watchdog.cancel()
-                readHandle.readabilityHandler = nil
-                errHandle.readabilityHandler = nil
-                try? readHandle.close()
-                try? errHandle.close()
-                try? writeHandle.close()
-                try? errWriteHandle.close()
+                closeAllHandles()
                 self.clearActiveProcessIfMatching(proc)
                 self.finishQuery(generation: generation, bundleIdentifier: bundleIdentifier, outcome: .transientFailure)
             }

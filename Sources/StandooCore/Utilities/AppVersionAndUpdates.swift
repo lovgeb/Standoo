@@ -147,6 +147,31 @@ public enum UpdateAvailability: Equatable {
 
 public enum ReleaseUpdateEvaluator {
     public static let minimumCheckIntervalSeconds: TimeInterval = 24 * 60 * 60
+    public static let officialReleasesPathPrefix = "/lovgeb/standoo/releases/"
+
+    public static func validatedReleaseURL(from rawURLString: String) -> URL? {
+        guard let components = URLComponents(string: rawURLString),
+            components.scheme?.lowercased() == "https",
+            components.host?.lowercased() == "github.com",
+            components.user == nil,
+            components.password == nil,
+            components.port == nil,
+            let url = components.url
+        else {
+            return nil
+        }
+        let rawPathComponents = components.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !rawPathComponents.contains(".."), !rawPathComponents.contains(".") else {
+            return nil
+        }
+        let standardizedPath = url.standardized.path.lowercased()
+        guard standardizedPath.hasPrefix(officialReleasesPathPrefix),
+            standardizedPath.count > officialReleasesPathPrefix.count
+        else {
+            return nil
+        }
+        return url
+    }
 
     public static func shouldPerformAutomaticCheck(
         automaticallyCheckForUpdates: Bool,
@@ -173,7 +198,7 @@ public enum ReleaseUpdateEvaluator {
         guard !latest.isPrerelease else {
             return .ignoredNonStable
         }
-        if latest > current, let url = URL(string: release.htmlURL), url.scheme == "https" {
+        if latest > current, let url = validatedReleaseURL(from: release.htmlURL) {
             return .updateAvailable(version: latest, releaseURL: url, releaseNotes: release.body)
         }
         return .upToDate
@@ -204,12 +229,16 @@ public enum DiagnosticsRedactor {
                 message: "[REDACTED_MESSAGE]"
             )
         }
+        copy.wellness.blink.message = "[REDACTED_MESSAGE]"
+        copy.wellness.posture.message = "[REDACTED_MESSAGE]"
+        copy.wellness.standUp.message = "[REDACTED_MESSAGE]"
         copy.wellness.customReminders = copy.wellness.customReminders.map { reminder in
             var redactedReminder = reminder
             redactedReminder.title = "[REDACTED_TITLE]"
             redactedReminder.message = "[REDACTED_MESSAGE]"
             return redactedReminder
         }
+        copy.ignoredMicUIDs = copy.ignoredMicUIDs.map { _ in "[REDACTED_MIC]" }
         copy.deepFocusRules = copy.deepFocusRules.map { rule in
             var redactedRule = rule
             redactedRule.bundleIdentifier = "[REDACTED_APP]"
@@ -243,11 +272,11 @@ public enum DiagnosticsRedactor {
     public static func redactLogText(_ text: String) -> String {
         var output = text
         let patterns: [(String, String)] = [
-            ("/Users/[^/\\s\"'<>]+", "/Users/[REDACTED]"),
-            ("https?://[^\\s\"'<>]+", "[REDACTED_URL]")
+            ("(?:https?|file|standoo)://[^\\s\"'<>]+", "[REDACTED_URL]"),
+            ("/Users/[^/\\s\"'<>]+", "/Users/[REDACTED]")
         ]
         for (pattern, replacement) in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
                 let range = NSRange(output.startIndex..<output.endIndex, in: output)
                 output = regex.stringByReplacingMatches(in: output, options: [], range: range, withTemplate: replacement)
             }
