@@ -47,10 +47,11 @@ public final class AppCoordinator {
             if oldValue.excludedMeetingBundleIDs != settings.excludedMeetingBundleIDs {
                 cachedExcludedMeetingBundleIDs = Set(settings.excludedMeetingBundleIDs)
             }
-            if oldValue.excludedCalendarIdentifiers != settings.excludedCalendarIdentifiers
+            let calendarFiltersChanged =
+                oldValue.excludedCalendarIdentifiers != settings.excludedCalendarIdentifiers
                 || oldValue.calendarPauseOnlyWithAttendees != settings.calendarPauseOnlyWithAttendees
                 || oldValue.calendarPauseIgnoreTentativeInvites != settings.calendarPauseIgnoreTentativeInvites
-            {
+            if calendarFiltersChanged {
                 CalendarMonitor.shared.updateFilterPreferences(calendarFilterPreferences)
             }
         }

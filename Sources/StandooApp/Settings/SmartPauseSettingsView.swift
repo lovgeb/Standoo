@@ -197,20 +197,20 @@ struct SmartPauseSettingsView: View {
                         }
                     }
 
-                    if coordinator.settings.pauseDuringCalendarEvents && permissions.calendarState == .notDetermined {
-                        Text("Calendar access is required to detect active meetings. Approve the macOS permission prompt to enable calendar Smart Pause.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 38)
-                            .padding(.bottom, 6)
-                    } else if coordinator.settings.pauseDuringCalendarEvents
-                        && (permissions.calendarState == .denied || permissions.calendarState == .restricted)
-                    {
-                        Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
-                            .font(.caption)
-                            .foregroundStyle(DesignTokens.accentAmber)
-                            .padding(.leading, 38)
-                            .padding(.bottom, 6)
+                    if coordinator.settings.pauseDuringCalendarEvents {
+                        if permissions.calendarState == .notDetermined {
+                            Text("Calendar access is required to detect active meetings. Approve the macOS permission prompt to enable calendar Smart Pause.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 38)
+                                .padding(.bottom, 6)
+                        } else if permissions.calendarState == .denied || permissions.calendarState == .restricted {
+                            Text("Calendar access is denied in System Settings. Enable Standoo under Privacy & Security → Calendars, then return to Standoo.")
+                                .font(.caption)
+                                .foregroundStyle(DesignTokens.accentAmber)
+                                .padding(.leading, 38)
+                                .padding(.bottom, 6)
+                        }
                     }
                 }
 

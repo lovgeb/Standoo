@@ -190,10 +190,7 @@ public final class WindowAndMediaMonitor {
             cachedDisplaySleepBundleIDs = []
             cachedKeepAwakeHolders = [:]
         }
-        if (needsAudioOutputProbe || needsDisplaySleepProbe)
-            && !isMediaProbeInFlight
-            && now.timeIntervalSince(lastMediaProbeDate) >= 2.0
-        {
+        if (needsAudioOutputProbe || needsDisplaySleepProbe) && !isMediaProbeInFlight && now.timeIntervalSince(lastMediaProbeDate) >= 2.0 {
             scheduleMediaProbe(
                 needsAudioOutput: needsAudioOutputProbe,
                 needsDisplaySleep: needsDisplaySleepProbe,
