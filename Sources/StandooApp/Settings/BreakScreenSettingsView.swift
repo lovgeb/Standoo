@@ -413,7 +413,7 @@ struct BreakScreenSettingsView: View {
                 }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
+                .tint(DesignTokens.ctaTeal)
             }
         }
         .padding(10)

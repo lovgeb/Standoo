@@ -143,7 +143,7 @@ struct CustomReminderFoldView: View {
         let checkmarkSize: CGFloat = OpticalCapabilities.supportsNativeLiquidGlass ? 34.0 : 30.0
         let morphCorner = min(size.width, size.height) * 0.5
 
-        let reducedMotion = motionPolicy.shouldReduceMotion
+        let reducedMotion = effectiveReduceMotion
         let displayTitle = title.isEmpty ? "Wellness Reminder" : title
         let orbAccessibilityLabel: String = {
             if isMinimized {
@@ -323,6 +323,19 @@ struct CustomReminderFoldView: View {
                 effectiveReduceMotion ? .easeOut(duration: 0.18) : MotionTokens.customCompactHover
             ) {
                 hoverOffset = hovering ? -5.0 : 0.0
+            }
+        }
+        .onChange(of: effectiveReduceMotion) { _, reduced in
+            if reduced {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    breathingScale = 1.0
+                }
+            } else if isMinimized && !isTicked && !isExiting {
+                withAnimation(MotionTokens.customHoldBreathingLoop) {
+                    breathingScale = 1.08
+                }
             }
         }
         .onChange(of: isHovered) { _, hovering in

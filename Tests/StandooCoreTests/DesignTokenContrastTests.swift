@@ -316,4 +316,93 @@ final class DesignTokenContrastTests: XCTestCase {
             "White text on high-contrast wellness scrim over #FFFFFF must achieve >= 7.0:1"
         )
     }
+
+    func testMutedTextMeetsWCAGAAContrastAcrossMaterialAndSurfaceBackgrounds() {
+        let muted = SemanticColorCatalog.mutedText
+        XCTAssertGreaterThanOrEqual(
+            muted.light.contrastRatio(against: SemanticColorCatalog.lightSurface),
+            4.5,
+            "mutedText light on lightSurface must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            muted.light.contrastRatio(against: SemanticColorCatalog.lightMaterial),
+            4.5,
+            "mutedText light on lightMaterial must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            muted.dark.contrastRatio(against: SemanticColorCatalog.darkSurface),
+            4.5,
+            "mutedText dark on darkSurface must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            muted.dark.contrastRatio(against: SemanticColorCatalog.darkMaterial),
+            4.5,
+            "mutedText dark on darkMaterial must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            muted.highContrastLight.contrastRatio(against: SemanticColorCatalog.lightMaterial),
+            7.0,
+            "mutedText highContrastLight on lightMaterial must achieve >= 7.0:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            muted.highContrastDark.contrastRatio(against: SemanticColorCatalog.darkMaterial),
+            7.0,
+            "mutedText highContrastDark on darkMaterial must achieve >= 7.0:1"
+        )
+    }
+
+    func testPillBackingPairsMeetWCAGAATextContrastAcrossAllAccents() {
+        let tokens: [(String, AdaptiveSRGBColor)] = [
+            ("textTeal", SemanticColorCatalog.textTeal),
+            ("textMint", SemanticColorCatalog.textMint),
+            ("textIndigo", SemanticColorCatalog.textIndigo),
+            ("textAmber", SemanticColorCatalog.textAmber),
+            ("textCoral", SemanticColorCatalog.textCoral),
+            ("accentOrchid", SemanticColorCatalog.accentOrchid)
+        ]
+
+        let lightBacking = SemanticColorCatalog.pillLightBacking
+        let darkBackingOnMaterial = SemanticColorCatalog.pillDarkBacking.composited(over: SemanticColorCatalog.darkMaterial)
+
+        for (name, token) in tokens {
+            XCTAssertGreaterThanOrEqual(
+                token.light.contrastRatio(against: lightBacking),
+                4.5,
+                "\(name) light on pillLightBacking must achieve >= 4.5:1"
+            )
+            XCTAssertGreaterThanOrEqual(
+                token.dark.contrastRatio(against: darkBackingOnMaterial),
+                4.5,
+                "\(name) dark on pillDarkBacking over darkMaterial must achieve >= 4.5:1"
+            )
+        }
+    }
+
+    func testDarkPreviewSurfaceOverlayTokensMeetWCAGAAContrast() {
+        let previewCapsuleOnLightMaterial = SRGBColor(hex: 0x000000, alpha: 0.68)
+            .composited(over: SemanticColorCatalog.lightMaterial)
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.textMint.dark.contrastRatio(against: previewCapsuleOnLightMaterial),
+            4.5,
+            "overlayMint on customPreviewStrip dark capsule over lightMaterial must achieve >= 4.5:1"
+        )
+
+        let editorPillOnScrim = SemanticColorCatalog.pillDarkBacking
+            .composited(over: SemanticColorCatalog.wellnessScrimBase)
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.overlayOrchid.contrastRatio(against: SemanticColorCatalog.wellnessScrimBase),
+            4.5,
+            "overlayOrchid on wellnessScrimBase must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.overlayOrchid.contrastRatio(against: editorPillOnScrim),
+            4.5,
+            "overlayOrchid on dark pill backing over wellnessScrimBase must achieve >= 4.5:1"
+        )
+        XCTAssertGreaterThanOrEqual(
+            SemanticColorCatalog.textMint.dark.contrastRatio(against: editorPillOnScrim),
+            4.5,
+            "overlayMint on dark pill backing over wellnessScrimBase must achieve >= 4.5:1"
+        )
+    }
 }

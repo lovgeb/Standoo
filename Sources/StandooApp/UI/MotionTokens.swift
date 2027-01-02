@@ -346,13 +346,7 @@ private struct PressShrinkButtonBody: View {
         configuration.label
             .scaleEffect(configuration.isPressed ? (effectiveReduceMotion ? 0.98 : scale) : 1.0)
             .opacity(configuration.isPressed ? 0.88 : 1.0)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(DesignTokens.textTeal, lineWidth: 2)
-                    .padding(-2)
-                    .opacity(isFocused ? 1 : 0)
-                    .allowsHitTesting(false)
-            )
+            .accessibleFocusRing(isFocused: isFocused, cornerRadius: cornerRadius, color: DesignTokens.textTeal)
             .animation(
                 effectiveReduceMotion ? .easeOut(duration: 0.08) : MotionTokens.pressShrink,
                 value: configuration.isPressed

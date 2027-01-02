@@ -119,7 +119,7 @@ struct SmartPauseSettingsView: View {
                                     }
                                     .controlSize(.small)
                                     .buttonStyle(.borderedProminent)
-                                    .tint(DesignTokens.accentWarmAmber)
+                                    .tint(DesignTokens.ctaAmber)
                                 case .denied, .restricted:
                                     Button("Open Calendar Settings") {
                                         permissions.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")

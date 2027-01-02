@@ -1076,26 +1076,14 @@ struct SelectableTileModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let selectedStroke = LinearGradient(
-            colors: [
-                Color.white.opacity(colorScheme == .dark ? 0.28 : 0.45),
-                accentColor.opacity(colorScheme == .dark ? 0.72 : 0.65)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        let unselectedStroke = LinearGradient(
-            colors: [DesignTokens.controlTrack, DesignTokens.controlTrack],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
         content
             .clipShape(shape)
             .overlay(
                 shape.strokeBorder(
-                    isSelected ? selectedStroke : unselectedStroke,
-                    lineWidth: isSelected ? 1.5 : 1.0
+                    isSelected ? accentColor : DesignTokens.controlTrack,
+                    lineWidth: isSelected ? 2.0 : 1.0
                 )
+                .allowsHitTesting(false)
             )
             .shadow(
                 color: isSelected ? accentColor.opacity(0.18) : .clear,

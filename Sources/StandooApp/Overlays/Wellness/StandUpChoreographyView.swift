@@ -124,8 +124,8 @@ struct StandUpChoreographyView: View {
                                             endPoint: .bottom
                                         )
                                     )
-                                    .offset(y: motionPolicy.shouldReduceMotion ? 0 : (1.0 - figureLift) * 10.0)
-                                    .scaleEffect(motionPolicy.shouldReduceMotion ? 1.0 : (0.86 + figureLift * 0.14))
+                                    .offset(y: effectiveReduceMotion ? 0 : (1.0 - figureLift) * 10.0)
+                                    .scaleEffect(effectiveReduceMotion ? 1.0 : (0.86 + figureLift * 0.14))
                                     .decorativeAccessibilityHidden()
 
                                 // Cadence pill text with high-contrast legibility over dark-backed orb

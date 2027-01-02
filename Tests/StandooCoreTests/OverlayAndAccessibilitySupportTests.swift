@@ -228,6 +228,18 @@ final class OverlayAndAccessibilitySupportTests: XCTestCase {
             MotionPolicyState(systemReduceMotion: false, pauseAnimations: false)
                 .resolvedShouldReduceMotion(environmentReduceMotion: true)
         )
+        XCTAssertTrue(
+            MotionPolicyState(systemReduceMotion: false, pauseAnimations: false)
+                .resolvedShouldReduceMotion(pauseAnimationsOverride: true)
+        )
+        XCTAssertFalse(
+            MotionPolicyState(systemReduceMotion: false, pauseAnimations: false)
+                .resolvedShouldReduceMotion(environmentReduceMotion: false, pauseAnimationsOverride: false)
+        )
+        XCTAssertTrue(
+            MotionPolicyState(systemReduceMotion: true, pauseAnimations: false)
+                .resolvedShouldReduceMotion(environmentReduceMotion: false, pauseAnimationsOverride: false)
+        )
     }
 
     func testWellnessPlaybackModeSeparatesLiveAutoDismissFromPreviewRest() {

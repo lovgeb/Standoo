@@ -21,6 +21,7 @@ struct BlinkChoreographyView: View {
     var exitRequested: Bool = false
     var onFinished: (() -> Void)?
 
+    private let a11y = AccessibilityMotionMonitor.shared
     private let motionPolicy = MotionPolicy.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.previewAnimationActive) private var previewActive
@@ -72,9 +73,13 @@ struct BlinkChoreographyView: View {
                     onTap: forPreview ? nil : { triggerExit() },
                     content: {
                         ZStack {
-                            // Subtle inner contrast backing matching LookAway 0x1004d0d70
+                            // High-contrast dark scrim matching StandUpChoreographyView & CustomReminderFoldView
                             Capsule(style: .continuous)
-                                .fill(Color.black.opacity(colorScheme == .dark ? 0.15 : 0.72))
+                                .fill(
+                                    DesignTokens.wellnessScrim(
+                                        highContrast: a11y.isIncreaseContrastEnabled || a11y.isReduceTransparencyEnabled
+                                    )
+                                )
                                 .padding(2)
                                 .opacity(showCapsule ? 1.0 : 0.0)
 

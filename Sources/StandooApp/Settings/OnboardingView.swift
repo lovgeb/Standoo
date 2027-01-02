@@ -136,6 +136,8 @@ struct OnboardingView: View {
 
             Spacer()
 
+            onboardingMotionToggle
+
             HStack(spacing: 6) {
                 ForEach(0..<totalSteps, id: \.self) { idx in
                     Capsule(style: .continuous)
@@ -150,6 +152,50 @@ struct OnboardingView: View {
                 value: step
             )
         }
+    }
+
+    private var onboardingMotionToggle: some View {
+        let pausedBySystem = motionPolicy.systemReduceMotion
+        let isPaused = pausedBySystem || coordinator.settings.pauseAnimations
+        let a11yLabel: String =
+            pausedBySystem
+            ? "Animations paused by macOS Reduce Motion"
+            : (isPaused ? "Resume animations" : "Pause animations")
+        let helpText: String =
+            pausedBySystem
+            ? "Motion is paused because macOS Reduce Motion is enabled in System Settings."
+            : (isPaused ? "Resume onboarding and break animations" : "Pause onboarding and break animations")
+        let buttonTitle: String =
+            pausedBySystem
+            ? "Reduced Motion"
+            : (isPaused ? "Resume Motion" : "Pause Motion")
+
+        return AccessibleIconButton(
+            accessibilityLabel: a11yLabel,
+            help: helpText,
+            minHitTarget: 24
+        ) {
+            guard !pausedBySystem else { return }
+            coordinator.settings.pauseAnimations.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isPaused ? "play.circle.fill" : "pause.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isPaused ? DesignTokens.overlayMint : Color.white.opacity(0.90))
+                    .decorativeAccessibilityHidden()
+                Text(buttonTitle)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.white.opacity(0.90))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule(style: .continuous).fill(Color.white.opacity(0.12)))
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
+        }
+        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 12))
+        .disabled(pausedBySystem)
+        .opacity(pausedBySystem ? 0.72 : 1.0)
+        .padding(.trailing, 10)
     }
 
     // MARK: - Step Router
@@ -170,61 +216,64 @@ struct OnboardingView: View {
 
     private var welcomeStep: some View {
         VStack(spacing: 22) {
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                DesignTokens.accentTeal.opacity(logoHovered ? 0.55 : 0.32),
-                                DesignTokens.accentOrchid.opacity(logoHovered ? 0.25 : 0.10),
-                                .clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: 96
-                        )
-                    )
-                    .frame(width: 170, height: 170)
-
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(DesignTokens.standooAuroraGradient)
-                    .frame(width: 92, height: 92)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.5)
-                    )
-                    .shadow(color: DesignTokens.accentTeal.opacity(0.5), radius: 24, x: 0, y: 10)
-                    .overlay {
-                        Image(systemName: "eye.fill")
-                            .font(.system(size: 42, weight: .medium))
-                            .foregroundStyle(.white)
-                    }
-                    .scaleEffect(logoBeatPulse)
-
-                // Rising music note easter egg (LookAway OnboardingWelcomeView #FFDC98)
-                if riseNoteTrigger > 0 {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(DesignTokens.accentNoteGold)
-                        .offset(x: 48, y: -42)
-                        .transition(
-                            .asymmetric(
-                                insertion: .scale(scale: 0.4).combined(with: .opacity).combined(with: .offset(y: 16)),
-                                removal: .opacity.combined(with: .offset(y: -26))
+            Button {
+                triggerOnboardingLogoEasterEgg()
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    DesignTokens.accentTeal.opacity(logoHovered ? 0.55 : 0.32),
+                                    DesignTokens.accentOrchid.opacity(logoHovered ? 0.25 : 0.10),
+                                    .clear
+                                ],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: 96
                             )
                         )
-                        .id(riseNoteTrigger)
+                        .frame(width: 170, height: 170)
+
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(DesignTokens.standooAuroraGradient)
+                        .frame(width: 92, height: 92)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.5)
+                        )
+                        .shadow(color: DesignTokens.accentTeal.opacity(0.5), radius: 24, x: 0, y: 10)
+                        .overlay {
+                            Image(systemName: "eye.fill")
+                                .font(.system(size: 42, weight: .medium))
+                                .foregroundStyle(.white)
+                                .decorativeAccessibilityHidden()
+                        }
+                        .scaleEffect(logoBeatPulse)
+
+                    // Rising music note easter egg (LookAway OnboardingWelcomeView #FFDC98)
+                    if riseNoteTrigger > 0 {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(DesignTokens.accentNoteGold)
+                            .offset(x: 48, y: -42)
+                            .decorativeAccessibilityHidden()
+                            .transition(
+                                .asymmetric(
+                                    insertion: .scale(scale: 0.4).combined(with: .opacity).combined(with: .offset(y: 16)),
+                                    removal: .opacity.combined(with: .offset(y: -26))
+                                )
+                            )
+                            .id(riseNoteTrigger)
+                    }
                 }
+                .contentShape(Circle())
             }
-            .contentShape(Circle())
+            .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 28))
             .onHover { hovering in
                 logoHovered = hovering
             }
-            .onTapGesture {
-                triggerOnboardingLogoEasterEgg()
-            }
             .accessibilityLabel("Play welcome chime")
-            .accessibilityAddTraits(.isButton)
 
             if isPlayingLogoAudio || isLogoAudioMuted {
                 Button {

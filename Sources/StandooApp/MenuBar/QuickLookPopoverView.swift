@@ -97,12 +97,12 @@ struct QuickLookPopoverView: View {
         .background(popoverBackground)
         .onAppear {
             confirmingRestart = false
-            if !reduceMotion {
-                withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                    statusPulse = true
-                }
-            }
         }
+        .repeatForeverMotion(
+            isActive: $statusPulse,
+            isEnabled: !reduceMotion,
+            animation: .easeInOut(duration: 1.8)
+        )
         .onDisappear {
             confirmingRestart = false
         }
@@ -174,7 +174,7 @@ struct QuickLookPopoverView: View {
                                 : DesignTokens.subtleSurface(for: colorScheme)
                         )
                     )
-                    .overlay(Circle().strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 1))
+                    .overlay(Circle().strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
             .disabled(!model.canRestartCycle)
@@ -208,7 +208,7 @@ struct QuickLookPopoverView: View {
                     .allowsHitTesting(false)
 
                 Circle()
-                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 8)
+                    .stroke(DesignTokens.controlTrack, lineWidth: 8)
                     .frame(width: 136, height: 136)
                     .decorativeAccessibilityHidden()
 
@@ -252,7 +252,7 @@ struct QuickLookPopoverView: View {
 
                     Text(model.subtitle)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.primary.opacity(model.isMutedRing ? 0.60 : 0.72))
+                        .foregroundStyle(DesignTokens.mutedText)
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -329,7 +329,7 @@ struct QuickLookPopoverView: View {
                 Text("WELLNESS CUE PREVIEWS")
                     .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                     .tracking(0.5)
-                    .foregroundStyle(Color.primary.opacity(0.52))
+                    .foregroundStyle(DesignTokens.mutedText)
                 HStack(spacing: 6) {
                     if wellness.blink.isEnabled {
                         microTriggerButton(title: "Blink Cue", icon: "eye", tint: DesignTokens.textTeal) {
@@ -371,7 +371,7 @@ struct QuickLookPopoverView: View {
             )
             .overlay(
                 Capsule(style: .continuous)
-                    .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme).opacity(0.85), lineWidth: 0.8)
+                    .strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
             )
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 14))
@@ -389,7 +389,7 @@ struct QuickLookPopoverView: View {
         return HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 4.5)
+                    .stroke(DesignTokens.controlTrack, lineWidth: 4.5)
                 Circle()
                     .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
                     .stroke(scoreTint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
@@ -751,11 +751,12 @@ extension QuickLookPopoverView {
                         .decorativeAccessibilityHidden()
                     Text("Start Long Break")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignTokens.mutedText)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme).opacity(0.6)))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
             }
             .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 7))
             .disabled(!model.canStartBreakNow)
@@ -827,7 +828,10 @@ extension QuickLookPopoverView {
                     .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
                     .accessibilityLabel("Resume Standoo")
                 } else {
-                    Menu {
+                    AccessibleMenuButton(
+                        accessibilityLabel: "Pause duration menu",
+                        cornerRadius: 8
+                    ) {
                         Button("For 15 minutes") { coordinator.pauseManual(for: 900) }
                         Button("For 30 minutes") { coordinator.pauseManual(for: 1800) }
                         Button("For 1 hour") { coordinator.pauseManual(for: 3600) }
@@ -839,28 +843,25 @@ extension QuickLookPopoverView {
                             .font(.system(size: 11.5, weight: .medium, design: .rounded))
                             .frame(maxWidth: .infinity)
                             .padding(.trailing, 10)
+                            .padding(.vertical, 8)
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(Color.primary.opacity(0.72))
+                                    .padding(.trailing, 10)
+                                    .allowsHitTesting(false)
+                                    .decorativeAccessibilityHidden()
+                            }
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
+                            )
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .overlay(alignment: .trailing) {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(Color.primary.opacity(0.72))
-                            .padding(.trailing, 10)
-                            .allowsHitTesting(false)
-                            .decorativeAccessibilityHidden()
-                    }
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
-                    )
                     .disabled(!model.canPause)
                     .opacity(model.canPause ? 1.0 : 0.45)
                     .help(model.canPause ? "Pause break reminders" : "Pause is unavailable in the current state")
-                    .accessibilityLabel("Pause duration menu")
                 }
 
                 AccessibleIconButton(
@@ -882,7 +883,7 @@ extension QuickLookPopoverView {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8)
+                                .strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1)
                         )
                 }
                 .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
@@ -943,14 +944,14 @@ extension QuickLookPopoverView {
                     .minimumScaleFactor(0.85)
                 Text(subtitle)
                     .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.62))
+                    .foregroundStyle(DesignTokens.mutedText)
                     .monospacedDigit()
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4.5)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignTokens.interactiveBorder, lineWidth: 1))
         }
         .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 8))
         .accessibilityLabel(accessibilityLabel)

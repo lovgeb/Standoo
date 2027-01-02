@@ -550,18 +550,11 @@ private struct PreBreakBannerView: View {
         }
         .padding(18)
         .onHover(perform: onHoverChanged)
-        .onAppear {
-            if !motionPolicy.shouldReduceMotion(pauseAnimations: model.pauseAnimations) {
-                withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                    glowPulse = true
-                }
-            }
-        }
-        .onChange(of: motionPolicy.shouldReduceMotion) { _, reduced in
-            if reduced {
-                glowPulse = false
-            }
-        }
+        .repeatForeverMotion(
+            isActive: $glowPulse,
+            isEnabled: !motionPolicy.shouldReduceMotion(pauseAnimations: model.pauseAnimations),
+            animation: .easeInOut(duration: 2.0)
+        )
     }
 
     private func hudPillButton(
@@ -709,17 +702,10 @@ private struct OvertimeNudgeView: View {
         )
         .padding(18)
         .onHover(perform: onHoverChanged)
-        .onAppear {
-            if !motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations) {
-                withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            }
-        }
-        .onChange(of: motionPolicy.shouldReduceMotion) { _, reduced in
-            if reduced {
-                pulse = false
-            }
-        }
+        .repeatForeverMotion(
+            isActive: $pulse,
+            isEnabled: !motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations),
+            animation: .easeInOut(duration: 1.8)
+        )
     }
 }

@@ -424,7 +424,17 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     private let a11y = AccessibilityMotionMonitor.shared
+
+    private var useSolidHighContrast: Bool {
+        DesignTokens.usesSolidHighContrastSurface(
+            reduceTransparency: reduceTransparency,
+            colorSchemeContrast: colorSchemeContrast,
+            monitor: a11y
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -448,8 +458,8 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
             .padding(.vertical, 6)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-                if a11y.isReduceTransparencyEnabled {
-                    shape.fill(OpticalCapabilities.opaqueFaceColor(for: colorScheme))
+                if useSolidHighContrast {
+                    shape.fill(Color(nsColor: .controlBackgroundColor))
                 } else {
                     shape
                         .fill(colorScheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.72))
@@ -457,24 +467,30 @@ struct SettingsSectionCard<HeaderTrailing: View, Content: View>: View {
                 }
             }
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: colorScheme == .dark
-                                ? [Color.white.opacity(0.16), Color.white.opacity(0.05)]
-                                : [Color.white.opacity(0.92), Color.black.opacity(0.07)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-                    .allowsHitTesting(false)
+                Group {
+                    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    if useSolidHighContrast {
+                        shape.strokeBorder(DesignTokens.controlTrack, lineWidth: 1.5)
+                    } else {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.16), Color.white.opacity(0.05)]
+                                    : [Color.white.opacity(0.92), Color.black.opacity(0.07)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                    }
+                }
+                .allowsHitTesting(false)
             )
             .shadow(
-                color: .black.opacity(colorScheme == .dark ? 0.22 : 0.05),
-                radius: 10,
+                color: useSolidHighContrast ? .clear : .black.opacity(colorScheme == .dark ? 0.22 : 0.05),
+                radius: useSolidHighContrast ? 0 : 10,
                 x: 0,
-                y: 4
+                y: useSolidHighContrast ? 0 : 4
             )
 
             if let footer, !footer.isEmpty {
@@ -625,6 +641,13 @@ struct SettingsPillBadge: View {
     let text: String
     var color: Color = DesignTokens.accentTeal
     var icon: String?
+    var onDarkSurface: Bool = false
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var usesDarkBacking: Bool {
+        onDarkSurface || colorScheme == .dark
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -638,8 +661,14 @@ struct SettingsPillBadge: View {
         .foregroundStyle(color)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule(style: .continuous).fill(color.opacity(0.14)))
-        .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.24), lineWidth: 0.75))
+        .background(
+            Capsule(style: .continuous)
+                .fill(DesignTokens.pillBacking(for: colorScheme, onDarkSurface: onDarkSurface))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(color.opacity(usesDarkBacking ? 0.36 : 0.45), lineWidth: 0.75)
+        )
     }
 }
 
@@ -709,7 +738,7 @@ private struct SettingsUndoBanner: View {
                 onUndo()
             }
             .buttonStyle(.borderedProminent)
-            .tint(DesignTokens.accentTeal)
+            .tint(DesignTokens.ctaTeal)
             .controlSize(.small)
             .keyboardShortcut("z", modifiers: .command)
             .accessibilityLabel("Undo deletion")
