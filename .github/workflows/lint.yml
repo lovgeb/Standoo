@@ -25,13 +25,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run static project verifier
+      - name: Run static project verifier and hygiene checks
         run: |
           if ! python3 -c "import yaml" >/dev/null 2>&1; then
             sudo apt-get update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3-yaml
           fi
-          python3 scripts/verify_project.py --require-yaml
+          python3 scripts/verify_project.py --require-yaml --check-hygiene
 
       - name: Check Bash syntax and ShellCheck
         run: |
@@ -40,30 +40,6 @@ jobs:
 
       - name: Check Python script syntax
         run: python3 -m py_compile scripts/*.py
-
-      - name: Validate YAML and JSON config files
-        run: |
-          python3 - <<'EOF'
-          import json
-          from pathlib import Path
-          import yaml
-
-          yaml_files = [
-              Path("project.yml"),
-              Path(".pre-commit-config.yaml"),
-              Path(".swiftlint.yml"),
-              *sorted(Path(".github/workflows").glob("*.yml")),
-          ]
-          for path in yaml_files:
-              with path.open("r", encoding="utf-8") as fh:
-                  yaml.safe_load(fh)
-              print(f"[OK] Valid YAML: {path}")
-
-          swift_format_path = Path(".swift-format")
-          with swift_format_path.open("r", encoding="utf-8") as fh:
-              json.load(fh)
-          print(f"[OK] Valid JSON: {swift_format_path}")
-          EOF
 
   macos-swift-lint:
     name: SwiftLint & swift-format

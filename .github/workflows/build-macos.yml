@@ -37,14 +37,6 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
-      - name: Cache SwiftPM build directory
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .build
-          key: ${{ runner.os }}-swift510-jammy-spm-${{ hashFiles('Package.swift', 'Sources/StandooCore/**', 'Tests/StandooCoreTests/**') }}
-          restore-keys: |
-            ${{ runner.os }}-swift510-jammy-spm-
-
       - name: Run StandooCore unit tests with coverage
         run: swift test --enable-code-coverage
 
@@ -84,6 +76,7 @@ jobs:
         with:
           name: standoo-core-coverage-lcov
           path: dist/coverage.lcov
+          retention-days: 7
 
   build-and-test:
     name: Build & Package macOS App
@@ -134,14 +127,6 @@ jobs:
           echo "${XCODEGEN_BIN_SHA256}  ${XCODEGEN_BIN}" | shasum -a 256 -c -
           echo "${XCODEGEN_PREFIX}/bin" >> "${GITHUB_PATH}"
           "${XCODEGEN_BIN}" --version
-
-      - name: Cache Xcode DerivedData
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build
-          key: ${{ runner.os }}-deriveddata-${{ hashFiles('project.yml', 'Sources/**', 'Resources/**', 'Tests/**') }}
-          restore-keys: |
-            ${{ runner.os }}-deriveddata-
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -195,6 +180,7 @@ jobs:
             dist/StandooCoreTests.xcresult
             dist/xcodebuild-test.log
           if-no-files-found: warn
+          retention-days: 7
 
       - name: Build and sign Standoo.app (Release)
         run: |
@@ -214,6 +200,7 @@ jobs:
         with:
           name: Standoo-macOS-app
           path: dist/Standoo-macOS.zip
+          retention-days: 14
 
       - name: Upload Standoo.dmg
         if: github.event_name != 'pull_request'
@@ -221,6 +208,7 @@ jobs:
         with:
           name: Standoo-macOS-dmg
           path: dist/Standoo.dmg
+          retention-days: 14
 
       - name: Upload SHA256SUMS.txt
         if: github.event_name != 'pull_request'
@@ -228,3 +216,4 @@ jobs:
         with:
           name: Standoo-macOS-checksums
           path: dist/SHA256SUMS.txt
+          retention-days: 14

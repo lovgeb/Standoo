@@ -31,15 +31,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify project integrity and shell syntax
+      - name: Verify project integrity, hygiene, and shell syntax
         run: |
           python3 -m venv /tmp/verify-venv
           /tmp/verify-venv/bin/pip install --quiet --require-hashes -r scripts/requirements-verify.txt
-          /tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml
+          /tmp/verify-venv/bin/python scripts/verify_project.py --require-yaml --check-hygiene
           bash -n scripts/*.sh
 
       - name: Run ShellCheck (strict)
         run: shellcheck -x scripts/*.sh
+
+      - name: Check Python script syntax
+        run: python3 -m py_compile scripts/*.py
 
   build:
     name: Build & Verify Release Artifacts
@@ -61,8 +64,17 @@ jobs:
           python3 -m venv /tmp/verify-venv
           /tmp/verify-venv/bin/pip install --quiet --require-hashes -r scripts/requirements-verify.txt
 
+      - name: Verify preinstalled SwiftLint and Xcode swift format
+        run: |
+          command -v swiftlint
+          swiftlint version
+          swift format --version
+
       - name: Run SwiftLint (strict)
         run: swiftlint lint --strict
+
+      - name: Run swift format lint (strict)
+        run: swift format lint --strict --recursive Sources Tests Package.swift
 
       - name: Validate release tag against project.yml MARKETING_VERSION
         env:
@@ -134,24 +146,8 @@ jobs:
           echo "${XCODEGEN_PREFIX}/bin" >> "${GITHUB_PATH}"
           "${XCODEGEN_BIN}" --version
 
-      - name: Cache SwiftPM build directory
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-
-
-      - name: Cache Xcode DerivedData
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build
-          key: ${{ runner.os }}-deriveddata-${{ hashFiles('project.yml', 'Sources/**', 'Resources/**', 'Tests/**') }}
-          restore-keys: |
-            ${{ runner.os }}-deriveddata-
-
       - name: Run StandooCore unit tests
-        run: swift test --enable-code-coverage
+        run: swift test
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -205,6 +201,7 @@ jobs:
             dist/StandooCoreTests.xcresult
             dist/xcodebuild-test.log
           if-no-files-found: warn
+          retention-days: 7
 
       - name: Import Developer ID signing certificate (if configured)
         env:
@@ -332,6 +329,7 @@ jobs:
             dist/Standoo.dmg
             dist/Standoo-macOS.zip
             dist/SHA256SUMS.txt
+          retention-days: 7
 
       - name: Clean up temporary signing keychain
         if: always()
