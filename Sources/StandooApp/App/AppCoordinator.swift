@@ -623,17 +623,18 @@ public final class AppCoordinator {
         case .startStandBreak:
             return "Start a stand-up break now."
         case .startCustomBreak(let seconds, let message):
+            let duration = TimeFormatting.formatHumanDuration(seconds)
             if let message, !message.isEmpty {
-                return "Start a custom break for \(seconds)s with message: \"\(message)\""
+                return "Start a custom break for \(duration) with message: \"\(message)\""
             }
-            return "Start a custom break for \(seconds)s."
+            return "Start a custom break for \(duration)."
         case .pause(let seconds):
             if let seconds {
-                return "Pause Standoo for \(seconds)s."
+                return "Pause Standoo for \(TimeFormatting.formatHumanDuration(seconds))."
             }
             return "Pause Standoo indefinitely."
         case .postpone(let seconds):
-            return "Postpone the current or upcoming break by \(seconds)s."
+            return "Postpone the current or upcoming break by \(TimeFormatting.formatHumanDuration(seconds))."
         case .resume:
             return "Resume Standoo."
         case .skip:

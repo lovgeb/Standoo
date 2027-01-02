@@ -19,9 +19,9 @@ public enum LaunchAtLoginStatus: Equatable {
         case .requiresApproval:
             return "Approve Standoo in System Settings → General → Login Items to finish enabling Launch at Login."
         case .notFound:
-            return "macOS could not locate the Standoo app bundle for Login Items registration."
+            return "macOS could not find Standoo in your Applications folder to enable Launch at Login."
         case .unavailableOutsideBundle:
-            return "Launch at Login requires running Standoo from an installed .app bundle (e.g. /Applications/Standoo.app)."
+            return "Move Standoo to your Applications folder to enable Launch at Login."
         }
     }
 }
@@ -33,7 +33,7 @@ public enum LaunchAtLoginError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unavailableOutsideBundle:
-            return "Launch at Login is only available when running Standoo as a packaged .app bundle."
+            return "Move Standoo to your Applications folder to enable Launch at Login."
         case .registrationFailed(let message):
             return "Could not update Launch at Login: \(message)"
         }

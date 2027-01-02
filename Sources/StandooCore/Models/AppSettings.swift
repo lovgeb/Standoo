@@ -769,6 +769,7 @@ public struct AppSettings: Codable, Equatable {
     public var pauseDuringMeetings: Bool
     public var pauseOnCameraOnly: Bool
     public var ignoredMicUIDs: [String]
+    public var ignoredMicNames: [String: String]
     public var excludedMeetingBundleIDs: [String]
     public var pauseDuringVideo: Bool
     public var videoDetectionMode: VideoDetectionMode
@@ -858,6 +859,7 @@ public struct AppSettings: Codable, Equatable {
         pauseDuringMeetings: Bool,
         pauseOnCameraOnly: Bool,
         ignoredMicUIDs: [String],
+        ignoredMicNames: [String: String] = [:],
         excludedMeetingBundleIDs: [String],
         pauseDuringVideo: Bool,
         videoDetectionMode: VideoDetectionMode,
@@ -932,6 +934,7 @@ public struct AppSettings: Codable, Equatable {
         self.pauseDuringMeetings = pauseDuringMeetings
         self.pauseOnCameraOnly = pauseOnCameraOnly
         self.ignoredMicUIDs = ignoredMicUIDs
+        self.ignoredMicNames = ignoredMicNames
         self.excludedMeetingBundleIDs = excludedMeetingBundleIDs
         self.pauseDuringVideo = pauseDuringVideo
         self.videoDetectionMode = videoDetectionMode
@@ -982,7 +985,7 @@ public struct AppSettings: Codable, Equatable {
         case showOvertimeNudge, overtimeNudgeMinutes, autoDismissNotifications, naturalBreakToastDurationSeconds, overtimeNudgeDurationSeconds
         case skipDifficulty, skipDelaySeconds, allowEndBreakEarly, endBreakEarlyRatio, lockMacOnBreakStart
         case dailyPostponeLimit, allowAdvanceSkip, dailyAdvanceSkipLimit
-        case holdWhileTypingOrDragging, pauseDuringMeetings, pauseOnCameraOnly, ignoredMicUIDs, excludedMeetingBundleIDs
+        case holdWhileTypingOrDragging, pauseDuringMeetings, pauseOnCameraOnly, ignoredMicUIDs, ignoredMicNames, excludedMeetingBundleIDs
         case pauseDuringVideo, videoDetectionMode, pauseDuringScreenRecording, excludedRecordingBundleIDs
         case pauseDuringFullscreenGames, pauseDuringCalendarEvents, deepFocusRules, smartPauseCooldownSeconds
         case idlePauseThresholdSeconds, naturalBreakIdleThresholdSeconds, naturalBreakRestartThresholdSeconds, showNaturalBreakToast
@@ -1030,6 +1033,7 @@ public struct AppSettings: Codable, Equatable {
         pauseDuringMeetings: true,
         pauseOnCameraOnly: true,
         ignoredMicUIDs: [],
+        ignoredMicNames: [:],
         excludedMeetingBundleIDs: [],
         pauseDuringVideo: true,
         videoDetectionMode: .foregroundOnly,
@@ -1132,6 +1136,7 @@ extension AppSettings {
         self.pauseDuringMeetings = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringMeetings) ?? d.pauseDuringMeetings
         self.pauseOnCameraOnly = try container.decodeIfPresent(Bool.self, forKey: .pauseOnCameraOnly) ?? d.pauseOnCameraOnly
         self.ignoredMicUIDs = try container.decodeIfPresent([String].self, forKey: .ignoredMicUIDs) ?? d.ignoredMicUIDs
+        self.ignoredMicNames = try container.decodeIfPresent([String: String].self, forKey: .ignoredMicNames) ?? d.ignoredMicNames
         self.excludedMeetingBundleIDs = try container.decodeIfPresent([String].self, forKey: .excludedMeetingBundleIDs) ?? d.excludedMeetingBundleIDs
         self.pauseDuringVideo = try container.decodeIfPresent(Bool.self, forKey: .pauseDuringVideo) ?? d.pauseDuringVideo
         self.videoDetectionMode = try container.decodeIfPresent(VideoDetectionMode.self, forKey: .videoDetectionMode) ?? d.videoDetectionMode

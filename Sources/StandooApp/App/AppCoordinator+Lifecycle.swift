@@ -71,6 +71,19 @@ extension AppCoordinator {
         NSApp.activate()
         guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
 
+        let confirm = NSAlert()
+        confirm.alertStyle = .warning
+        confirm.messageText = "Import Standoo Settings?"
+        confirm.informativeText =
+            "Importing \"\(sourceURL.lastPathComponent)\" will replace your current preferences. "
+            + "Your current settings will be backed up automatically first."
+        confirm.addButton(withTitle: "Cancel")
+        let importButton = confirm.addButton(withTitle: "Import Settings")
+        importButton.hasDestructiveAction = true
+
+        NSApp.activate()
+        guard confirm.runModal() == .alertSecondButtonReturn else { return }
+
         do {
             let result = try settingsStore.importSettings(from: sourceURL)
             var imported = result.settings
@@ -82,10 +95,10 @@ extension AppCoordinator {
                 result.backupURL != nil
                 ? " Your previous settings were backed up automatically."
                 : ""
-            presentLifecycleAlert(
-                style: .informational,
+            presentBackupCompletionAlert(
                 title: "Settings Imported",
-                message: "Your Standoo settings have been restored.\(backupNote)"
+                message: "Your Standoo settings have been restored.\(backupNote)",
+                backupURL: result.backupURL
             )
         } catch {
             presentLifecycleAlert(
@@ -103,11 +116,12 @@ extension AppCoordinator {
         confirm.informativeText =
             "This restores Standoo's default break schedule, wellness reminders, and preferences. "
             + "Your current settings will be backed up automatically first."
-        confirm.addButton(withTitle: "Reset to Defaults")
         confirm.addButton(withTitle: "Cancel")
+        let resetButton = confirm.addButton(withTitle: "Reset to Defaults")
+        resetButton.hasDestructiveAction = true
 
         NSApp.activate()
-        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        guard confirm.runModal() == .alertSecondButtonReturn else { return }
 
         do {
             let result = try settingsStore.resetToDefaults()
@@ -115,12 +129,37 @@ extension AppCoordinator {
             defaults.hasCompletedOnboarding = true
             settings = defaults
             syncPublishedState()
+
+            let backupNote =
+                result.backupURL != nil
+                ? " Your previous settings were backed up automatically."
+                : ""
+            presentBackupCompletionAlert(
+                title: "Settings Reset to Defaults",
+                message: "Standoo's default settings have been restored.\(backupNote)",
+                backupURL: result.backupURL
+            )
         } catch {
             presentLifecycleAlert(
                 style: .warning,
                 title: "Could Not Reset Settings",
                 message: error.localizedDescription
             )
+        }
+    }
+
+    private func presentBackupCompletionAlert(title: String, message: String, backupURL: URL?) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        if backupURL != nil {
+            alert.addButton(withTitle: "Reveal Backup in Finder")
+        }
+        NSApp.activate()
+        if alert.runModal() == .alertSecondButtonReturn, let backupURL {
+            NSWorkspace.shared.activateFileViewerSelecting([backupURL])
         }
     }
 

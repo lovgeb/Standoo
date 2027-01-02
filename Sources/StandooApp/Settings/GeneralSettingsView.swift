@@ -33,14 +33,12 @@ struct GeneralSettingsView: View {
                             }
                         }
                         HStack(spacing: 8) {
-                            Button("Reveal Backup in Finder") {
+                            SettingsActionButton(title: "Reveal Backup in Finder", role: .neutral, size: .compact) {
                                 NSWorkspace.shared.activateFileViewerSelecting([backupURL])
                             }
-                            .controlSize(.small)
-                            Button("Dismiss") {
+                            SettingsActionButton(title: "Dismiss", role: .neutral, size: .compact) {
                                 coordinator.dismissCorruptSettingsNotice()
                             }
-                            .controlSize(.small)
                         }
                     }
                     .padding(.vertical, 8)
@@ -62,10 +60,9 @@ struct GeneralSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Reveal Folder") {
+                        SettingsActionButton(title: "Reveal Folder", role: .neutral, size: .compact) {
                             NSWorkspace.shared.open(SettingsStore.defaultBaseDirectory())
                         }
-                        .controlSize(.small)
                     }
                     .padding(.vertical, 8)
                 }
@@ -93,10 +90,9 @@ struct GeneralSettingsView: View {
                                 .foregroundStyle(DesignTokens.accentAmber)
                             if permissions.launchAtLoginStatus == .requiresApproval {
                                 Spacer()
-                                Button("Open Login Items") {
+                                SettingsActionButton(title: "Open Login Items", role: .neutral, size: .compact) {
                                     permissions.openSystemSettings("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
                                 }
-                                .controlSize(.small)
                             }
                         }
                         .padding(.leading, 38)
@@ -166,14 +162,9 @@ struct GeneralSettingsView: View {
                     icon: "sparkles",
                     iconColor: DesignTokens.accentOrchid
                 ) {
-                    Button("Show Again") {
+                    SettingsActionButton(title: "Show Again", role: .neutral, size: .regular) {
                         coordinator.showOnboarding()
                     }
-                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
                 }
             }
 
@@ -201,14 +192,13 @@ struct GeneralSettingsView: View {
                                 icon: permissions.screenRecordingGranted ? "checkmark.circle.fill" : "circle.dashed"
                             )
                             if !permissions.screenRecordingGranted {
-                                Button("Request Access") {
+                                SettingsActionButton(
+                                    title: "Request Access",
+                                    role: .tinted(DesignTokens.accentTeal),
+                                    size: .compact
+                                ) {
                                     permissions.requestScreenRecordingAccess()
                                 }
-                                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
                             }
                             settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
                         }
@@ -228,14 +218,13 @@ struct GeneralSettingsView: View {
                                 icon: calendarIcon
                             )
                             if permissions.calendarState == .notDetermined {
-                                Button("Grant Access") {
+                                SettingsActionButton(
+                                    title: "Grant Access",
+                                    role: .tinted(DesignTokens.accentTeal),
+                                    size: .compact
+                                ) {
                                     permissions.requestCalendarAccess()
                                 }
-                                .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule(style: .continuous).fill(DesignTokens.accentTeal.opacity(0.16)))
                             }
                             settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
                         }
@@ -256,14 +245,13 @@ struct GeneralSettingsView: View {
                                     icon: automationIcon
                                 )
                                 if permissions.aggregateAutomationState == .denied {
-                                    Button("Retry") {
+                                    SettingsActionButton(
+                                        title: "Retry",
+                                        role: .tinted(DesignTokens.accentAmber),
+                                        size: .compact
+                                    ) {
                                         permissions.retryAutomation()
                                     }
-                                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule(style: .continuous).fill(DesignTokens.accentAmber.opacity(0.18)))
                                 }
                                 settingsOpenButton("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
                             }
@@ -293,20 +281,22 @@ struct GeneralSettingsView: View {
 
             // Local Storage
             SettingsSectionCard("Local Storage") {
-                SettingsRow(
-                    title: "All data stays on your Mac",
-                    subtitle: SettingsStore.defaultBaseDirectory().path,
-                    icon: "internaldrive",
-                    iconColor: DesignTokens.accentIndigo
-                ) {
-                    Button("Reveal in Finder") {
-                        NSWorkspace.shared.open(SettingsStore.defaultBaseDirectory())
+                let storagePath = SettingsStore.defaultBaseDirectory().path
+                let abbreviatedStoragePath = (storagePath as NSString).abbreviatingWithTildeInPath
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsRow(
+                        title: "All data stays on your Mac",
+                        subtitle: abbreviatedStoragePath,
+                        icon: "internaldrive",
+                        iconColor: DesignTokens.accentIndigo
+                    ) {
+                        SettingsActionButton(title: "Reveal in Finder", role: .neutral, size: .regular) {
+                            NSWorkspace.shared.open(SettingsStore.defaultBaseDirectory())
+                        }
                     }
-                    .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+                    TechnicalDetailsDisclosure("Full path: \(storagePath)")
+                        .padding(.leading, 38)
+                        .padding(.bottom, 8)
                 }
 
                 SettingsRowDivider()
@@ -318,33 +308,17 @@ struct GeneralSettingsView: View {
                     iconColor: DesignTokens.accentTeal
                 ) {
                     HStack(spacing: 8) {
-                        Button("Export…") {
+                        SettingsActionButton(title: "Export…", role: .neutral, size: .compact) {
                             coordinator.exportSettingsInteractive()
                         }
-                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
 
-                        Button("Import…") {
+                        SettingsActionButton(title: "Import…", role: .neutral, size: .compact) {
                             coordinator.importSettingsInteractive()
                         }
-                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
 
-                        Button("Reset…", role: .destructive) {
+                        SettingsActionButton(title: "Reset…", role: .destructive, size: .compact) {
                             coordinator.resetSettingsToDefaultsInteractive()
                         }
-                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(DesignTokens.accentCoral)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.accentCoral.opacity(0.14)))
                     }
                 }
             }
@@ -387,31 +361,44 @@ struct GeneralSettingsView: View {
 
                 SettingsRowDivider()
 
-                SettingsRow(
-                    title: "Software Updates",
-                    subtitle: coordinator.updater.statusSummaryText,
-                    icon: "arrow.down.circle",
-                    iconColor: DesignTokens.accentTeal
-                ) {
-                    HStack(spacing: 8) {
-                        if let version = coordinator.updater.availableUpdateVersion {
-                            SettingsPrimaryActionButton(
-                                title: "Download v\(version.description)",
-                                icon: "arrow.down",
+                VStack(alignment: .leading, spacing: 4) {
+                    let updateFailed = coordinator.updater.isFailed
+                    let updateActionTitle =
+                        coordinator.updater.isChecking
+                        ? "Checking…"
+                        : (updateFailed ? "Retry" : "Check for Updates")
+                    SettingsRow(
+                        title: "Software Updates",
+                        subtitle: coordinator.updater.statusSummaryText,
+                        subtitleColor: updateFailed ? DesignTokens.textAmber : .secondary,
+                        icon: updateFailed ? "exclamationmark.triangle.fill" : "arrow.down.circle",
+                        iconColor: updateFailed ? DesignTokens.textAmber : DesignTokens.accentTeal
+                    ) {
+                        HStack(spacing: 8) {
+                            if let version = coordinator.updater.availableUpdateVersion {
+                                SettingsPrimaryActionButton(
+                                    title: "Download v\(version.description)",
+                                    icon: "arrow.down",
+                                    size: .compact
+                                ) {
+                                    coordinator.updater.openAvailableUpdate()
+                                }
+                            }
+                            SettingsActionButton(
+                                title: updateActionTitle,
+                                role: updateFailed ? .tinted(DesignTokens.textAmber) : .neutral,
                                 size: .compact
                             ) {
-                                coordinator.updater.openAvailableUpdate()
+                                coordinator.checkForUpdates(userInitiated: true)
                             }
+                            .disabled(coordinator.updater.isChecking)
                         }
-                        Button(coordinator.updater.isChecking ? "Checking…" : "Check for Updates") {
-                            coordinator.checkForUpdates(userInitiated: true)
-                        }
-                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
-                        .disabled(coordinator.updater.isChecking)
+                    }
+
+                    if updateFailed, let technicalDetails = coordinator.updater.lastFailureTechnicalDetails {
+                        TechnicalDetailsDisclosure("Update check response: \(technicalDetails)")
+                            .padding(.leading, 38)
+                            .padding(.bottom, 8)
                     }
                 }
 
@@ -424,23 +411,13 @@ struct GeneralSettingsView: View {
                     iconColor: DesignTokens.accentIndigo
                 ) {
                     HStack(spacing: 8) {
-                        Button("Export Diagnostics…") {
+                        SettingsActionButton(title: "Export Diagnostics…", role: .neutral, size: .compact) {
                             coordinator.exportDiagnostics()
                         }
-                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
 
-                        Button("Send Feedback…") {
+                        SettingsActionButton(title: "Send Feedback…", role: .neutral, size: .compact) {
                             coordinator.openFeedbackPage()
                         }
-                        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
                     }
                 }
             }
@@ -451,14 +428,9 @@ struct GeneralSettingsView: View {
     }
 
     private func settingsOpenButton(_ urlString: String) -> some View {
-        Button("Open Settings") {
+        SettingsActionButton(title: "Open Settings", role: .neutral, size: .compact) {
             permissions.openSystemSettings(urlString)
         }
-        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: motionPolicy.shouldReduceMotion))
-        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
     }
 
     private var calendarIcon: String {

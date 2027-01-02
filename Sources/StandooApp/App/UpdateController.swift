@@ -16,6 +16,7 @@ public enum UpdateCheckState: Equatable {
 public final class UpdateController {
     public private(set) var state: UpdateCheckState = .idle
     public private(set) var lastCheckedAt: Date?
+    public private(set) var lastFailureTechnicalDetails: String?
 
     @ObservationIgnored private let releasesEndpoint = URL(string: "https://api.github.com/repos/lovgeb/Standoo/releases/latest")!
     @ObservationIgnored private let releasesPageURL = URL(string: "https://github.com/lovgeb/Standoo/releases")!
@@ -57,6 +58,11 @@ public final class UpdateController {
         return false
     }
 
+    public var isFailed: Bool {
+        if case .failed = state { return true }
+        return false
+    }
+
     public var statusSummaryText: String {
         switch state {
         case .idle:
@@ -76,7 +82,9 @@ public final class UpdateController {
     public func checkForUpdates(userInitiated: Bool) async {
         guard !isChecking else { return }
         let previousState = state
+        let previousDetails = lastFailureTechnicalDetails
         state = .checking
+        lastFailureTechnicalDetails = nil
 
         var request = URLRequest(url: releasesEndpoint)
         request.timeoutInterval = 15
@@ -105,18 +113,15 @@ public final class UpdateController {
                 return
             }
 
-            if http.statusCode == 404 {
-                state = .upToDate(checkedAt: now)
-                return
-            }
-
             if http.statusCode == 403 || http.statusCode == 429 {
+                lastFailureTechnicalDetails = "HTTP \(http.statusCode)"
                 state = .failed("Update check is temporarily rate-limited. Try again later.")
                 return
             }
 
             guard (200...299).contains(http.statusCode) else {
-                state = .failed("Could not check for updates (HTTP \(http.statusCode)).")
+                lastFailureTechnicalDetails = "HTTP \(http.statusCode)"
+                state = .failed("Could not check for updates right now. Try again later.")
                 return
             }
 
@@ -147,6 +152,7 @@ public final class UpdateController {
                 }
             } else {
                 state = previousState
+                lastFailureTechnicalDetails = previousDetails
             }
         }
     }

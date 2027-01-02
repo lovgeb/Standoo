@@ -39,4 +39,45 @@ public enum TimeFormatting {
             return "\(sec)s"
         }
     }
+
+    public static func formatMinutes(_ minutes: Int) -> String {
+        "\(max(0, minutes)) min"
+    }
+
+    public static func formatSeconds(_ seconds: Int) -> String {
+        "\(max(0, seconds)) sec"
+    }
+
+    public static func formatSettingsDuration(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s >= 60 {
+            let mins = s / 60
+            let rem = s % 60
+            return rem == 0 ? "\(mins) min" : "\(mins) min \(rem) sec"
+        }
+        return "\(s) sec"
+    }
+
+    public static func formatCount(_ count: Int, singular: String, plural: String? = nil) -> String {
+        let noun = count == 1 ? singular : (plural ?? "\(singular)s")
+        return "\(count) \(noun)"
+    }
+
+    public static func formatHumanDuration(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        let hours = s / 3600
+        let minutes = (s % 3600) / 60
+        let secs = s % 60
+        var parts: [String] = []
+        if hours > 0 {
+            parts.append(formatCount(hours, singular: "hour"))
+        }
+        if minutes > 0 {
+            parts.append(formatCount(minutes, singular: "minute"))
+        }
+        if secs > 0 || parts.isEmpty {
+            parts.append(formatCount(secs, singular: "second"))
+        }
+        return parts.joined(separator: " ")
+    }
 }

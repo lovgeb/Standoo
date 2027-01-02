@@ -129,7 +129,10 @@ struct SettingsRootView: View {
     }
 
     private var sidebarFooter: some View {
-        let score = coordinator.currentScore.totalScore
+        let display = ScreenScoreDisplayState(
+            score: coordinator.currentScore,
+            completedBreaksToday: coordinator.todayCompletedBreaks
+        )
         return Button {
             coordinator.selectedSettingsTab = .stats
         } label: {
@@ -138,10 +141,10 @@ struct SettingsRootView: View {
                     Circle()
                         .stroke(Color.primary.opacity(0.10), lineWidth: 2.5)
                     Circle()
-                        .trim(from: 0, to: CGFloat(max(0, min(100, score))) / 100.0)
-                        .stroke(DesignTokens.scoreColor(for: score), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .trim(from: 0, to: display.ringProgress)
+                        .stroke(display.ringTint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Text("\(score)")
+                    Text(display.scoreText)
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .monospacedDigit()
                 }
@@ -150,7 +153,7 @@ struct SettingsRootView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Screen Score")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    Text("\(coordinator.todayCompletedBreaks) breaks today")
+                    Text(display.breaksTodayText)
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -174,7 +177,7 @@ struct SettingsRootView: View {
         }
         .buttonStyle(.pressShrink(scale: 0.96, reduceMotion: a11y.isReduceMotionEnabled))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Screen Score \(score), \(coordinator.todayCompletedBreaks) breaks today")
+        .accessibilityLabel(display.accessibilitySummary)
         .accessibilityAddTraits(.isButton)
     }
 
@@ -283,11 +286,7 @@ struct SettingsRootView: View {
     @ViewBuilder
     private var detailBackdrop: some View {
         ZStack {
-            if colorScheme == .dark {
-                Color(red: 0.085, green: 0.092, blue: 0.112)
-            } else {
-                Color(red: 0.955, green: 0.962, blue: 0.975)
-            }
+            DesignTokens.settingsDetailBackdrop
 
             // Very calm peripheral corner ambient washes
             RadialGradient(
@@ -514,6 +513,7 @@ struct SettingsRowDivider: View {
 struct SettingsRow<Control: View>: View {
     let title: String
     var subtitle: String?
+    var subtitleColor: Color = .secondary
     var icon: String?
     var iconColor: Color = DesignTokens.accentTeal
     @ViewBuilder let control: () -> Control
@@ -530,7 +530,7 @@ struct SettingsRow<Control: View>: View {
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(subtitleColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -674,7 +674,7 @@ final class SettingsUndoBuffer {
         dismissTask = nil
         current = nil
         pending.restore()
-        AccessibilityAnnouncer.shared.announce("Restored deleted item.", priority: .high)
+        AccessibilityAnnouncer.shared.announce("Undid change.", priority: .high)
     }
 
     func dismiss() {
@@ -712,7 +712,7 @@ private struct SettingsUndoBanner: View {
             .tint(DesignTokens.accentTeal)
             .controlSize(.small)
             .keyboardShortcut("z", modifiers: .command)
-            .accessibilityLabel("Undo deletion")
+            .accessibilityLabel("Undo change")
 
             AccessibleIconButton(
                 accessibilityLabel: "Dismiss undo banner",
@@ -853,5 +853,185 @@ struct SettingsEmptyStateCard: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 26)
         .padding(.horizontal, 16)
+    }
+}
+
+struct SettingsActionButton: View {
+    enum Role {
+        case neutral
+        case tinted(Color = DesignTokens.accentTeal)
+        case destructive
+    }
+
+    enum Size {
+        case regular
+        case compact
+    }
+
+    let title: String
+    var icon: String?
+    var role: Role = .neutral
+    var size: Size = .compact
+    var accessibilityLabel: String?
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    private let a11y = AccessibilityMotionMonitor.shared
+
+    private var buttonRole: ButtonRole? {
+        if case .destructive = role {
+            return .destructive
+        }
+        return nil
+    }
+
+    private var foregroundColor: Color {
+        switch role {
+        case .neutral:
+            return .primary
+        case .tinted(let tint):
+            return tint
+        case .destructive:
+            return DesignTokens.accentCoral
+        }
+    }
+
+    private var backgroundFill: Color {
+        switch role {
+        case .neutral:
+            return DesignTokens.subtleSurface(for: colorScheme)
+        case .tinted(let tint):
+            return tint.opacity(0.16)
+        case .destructive:
+            return DesignTokens.accentCoral.opacity(0.14)
+        }
+    }
+
+    var body: some View {
+        Button(role: buttonRole, action: action) {
+            HStack(spacing: 5) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: size == .regular ? 10.5 : 9.5, weight: .bold))
+                        .decorativeAccessibilityHidden()
+                }
+                Text(title)
+                    .font(.system(size: size == .regular ? 12 : 11.5, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, size == .regular ? 12 : 10)
+            .padding(.vertical, size == .regular ? 6 : 5)
+            .background(Capsule(style: .continuous).fill(backgroundFill))
+            .minimumHitTarget(minSize: 24)
+        }
+        .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
+        .accessibilityLabel(accessibilityLabel ?? title)
+    }
+}
+
+struct SettingsCompactStepper: View {
+    enum Style {
+        case field
+        case inlineCapsule
+    }
+
+    let label: String
+    var prefix: String?
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 1
+    var style: Style = .field
+    var formatValue: (Int) -> String = { "\($0)" }
+
+    @Environment(\.colorScheme) private var colorScheme
+    private let a11y = AccessibilityMotionMonitor.shared
+
+    private var isAtLowerBound: Bool {
+        value <= range.lowerBound
+    }
+
+    private var isAtUpperBound: Bool {
+        value >= range.upperBound
+    }
+
+    var body: some View {
+        switch style {
+        case .field:
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    decrementButton
+                    Spacer(minLength: 4)
+                    valueText
+                    Spacer(minLength: 4)
+                    incrementButton
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(DesignTokens.subtleSurface(for: colorScheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75)
+                )
+            }
+            .frame(maxWidth: .infinity)
+        case .inlineCapsule:
+            HStack(spacing: 4) {
+                if let prefix, !prefix.isEmpty {
+                    Text(prefix)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                decrementButton
+                valueText
+                    .frame(minWidth: 44)
+                incrementButton
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule(style: .continuous).fill(DesignTokens.subtleSurface(for: colorScheme)))
+            .overlay(Capsule(style: .continuous).strokeBorder(DesignTokens.hairlineBorder(for: colorScheme), lineWidth: 0.75))
+        }
+    }
+
+    private var valueText: some View {
+        Text(formatValue(value))
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .contentTransition(a11y.isReduceMotionEnabled ? .identity : .numericText())
+            .animation(a11y.isReduceMotionEnabled ? nil : MotionTokens.editorOption, value: value)
+    }
+
+    private var decrementButton: some View {
+        Button {
+            value = max(range.lowerBound, value - step)
+        } label: {
+            Image(systemName: "minus")
+                .font(.system(size: 9.5, weight: .bold))
+                .minimumHitTarget(minSize: 24)
+        }
+        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+        .disabled(isAtLowerBound)
+        .opacity(isAtLowerBound ? 0.35 : 1.0)
+        .accessibilityLabel("Decrease \(label)")
+    }
+
+    private var incrementButton: some View {
+        Button {
+            value = min(range.upperBound, value + step)
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 9.5, weight: .bold))
+                .minimumHitTarget(minSize: 24)
+        }
+        .buttonStyle(AccessibleCardButtonStyle(cornerRadius: 6))
+        .disabled(isAtUpperBound)
+        .opacity(isAtUpperBound ? 0.35 : 1.0)
+        .accessibilityLabel("Increase \(label)")
     }
 }

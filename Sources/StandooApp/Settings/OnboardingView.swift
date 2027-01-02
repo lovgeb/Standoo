@@ -374,7 +374,7 @@ struct OnboardingView: View {
                     staggerStep: 0.025
                 )
                 .accessibilityFocused($isStepHeadingFocused)
-                Text("Select any card to focus it, toggle it on or off, and hear its phase-locked cue.")
+                Text("Select any card to focus it, toggle it on or off, and hear its gentle chime.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
             }
@@ -579,7 +579,7 @@ struct OnboardingView: View {
                     staggerStep: 0.025
                 )
                 .accessibilityFocused($isStepHeadingFocused)
-                Text("Switch between full atmospheric shaders and tactile Split\u{2011}the\u{2011}Screen textures anytime.")
+                Text("Switch between calming full-screen backgrounds and tactile Split\u{2011}the\u{2011}Screen views anytime.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Color.white.opacity(0.72))
             }

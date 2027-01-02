@@ -408,12 +408,13 @@ struct BreakScreenSettingsView: View {
             Spacer(minLength: 8)
 
             if !granted {
-                Button("Request Access") {
+                SettingsActionButton(
+                    title: "Request Access",
+                    role: .tinted(DesignTokens.accentTeal),
+                    size: .compact
+                ) {
                     permissions.requestScreenRecordingAccess()
                 }
-                .controlSize(.small)
-                .buttonStyle(.borderedProminent)
-                .tint(DesignTokens.accentTeal)
             }
         }
         .padding(10)
@@ -460,7 +461,7 @@ struct BreakScreenSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     SettingsIconBadge(symbol: icon, color: color, size: 22, isActive: true)
-                    Text("\(count) prompts")
+                    Text(TimeFormatting.formatCount(count, singular: "prompt"))
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                     Spacer()

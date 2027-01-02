@@ -8,6 +8,7 @@ struct SoundsAndShortcutsSettingsView: View {
     @Bindable var coordinator: AppCoordinator
     private let a11y = AccessibilityMotionMonitor.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(SettingsUndoBuffer.self) private var undoBuffer: SettingsUndoBuffer?
     @State private var recorder = NativeShortcutRecorder()
     @State private var validationErrors: [HotKeySlot: String] = [:]
 
@@ -69,7 +70,7 @@ struct SoundsAndShortcutsSettingsView: View {
             // Wellness Cue Preview Bar
             SettingsSectionCard("Preview Wellness Sounds") {
                 HStack(spacing: 10) {
-                    cueButton(label: "Blink", icon: "eye", color: Color(red: 0.91, green: 0.43, blue: 0.56), cue: .blink)
+                    cueButton(label: "Blink", icon: "eye", color: DesignTokens.accentMagenta, cue: .blink)
                     cueButton(label: "Posture", icon: "figure.seated.side", color: DesignTokens.accentOrchid, cue: .posture)
                     cueButton(label: "Stand-Up", icon: "figure.stand", color: DesignTokens.accentWarmAmber, cue: .standUp)
                     cueButton(label: "Unfold", icon: "sparkles", color: DesignTokens.accentIndigo, cue: .customUnfold)
@@ -87,7 +88,13 @@ struct SoundsAndShortcutsSettingsView: View {
                     Button("Reset All Defaults") {
                         stopRecording()
                         validationErrors.removeAll()
+                        let previousHotKeys = coordinator.settings.hotKeys
                         coordinator.settings.hotKeys = .default
+                        if previousHotKeys != .default {
+                            undoBuffer?.register(message: "Reset all shortcuts to defaults") {
+                                coordinator.settings.hotKeys = previousHotKeys
+                            }
+                        }
                     }
                     .buttonStyle(.pressShrink(scale: 0.95, reduceMotion: a11y.isReduceMotionEnabled))
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))

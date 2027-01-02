@@ -97,5 +97,30 @@ final class AppSettingsMigrationTests: XCTestCase {
         XCTAssertFalse(defaults.hasCompletedOnboarding)
         XCTAssertFalse(defaults.automaticallyCheckForUpdates)
         XCTAssertNil(defaults.lastUpdateCheckTimestamp)
+        XCTAssertTrue(defaults.ignoredMicNames.isEmpty)
+    }
+
+    func testIgnoredMicNamesDecodesEmptyWhenMissingAndRoundTripsWhenPopulated() throws {
+        var settings = AppSettings.default
+        settings.ignoredMicUIDs = ["BuiltInMicrophoneDevice", "AppleUSBAudioEngine:Shure:MV7:1234"]
+        settings.ignoredMicNames = [
+            "BuiltInMicrophoneDevice": "MacBook Pro Microphone",
+            "AppleUSBAudioEngine:Shure:MV7:1234": "Shure MV7"
+        ]
+
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        XCTAssertEqual(decoded.ignoredMicUIDs, settings.ignoredMicUIDs)
+        XCTAssertEqual(decoded.ignoredMicNames, settings.ignoredMicNames)
+
+        // Simulate legacy JSON written before ignoredMicNames existed
+        var jsonObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        )
+        jsonObject.removeValue(forKey: "ignoredMicNames")
+        let legacyData = try JSONSerialization.data(withJSONObject: jsonObject)
+        let legacyDecoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+        XCTAssertEqual(legacyDecoded.ignoredMicUIDs, settings.ignoredMicUIDs)
+        XCTAssertTrue(legacyDecoded.ignoredMicNames.isEmpty)
     }
 }

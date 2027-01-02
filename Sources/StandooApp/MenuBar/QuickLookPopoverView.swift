@@ -383,7 +383,10 @@ struct QuickLookPopoverView: View {
 
     private var scoreSparklineStrip: some View {
         let score = coordinator.currentScore
-        let scoreTint = score.hasActivity ? DesignTokens.scoreColor(for: score.totalScore) : Color.secondary
+        let display = ScreenScoreDisplayState(
+            score: score,
+            completedBreaksToday: coordinator.todayCompletedBreaks
+        )
         let recentScores = sevenDayScoreValues
 
         return HStack(spacing: 12) {
@@ -391,10 +394,10 @@ struct QuickLookPopoverView: View {
                 Circle()
                     .stroke(Color.primary.opacity(0.12), lineWidth: 4.5)
                 Circle()
-                    .trim(from: 0, to: score.hasActivity ? CGFloat(score.totalScore) / 100.0 : 0)
-                    .stroke(scoreTint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+                    .trim(from: 0, to: display.ringProgress)
+                    .stroke(display.ringTint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Text(score.hasActivity ? "\(score.totalScore)" : "--")
+                Text(display.scoreText)
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
                     .monospacedDigit()
             }
@@ -407,7 +410,7 @@ struct QuickLookPopoverView: View {
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     Text(score.gradeLabel)
                         .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(scoreTint)
+                        .foregroundStyle(display.ringTint)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(
@@ -416,7 +419,7 @@ struct QuickLookPopoverView: View {
                         )
                         .overlay(
                             Capsule(style: .continuous)
-                                .strokeBorder(scoreTint.opacity(0.45), lineWidth: 0.75)
+                                .strokeBorder(display.ringTint.opacity(0.45), lineWidth: 0.75)
                         )
                 }
                 HStack(spacing: 6) {

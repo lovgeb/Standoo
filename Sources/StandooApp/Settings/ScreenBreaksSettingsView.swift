@@ -64,16 +64,16 @@ struct ScreenBreaksSettingsView: View {
                     subtitle: "Time between eye breaks.",
                     value: $coordinator.settings.workIntervalMinutes,
                     range: 5...120,
-                    formatValue: { "\($0) min" }
+                    formatValue: { TimeFormatting.formatMinutes($0) }
                 )
                 SettingsRowDivider()
                 SettingsStepperRow(
                     title: "Short eye break",
-                    subtitle: "Follow the 20-20-20 rule to relax accommodation.",
+                    subtitle: "Follow the 20-20-20 rule to give your eyes a quick rest.",
                     value: $coordinator.settings.shortBreakSeconds,
                     range: 10...180,
                     step: 5,
-                    formatValue: { "\($0) sec" }
+                    formatValue: { TimeFormatting.formatSeconds($0) }
                 )
                 SettingsRowDivider()
                 SettingsToggleRow(
@@ -99,7 +99,7 @@ struct ScreenBreaksSettingsView: View {
                             set: { coordinator.settings.standBreakSeconds = $0 * 60 }
                         ),
                         range: 1...15,
-                        formatValue: { "\($0) min" }
+                        formatValue: { TimeFormatting.formatMinutes($0) }
                     )
                 }
                 SettingsRowDivider()
@@ -126,7 +126,7 @@ struct ScreenBreaksSettingsView: View {
                             set: { coordinator.settings.longBreakSeconds = $0 * 60 }
                         ),
                         range: 1...30,
-                        formatValue: { "\($0) min" }
+                        formatValue: { TimeFormatting.formatMinutes($0) }
                     )
                 }
             }
@@ -147,7 +147,7 @@ struct ScreenBreaksSettingsView: View {
                         value: $coordinator.settings.preBreakWarningSeconds,
                         range: 15...180,
                         step: 15,
-                        formatValue: { "\($0)s" }
+                        formatValue: { TimeFormatting.formatSeconds($0) }
                     )
                     if coordinator.settings.autoDismissNotifications {
                         SettingsRowDivider()
@@ -156,7 +156,7 @@ struct ScreenBreaksSettingsView: View {
                             value: $coordinator.settings.preBreakVisibleSeconds,
                             range: 5...100,
                             step: 5,
-                            formatValue: { "\($0)s" }
+                            formatValue: { TimeFormatting.formatSeconds($0) }
                         )
                     }
                 }
@@ -183,7 +183,7 @@ struct ScreenBreaksSettingsView: View {
                         value: $coordinator.settings.overtimeNudgeMinutes,
                         range: 5...45,
                         step: 5,
-                        formatValue: { "+\($0) min" }
+                        formatValue: { "+\(TimeFormatting.formatMinutes($0))" }
                     )
                     if coordinator.settings.autoDismissNotifications {
                         SettingsRowDivider()
@@ -192,7 +192,7 @@ struct ScreenBreaksSettingsView: View {
                             value: $coordinator.settings.overtimeNudgeDurationSeconds,
                             range: 9...90,
                             step: 9,
-                            formatValue: { "\($0)s" }
+                            formatValue: { TimeFormatting.formatSeconds($0) }
                         )
                     }
                 }
@@ -211,7 +211,7 @@ struct ScreenBreaksSettingsView: View {
                         value: $coordinator.settings.naturalBreakToastDurationSeconds,
                         range: 8...80,
                         step: 8,
-                        formatValue: { "\($0)s" }
+                        formatValue: { TimeFormatting.formatSeconds($0) }
                     )
                 }
             }
@@ -266,7 +266,7 @@ struct ScreenBreaksSettingsView: View {
                             title: "Mindful skip unlock delay",
                             value: $coordinator.settings.skipDelaySeconds,
                             range: 2...30,
-                            formatValue: { "\($0)s" }
+                            formatValue: { TimeFormatting.formatSeconds($0) }
                         )
                     }
 
