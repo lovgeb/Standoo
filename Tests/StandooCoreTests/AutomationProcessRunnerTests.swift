@@ -187,4 +187,39 @@ final class AutomationProcessRunnerTests: XCTestCase {
         wait(for: [fastExp, slowExp], timeout: 3.0)
         XCTAssertTrue(fastCompletedBeforeSlow)
     }
+
+    func testDrainAvailableNonBlockingPipeReadsTruncationLimitsAndEmptyPipe() throws {
+        let pipe = Pipe()
+        let readHandle = pipe.fileHandleForReading
+        let writeHandle = pipe.fileHandleForWriting
+        defer {
+            try? readHandle.close()
+            try? writeHandle.close()
+        }
+
+        // Empty open pipe returns immediately without blocking
+        let start = Date()
+        let emptyResult = AutomationProcessRunner.drainAvailableNonBlocking(from: readHandle, maxBytes: 1024)
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertTrue(emptyResult.isEmpty)
+        XCTAssertLessThan(elapsed, 0.5)
+
+        // Normal read drains written payload
+        let greeting = Data("hello pipe".utf8)
+        writeHandle.write(greeting)
+        let drained = AutomationProcessRunner.drainAvailableNonBlocking(from: readHandle, maxBytes: 1024)
+        XCTAssertEqual(drained, greeting)
+
+        // Non-positive limits return empty data without consuming queued bytes
+        let payload = Data("0123456789ABCDEF".utf8)
+        writeHandle.write(payload)
+        XCTAssertTrue(AutomationProcessRunner.drainAvailableNonBlocking(from: readHandle, maxBytes: 0).isEmpty)
+        XCTAssertTrue(AutomationProcessRunner.drainAvailableNonBlocking(from: readHandle, maxBytes: -10).isEmpty)
+
+        // maxBytes truncates read and leaves remaining bytes available
+        let truncated = AutomationProcessRunner.drainAvailableNonBlocking(from: readHandle, maxBytes: 6)
+        XCTAssertEqual(truncated, Data("012345".utf8))
+        let remainder = AutomationProcessRunner.drainAvailableNonBlocking(from: readHandle, maxBytes: 1024)
+        XCTAssertEqual(remainder, Data("6789ABCDEF".utf8))
+    }
 }

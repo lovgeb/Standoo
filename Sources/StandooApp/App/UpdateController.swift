@@ -152,7 +152,10 @@ public final class UpdateController {
     }
 
     public func openAvailableUpdate() {
-        NSWorkspace.shared.open(availableUpdateURL ?? releasesPageURL)
+        let validatedURL = availableUpdateURL.flatMap {
+            ReleaseUpdateEvaluator.validatedReleaseURL(from: $0.absoluteString)
+        }
+        NSWorkspace.shared.open(validatedURL ?? releasesPageURL)
     }
 
     public func feedbackURL() -> URL {

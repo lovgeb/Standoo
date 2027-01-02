@@ -82,11 +82,32 @@ extension AppCoordinator {
                 result.backupURL != nil
                 ? " Your previous settings were backed up automatically."
                 : ""
-            presentLifecycleAlert(
-                style: .informational,
-                title: "Settings Imported",
-                message: "Your Standoo settings have been restored.\(backupNote)"
-            )
+            if result.disabledAutomationsCount > 0 || result.didResetURLSchemeGuards {
+                var notices: [String] = []
+                if result.disabledAutomationsCount > 0 {
+                    let count = result.disabledAutomationsCount
+                    let noun = count == 1 ? "automation was" : "automations were"
+                    notices.append(
+                        "\(count) imported \(noun) disabled for safety. Review and re-enable them manually in Settings > Automations."
+                    )
+                }
+                if result.didResetURLSchemeGuards {
+                    notices.append(
+                        "URL scheme control guards were reset to safe defaults (URL scheme control disabled and confirmation required for privileged actions)."
+                    )
+                }
+                presentLifecycleAlert(
+                    style: .warning,
+                    title: "Settings Imported with Security Restrictions",
+                    message: "Your Standoo settings have been restored.\(backupNote)\n\n" + notices.joined(separator: "\n")
+                )
+            } else {
+                presentLifecycleAlert(
+                    style: .informational,
+                    title: "Settings Imported",
+                    message: "Your Standoo settings have been restored.\(backupNote)"
+                )
+            }
         } catch {
             presentLifecycleAlert(
                 style: .warning,

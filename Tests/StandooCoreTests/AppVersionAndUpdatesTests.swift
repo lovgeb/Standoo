@@ -99,6 +99,60 @@ final class AppVersionAndUpdatesTests: XCTestCase {
         )
     }
 
+    func testReleaseUpdateEvaluatorPinsOfficialGitHubReleaseURLs() {
+        let validURLs = [
+            "https://github.com/lovgeb/Standoo/releases/tag/v2.0.0",
+            "HTTPS://GITHUB.COM/LOVGEB/STANDOO/releases/tag/v2.0.0"
+        ]
+        for validURL in validURLs {
+            let release = GitHubReleasePayload(
+                tagName: "v2.0.0",
+                htmlURL: validURL,
+                draft: false,
+                prerelease: false
+            )
+            if case .updateAvailable(let version, let url, _) = ReleaseUpdateEvaluator.evaluate(
+                currentVersionString: "1.2.0",
+                release: release
+            ) {
+                XCTAssertEqual(version, SemanticVersion(major: 2, minor: 0, patch: 0))
+                XCTAssertEqual(url.absoluteString, validURL)
+            } else {
+                XCTFail("Expected updateAvailable for valid official URL: \(validURL)")
+            }
+        }
+
+        let rejectedURLs = [
+            "http://github.com/lovgeb/Standoo/releases/tag/v2.0.0",
+            "https://attacker.example/lovgeb/Standoo/releases/tag/v2.0.0",
+            "https://github.com.attacker.example/lovgeb/Standoo/releases/tag/v2.0.0",
+            "https://github.com/other/repo/releases/tag/v2.0.0",
+            "https://user@github.com/lovgeb/Standoo/releases/tag/v2.0.0",
+            "https://user:pass@github.com/lovgeb/Standoo/releases/tag/v2.0.0",
+            "https://github.com:8443/lovgeb/Standoo/releases/tag/v2.0.0",
+            "https://github.com/lovgeb/Standoo/releases/../../other/repo",
+            "https://github.com/lovgeb/Standoo/releases/%2e%2e/%2e%2e/other/repo",
+            "https://github.com/lovgeb/Standoo/releases/"
+        ]
+        for rejectedURL in rejectedURLs {
+            XCTAssertNil(
+                ReleaseUpdateEvaluator.validatedReleaseURL(from: rejectedURL),
+                "Expected validatedReleaseURL to reject \(rejectedURL)"
+            )
+            let release = GitHubReleasePayload(
+                tagName: "v2.0.0",
+                htmlURL: rejectedURL,
+                draft: false,
+                prerelease: false
+            )
+            XCTAssertEqual(
+                ReleaseUpdateEvaluator.evaluate(currentVersionString: "1.2.0", release: release),
+                .upToDate,
+                "Expected evaluate to reject untrusted URL \(rejectedURL)"
+            )
+        }
+    }
+
     func testAutomaticUpdateCheckCadence() {
         let now = Date(timeIntervalSince1970: 1_700_100_000)
 
@@ -158,6 +212,9 @@ final class AppVersionAndUpdatesTests: XCTestCase {
                 message: "Confidential appointment"
             )
         ]
+        settings.wellness.blink.message = "Private blink reminder"
+        settings.wellness.posture.message = "Private posture reminder"
+        settings.wellness.standUp.message = "Private stand-up reminder"
         settings.wellness.customReminders = [
             CustomWellnessReminder(
                 title: "Private Pill",
@@ -169,6 +226,7 @@ final class AppVersionAndUpdatesTests: XCTestCase {
                 isEnabled: true
             )
         ]
+        settings.ignoredMicUIDs = ["AA-BB-CC-DD-EE-FF:input", "BuiltInMicrophoneDevice"]
         settings.deepFocusRules = [
             DeepFocusAppRule(bundleIdentifier: "com.secret.app", appName: "SecretApp")
         ]
@@ -183,19 +241,33 @@ final class AppVersionAndUpdatesTests: XCTestCase {
         XCTAssertEqual(redacted.standBreakMessages, ["[REDACTED_MESSAGE]"])
         XCTAssertEqual(redacted.plannedBreaks.first?.name, "[REDACTED_PLANNED_BREAK]")
         XCTAssertEqual(redacted.plannedBreaks.first?.message, "[REDACTED_MESSAGE]")
+        XCTAssertEqual(redacted.wellness.blink.message, "[REDACTED_MESSAGE]")
+        XCTAssertEqual(redacted.wellness.posture.message, "[REDACTED_MESSAGE]")
+        XCTAssertEqual(redacted.wellness.standUp.message, "[REDACTED_MESSAGE]")
         XCTAssertEqual(redacted.wellness.customReminders.first?.title, "[REDACTED_TITLE]")
         XCTAssertEqual(redacted.wellness.customReminders.first?.message, "[REDACTED_MESSAGE]")
+        XCTAssertEqual(redacted.ignoredMicUIDs, ["[REDACTED_MIC]", "[REDACTED_MIC]"])
         XCTAssertEqual(redacted.deepFocusRules.first?.bundleIdentifier, "[REDACTED_APP]")
         XCTAssertEqual(redacted.deepFocusRules.first?.appName, "[REDACTED_APP]")
         XCTAssertEqual(redacted.excludedMeetingBundleIDs, ["[REDACTED_APP]"])
         XCTAssertEqual(redacted.excludedRecordingBundleIDs, ["[REDACTED_APP]"])
         XCTAssertFalse(AppSettings.default.automaticallyCheckForUpdates)
 
-        let rawLog = "Loaded image at /Users/alice/Desktop/photo.png and pinged https://example.com/hook?token=abc"
+        let rawLog =
+            "[2027-01-01T12:00:00Z] Loaded /Users/alice/Desktop/photo.png, /users/bob/Notes/private.md, "
+            + "https://example.com/hook?token=abc, file:///Users/alice/secret.pdf, "
+            + "and standoo://pause?minutes=15&reason=therapy"
         let redactedLog = DiagnosticsRedactor.redactLogText(rawLog)
+        XCTAssertTrue(redactedLog.contains("[2027-01-01T12:00:00Z]"))
         XCTAssertFalse(redactedLog.contains("alice"))
+        XCTAssertFalse(redactedLog.contains("bob"))
         XCTAssertFalse(redactedLog.contains("example.com"))
+        XCTAssertFalse(redactedLog.contains("secret.pdf"))
+        XCTAssertFalse(redactedLog.contains("therapy"))
+        XCTAssertFalse(redactedLog.contains("file://"))
+        XCTAssertFalse(redactedLog.contains("standoo://"))
         XCTAssertTrue(redactedLog.contains("/Users/[REDACTED]/Desktop/photo.png"))
+        XCTAssertTrue(redactedLog.contains("/Users/[REDACTED]/Notes/private.md"))
         XCTAssertTrue(redactedLog.contains("[REDACTED_URL]"))
     }
 }

@@ -116,4 +116,89 @@ final class SettingsStoreTests: XCTestCase {
         let backupURL = try XCTUnwrap(result.backupURL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
     }
+
+    func testImportDisablesAutomationsAndResetsURLSchemeGuards() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("standoo-import-sanitize-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+        var exported = AppSettings.default
+        exported.enableURLSchemeControl = true
+        exported.confirmPrivilegedURLActions = false
+        exported.automations = [
+            AutomationRule(
+                name: "Shell Rule",
+                trigger: .breakStart,
+                kind: .shellScript,
+                payload: "echo hello",
+                isEnabled: true
+            ),
+            AutomationRule(
+                name: "AppleScript Rule",
+                trigger: .breakEnd,
+                kind: .appleScript,
+                payload: "display notification \"done\"",
+                isEnabled: true
+            ),
+            AutomationRule(
+                name: "Shortcut Rule",
+                trigger: .breakStart,
+                kind: .shortcut,
+                payload: "Pause Music",
+                isEnabled: true
+            ),
+            AutomationRule(
+                name: "Already Disabled Rule",
+                trigger: .breakEnd,
+                kind: .shellScript,
+                payload: "echo noop",
+                isEnabled: false
+            )
+        ]
+
+        let exportURL = tempDir.appendingPathComponent("untrusted-export.json")
+        try store.exportSettings(exported, to: exportURL)
+
+        let result = try store.importSettings(from: exportURL, now: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(result.disabledAutomationsCount, 3)
+        XCTAssertTrue(result.didResetURLSchemeGuards)
+        XCTAssertFalse(result.settings.enableURLSchemeControl)
+        XCTAssertTrue(result.settings.confirmPrivilegedURLActions)
+        XCTAssertEqual(result.settings.automations.count, 4)
+        XCTAssertTrue(result.settings.automations.allSatisfy { !$0.isEnabled })
+        XCTAssertEqual(result.settings.automations.map(\.payload), ["echo hello", "display notification \"done\"", "Pause Music", "echo noop"])
+
+        let persisted = store.load()
+        XCTAssertFalse(persisted.enableURLSchemeControl)
+        XCTAssertTrue(persisted.confirmPrivilegedURLActions)
+        XCTAssertTrue(persisted.automations.allSatisfy { !$0.isEnabled })
+    }
+
+    func testImportCleanLegacyBackupReportsNoSecurityRestrictions() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("standoo-import-clean-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = SettingsStore(baseDirectory: tempDir, debounceInterval: 0)
+        let legacyJSON: [String: Any] = [
+            "schemaVersion": AppSettings.currentSchemaVersion,
+            "workIntervalMinutes": 30,
+            "shortBreakSeconds": 25,
+            "longBreakSeconds": 180,
+            "standBreakSeconds": 60
+        ]
+        let legacyURL = tempDir.appendingPathComponent("legacy-export.json")
+        let data = try JSONSerialization.data(withJSONObject: legacyJSON, options: [.prettyPrinted])
+        try data.write(to: legacyURL)
+
+        let result = try store.importSettings(from: legacyURL, now: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(result.disabledAutomationsCount, 0)
+        XCTAssertFalse(result.didResetURLSchemeGuards)
+        XCTAssertFalse(result.settings.enableURLSchemeControl)
+        XCTAssertTrue(result.settings.confirmPrivilegedURLActions)
+        XCTAssertTrue(result.settings.automations.isEmpty)
+    }
 }

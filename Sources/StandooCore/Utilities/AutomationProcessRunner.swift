@@ -386,7 +386,7 @@ public final class AutomationProcessRunner {
         }
     }
 
-    private static func drainAvailableNonBlocking(
+    public static func drainAvailableNonBlocking(
         from handle: FileHandle,
         maxBytes: Int
     ) -> Data {

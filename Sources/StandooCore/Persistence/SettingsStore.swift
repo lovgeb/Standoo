@@ -23,10 +23,19 @@ public enum SettingsImportError: Error, LocalizedError, Equatable {
 public struct SettingsImportResult: Equatable {
     public let settings: AppSettings
     public let backupURL: URL?
+    public let disabledAutomationsCount: Int
+    public let didResetURLSchemeGuards: Bool
 
-    public init(settings: AppSettings, backupURL: URL?) {
+    public init(
+        settings: AppSettings,
+        backupURL: URL?,
+        disabledAutomationsCount: Int = 0,
+        didResetURLSchemeGuards: Bool = false
+    ) {
         self.settings = settings
         self.backupURL = backupURL
+        self.disabledAutomationsCount = disabledAutomationsCount
+        self.didResetURLSchemeGuards = didResetURLSchemeGuards
     }
 }
 
@@ -186,12 +195,29 @@ public final class SettingsStore {
             throw SettingsImportError.invalidSettingsValues
         }
         decoded.browserTracking = BrowserTrackingPreference.normalized(decoded.browserTracking)
+        var disabledAutomationsCount = 0
+        decoded.automations = decoded.automations.map { rule in
+            var sanitized = rule
+            if sanitized.isEnabled {
+                disabledAutomationsCount += 1
+                sanitized.isEnabled = false
+            }
+            return sanitized
+        }
+        let didResetURLSchemeGuards = decoded.enableURLSchemeControl || !decoded.confirmPrivilegedURLActions
+        decoded.enableURLSchemeControl = false
+        decoded.confirmPrivilegedURLActions = true
         let backupURL = backupCurrentFile(prefix: "settings-pre-import", now: now)
         let saveResult = saveSync(decoded)
         if case .failure(let error) = saveResult {
             throw error
         }
-        return SettingsImportResult(settings: decoded, backupURL: backupURL)
+        return SettingsImportResult(
+            settings: decoded,
+            backupURL: backupURL,
+            disabledAutomationsCount: disabledAutomationsCount,
+            didResetURLSchemeGuards: didResetURLSchemeGuards
+        )
     }
 
     public func resetToDefaults(now: Date = Date()) throws -> SettingsImportResult {
