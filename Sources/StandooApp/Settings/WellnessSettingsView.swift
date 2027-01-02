@@ -409,25 +409,16 @@ struct WellnessSettingsView: View {
                 switch tab {
                 case .blink:
                     BlinkChoreographyView(
-                        forPreview: true,
-                        isPlaying: true,
-                        scale: 0.72,
-                        playsAudio: false
+                        config: .preview(isPlaying: true, scale: 0.72, sound: .waterDrop)
                     )
                 case .posture:
                     PostureChoreographyView(
-                        forPreview: true,
-                        isPlaying: true,
-                        scale: 0.56,
-                        playsAudio: false
+                        config: .preview(isPlaying: true, scale: 0.56, sound: .gentlePulse)
                     )
                 case .standUp:
                     StandUpChoreographyView(
-                        forPreview: true,
-                        isPlaying: true,
-                        scale: 0.52,
-                        showsCheckOff: false,
-                        playsAudio: false
+                        config: .preview(isPlaying: true, scale: 0.52, sound: .softChime),
+                        showsCheckOff: false
                     )
                 }
             })
@@ -940,15 +931,12 @@ private struct CustomReminderEditorSheet: View {
                     Spacer()
 
                     CustomReminderFoldView(
+                        config: .preview(isPlaying: isPreviewPlaying, scale: 0.7, sound: .softChime),
                         title: draft.title.isEmpty ? "Wellness Reminder" : draft.title,
                         message: draft.message,
                         symbolName: draft.symbolName,
                         staysUntilCheckedOff: draft.staysUntilCheckedOff,
-                        forPreview: true,
-                        isPlaying: isPreviewPlaying,
-                        scale: 0.7,
-                        compactSize: 660.0 / 7.0,
-                        playsAudio: false
+                        compactSize: 660.0 / 7.0
                     )
                     .id("\(replayToken)-\(draft.staysUntilCheckedOff)-\(draft.symbolName)")
                     .previewAnimationGate(forPreview: true, forcePlay: isPreviewPlaying && !motionPolicy.shouldReduceMotion)

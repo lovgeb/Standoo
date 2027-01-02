@@ -13,17 +13,94 @@ struct WellnessInteractiveBoundsKey: PreferenceKey {
     }
 }
 
+/// Shared playback, audio, hover, and bounds configuration across all four wellness choreography views.
+struct WellnessChoreographyConfiguration {
+    var forPreview: Bool
+    var isPlaying: Bool
+    var pauseAnimations: Bool
+    var scale: CGFloat
+    var isHoveringExternal: Bool
+    var sound: SoundChoice
+    var playsAudio: Bool
+    var soundVolume: Double
+    var interactiveBoundsID: String?
+    var managesAutoDismissExternally: Bool
+    var exitRequested: Bool
+
+    init(
+        forPreview: Bool = false,
+        isPlaying: Bool = true,
+        pauseAnimations: Bool = false,
+        scale: CGFloat = 1.0,
+        isHoveringExternal: Bool = false,
+        sound: SoundChoice = .softChime,
+        playsAudio: Bool = true,
+        soundVolume: Double = 0.65,
+        interactiveBoundsID: String? = nil,
+        managesAutoDismissExternally: Bool = false,
+        exitRequested: Bool = false
+    ) {
+        self.forPreview = forPreview
+        self.isPlaying = isPlaying
+        self.pauseAnimations = pauseAnimations
+        self.scale = scale
+        self.isHoveringExternal = isHoveringExternal
+        self.sound = sound
+        self.playsAudio = playsAudio
+        self.soundVolume = soundVolume
+        self.interactiveBoundsID = interactiveBoundsID
+        self.managesAutoDismissExternally = managesAutoDismissExternally
+        self.exitRequested = exitRequested
+    }
+
+    static func preview(
+        isPlaying: Bool = true,
+        scale: CGFloat = 1.0,
+        sound: SoundChoice = .softChime
+    ) -> WellnessChoreographyConfiguration {
+        WellnessChoreographyConfiguration(
+            forPreview: true,
+            isPlaying: isPlaying,
+            scale: scale,
+            sound: sound,
+            playsAudio: false
+        )
+    }
+
+    func effectivePlaying(previewActive: Bool) -> Bool {
+        forPreview ? (isPlaying && previewActive) : true
+    }
+
+    @MainActor
+    func effectiveReduceMotion(motionPolicy: MotionPolicy = .shared) -> Bool {
+        forPreview
+            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
+            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
+    }
+
+    func isHovered(local: Bool) -> Bool {
+        isHoveringExternal || local
+    }
+
+    func withScale(_ scale: CGFloat) -> WellnessChoreographyConfiguration {
+        var copy = self
+        copy.scale = scale
+        return copy
+    }
+}
+
 /// Configuration for the shared wellness choreography playback lifecycle modifier.
 struct WellnessChoreographyLifecycleConfig {
-    let forPreview: Bool
-    let isPlaying: Bool
-    let pauseAnimations: Bool
-    let sound: SoundChoice
-    let playsAudio: Bool
-    let soundVolume: Double
-    let managesAutoDismissExternally: Bool
+    let choreography: WellnessChoreographyConfiguration
     let reduceMotionFallbackSeconds: Double?
-    let exitRequested: Bool
+
+    init(
+        choreography: WellnessChoreographyConfiguration,
+        reduceMotionFallbackSeconds: Double? = nil
+    ) {
+        self.choreography = choreography
+        self.reduceMotionFallbackSeconds = reduceMotionFallbackSeconds
+    }
 }
 
 /// Consolidates `effectivePlaying`, `effectiveReduceMotion`, `.onAppear`, `.onDisappear`,
@@ -42,17 +119,11 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
     @Environment(\.previewAnimationActive) private var previewActive
 
     private var effectivePlaying: Bool {
-        if config.forPreview {
-            return config.isPlaying && previewActive
-        }
-        return true
+        config.choreography.effectivePlaying(previewActive: previewActive)
     }
 
     private var effectiveReduceMotion: Bool {
-        if config.forPreview {
-            return motionPolicy.shouldReduceMotion(pauseAnimations: false)
-        }
-        return motionPolicy.shouldReduceMotion(pauseAnimations: config.pauseAnimations)
+        config.choreography.effectiveReduceMotion(motionPolicy: motionPolicy)
     }
 
     func body(content: Content) -> some View {
@@ -78,7 +149,7 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
                     startIfNeeded()
                 }
             }
-            .onChange(of: config.exitRequested) { _, requested in
+            .onChange(of: config.choreography.exitRequested) { _, requested in
                 if requested {
                     onExternalExitRequested()
                 }
@@ -90,18 +161,19 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
         sequenceTask = nil
         onReset()
 
+        let choreography = config.choreography
         if effectiveReduceMotion {
             onApplyReduceMotionState()
-            if !config.forPreview {
-                if config.playsAudio && config.sound != .none {
+            if !choreography.forPreview {
+                if choreography.playsAudio && choreography.sound != .none {
                     SoundEngine.shared.play(
-                        config.sound,
-                        volume: config.soundVolume,
+                        choreography.sound,
+                        volume: choreography.soundVolume,
                         isWellnessCue: true,
                         syncDelay: 0.0
                     )
                 }
-                if !config.managesAutoDismissExternally, let fallbackSeconds = config.reduceMotionFallbackSeconds {
+                if !choreography.managesAutoDismissExternally, let fallbackSeconds = config.reduceMotionFallbackSeconds {
                     sequenceTask = Task { @MainActor in
                         try? await Task.sleep(nanoseconds: UInt64(fallbackSeconds * 1_000_000_000))
                         guard !Task.isCancelled else { return }
@@ -112,7 +184,7 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
             return
         }
 
-        if config.forPreview && !effectivePlaying {
+        if choreography.forPreview && !effectivePlaying {
             onApplyStaticPreviewRest()
             return
         }
@@ -124,6 +196,7 @@ struct WellnessChoreographyLifecycleModifier: ViewModifier {
 }
 
 /// Shared frosted caption chip rendered beneath Blink, Posture, and Stand-Up orbs.
+/// Marked decorative so VoiceOver reads the orb button once without duplicate caption text.
 struct WellnessOrbCaptionChip: View {
     let text: String
     let textOpacity: Double
@@ -151,6 +224,77 @@ struct WellnessOrbCaptionChip: View {
         .frostedCaptionChip(showsDropShadow: true)
         .opacity(isChipVisible ? 1.0 : 0.0)
         .offset(y: isOffsetRevealed ? 0 : 6)
+        .decorativeAccessibilityHidden()
+    }
+}
+
+/// Shared exit cancellation helper guarding `isExiting`, cancelling `sequenceTask`,
+/// running the async `performExit` closure on `@MainActor`, and invoking completion.
+enum WellnessChoreographyExitCoordinator {
+    @MainActor
+    static func triggerExit(
+        isExiting: Binding<Bool>,
+        sequenceTask: Binding<Task<Void, Never>?>,
+        performExit: @escaping @MainActor () async -> Void,
+        onComplete: @escaping @MainActor () -> Void
+    ) {
+        guard !isExiting.wrappedValue else { return }
+        isExiting.wrappedValue = true
+        sequenceTask.wrappedValue?.cancel()
+        sequenceTask.wrappedValue = nil
+        Task { @MainActor in
+            await performExit()
+            onComplete()
+        }
+    }
+}
+
+/// Shared orb entrance and post-hold exit-gate helpers for Blink, Posture, and Stand-Up overlays.
+enum WellnessOrbEntranceHelper {
+    @MainActor
+    static func performEntrance(
+        initialSettleNanoseconds: UInt64,
+        capsuleDelayNanoseconds: UInt64 = 0,
+        rippleDelaySeconds: TimeInterval,
+        showOuter: @MainActor () -> Void,
+        onRipple: @MainActor () -> Void,
+        showInner: @MainActor () -> Void
+    ) async -> Bool {
+        if initialSettleNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: initialSettleNanoseconds)
+            guard !Task.isCancelled else { return false }
+        }
+
+        if capsuleDelayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: capsuleDelayNanoseconds)
+            guard !Task.isCancelled else { return false }
+        }
+
+        withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
+            showOuter()
+        }
+
+        let clampedRippleDelay = max(0.0, rippleDelaySeconds)
+        try? await Task.sleep(nanoseconds: UInt64(clampedRippleDelay * 1_000_000_000))
+        guard !Task.isCancelled else { return false }
+        onRipple()
+
+        let innerDelay = max(0.0, 0.35 - MotionTokens.t75Response05)
+        try? await Task.sleep(nanoseconds: UInt64(innerDelay * 1_000_000_000))
+        guard !Task.isCancelled else { return false }
+        withAnimation(MotionTokens.blinkPostureInnerOvershoot) {
+            showInner()
+        }
+        return true
+    }
+
+    /// Evaluates whether a live orb should rest after its choreography hold instead of exiting.
+    static func shouldRestAfterHold(
+        config: WellnessChoreographyConfiguration,
+        isHovered: Bool,
+        holdsForCheckOff: Bool = false
+    ) -> Bool {
+        !config.forPreview && (config.managesAutoDismissExternally || isHovered || holdsForCheckOff)
     }
 }
 

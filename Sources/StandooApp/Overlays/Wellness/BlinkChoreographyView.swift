@@ -7,18 +7,8 @@ import SwiftUI
 /// - Double blink (`0.125s / 0.1s easeIn`) followed by high-bounce smile arc (`spring(0.4, 0.4)`)
 /// - Audio-visual phase-locked cue at `t = 0.65s` and full Reduce Motion fallback.
 struct BlinkChoreographyView: View {
-    var forPreview: Bool = false
-    var isPlaying: Bool = true
-    var pauseAnimations: Bool = false
-    var scale: CGFloat = 1.0
+    var config: WellnessChoreographyConfiguration = WellnessChoreographyConfiguration(sound: .waterDrop)
     var message: String?
-    var isHoveringExternal: Bool = false
-    var sound: SoundChoice = .waterDrop
-    var playsAudio: Bool = true
-    var soundVolume: Double = 0.65
-    var interactiveBoundsID: String?
-    var managesAutoDismissExternally: Bool = false
-    var exitRequested: Bool = false
     var onFinished: (() -> Void)?
 
     private let a11y = AccessibilityMotionMonitor.shared
@@ -37,24 +27,23 @@ struct BlinkChoreographyView: View {
     @State private var sequenceTask: Task<Void, Never>?
 
     private var effectivePlaying: Bool {
-        forPreview ? (isPlaying && previewActive) : true
+        config.effectivePlaying(previewActive: previewActive)
     }
 
     private var effectiveReduceMotion: Bool {
-        forPreview
-            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
-            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
+        config.effectiveReduceMotion(motionPolicy: motionPolicy)
     }
 
     private var isHovered: Bool {
-        isHoveringExternal || isHoveringLocal
+        config.isHovered(local: isHoveringLocal)
     }
 
     var body: some View {
         let baseW: CGFloat = 120
         let baseH: CGFloat = 60
+        let accessibilityValue = (message?.isEmpty == false ? message : nil) ?? "Blink gently to refresh your eyes"
 
-        VStack(spacing: 18 * scale) {
+        VStack(spacing: 18 * config.scale) {
             ZStack {
                 GlassOrbView(
                     size: CGSize(width: baseW, height: baseH),
@@ -70,7 +59,11 @@ struct BlinkChoreographyView: View {
                     bottomGlowColor: DesignTokens.accentWarmAmber,
                     showAmbientLight: showCapsule,
                     rippleTrigger: rippleTrigger,
-                    onTap: forPreview ? nil : { triggerExit() },
+                    onTap: config.forPreview ? nil : { triggerExit() },
+                    accessibilityLabel: "Blink reminder",
+                    accessibilityValue: accessibilityValue,
+                    accessibilityHint: "Activate to dismiss reminder.",
+                    isAccessibilityHidden: config.forPreview,
                     content: {
                         ZStack {
                             // High-contrast dark scrim matching StandUpChoreographyView & CustomReminderFoldView
@@ -128,19 +121,19 @@ struct BlinkChoreographyView: View {
                 )
             }
             .frame(width: baseW, height: baseH)
-            .scaleEffect(scale)
-            .reportWellnessInteractiveBounds(id: interactiveBoundsID)
+            .scaleEffect(config.scale)
+            .reportWellnessInteractiveBounds(id: config.interactiveBoundsID)
             .onHover { hovering in
                 isHoveringLocal = hovering
             }
             .wellnessHoverRestExit(
                 isHovered: isHovered,
-                canExitOnHoverEnd: !forPreview && !managesAutoDismissExternally,
+                canExitOnHoverEnd: !config.forPreview && !config.managesAutoDismissExternally,
                 isResting: $isResting,
                 onExit: triggerExit
             )
 
-            if let message, !message.isEmpty, !forPreview {
+            if let message, !message.isEmpty, !config.forPreview {
                 WellnessOrbCaptionChip(
                     text: message,
                     textOpacity: 0.92,
@@ -154,22 +147,11 @@ struct BlinkChoreographyView: View {
                 )
             }
         }
-        .padding(forPreview ? 8 : 60 * scale)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Blink reminder")
-        .accessibilityValue((message?.isEmpty == false ? message! : "Blink gently to refresh your eyes"))
-        .accessibilityHidden(forPreview)
+        .padding(config.forPreview ? 8 : 60 * config.scale)
         .wellnessChoreographyLifecycle(
             config: WellnessChoreographyLifecycleConfig(
-                forPreview: forPreview,
-                isPlaying: isPlaying,
-                pauseAnimations: pauseAnimations,
-                sound: sound,
-                playsAudio: playsAudio,
-                soundVolume: soundVolume,
-                managesAutoDismissExternally: managesAutoDismissExternally,
-                reduceMotionFallbackSeconds: 2.6,
-                exitRequested: exitRequested
+                choreography: config,
+                reduceMotionFallbackSeconds: 2.6
             ),
             sequenceTask: $sequenceTask,
             onReset: {
@@ -204,33 +186,20 @@ struct BlinkChoreographyView: View {
             // Keep capsule & eyes softly present on preview loop turnaround so it never flashes an empty dark frame.
             blinkEyes = false
             isResting = false
-            if isFirstCycle || !forPreview {
+            if isFirstCycle || !config.forPreview {
                 showSmile = false
                 showFace = false
                 showCapsule = false
 
-                // Initial window settle buffer
-                try? await Task.sleep(nanoseconds: 120_000_000)
-                guard !Task.isCancelled else { return }
-
-                // t = 0.01s: capsule expand (spring 0.5, 1.0, 1.0)
-                try? await Task.sleep(nanoseconds: 10_000_000)
-                guard !Task.isCancelled else { return }
-                withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
-                    showCapsule = true
-                }
-
-                // t = 0.214s (t75): trigger RGB chromatic dispersion ripple
-                try? await Task.sleep(nanoseconds: UInt64(max(0.0, MotionTokens.t75Response05 - 0.01) * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                rippleTrigger &+= 1
-
-                // t = 0.35s: inner face overshoot (spring 0.5, 0.6, 1.0)
-                try? await Task.sleep(nanoseconds: UInt64(max(0.0, 0.35 - MotionTokens.t75Response05) * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                withAnimation(MotionTokens.blinkPostureInnerOvershoot) {
-                    showFace = true
-                }
+                let entered = await WellnessOrbEntranceHelper.performEntrance(
+                    initialSettleNanoseconds: 120_000_000,
+                    capsuleDelayNanoseconds: 10_000_000,
+                    rippleDelaySeconds: MotionTokens.t75Response05 - 0.01,
+                    showOuter: { showCapsule = true },
+                    onRipple: { rippleTrigger &+= 1 },
+                    showInner: { showFace = true }
+                )
+                guard entered else { return }
                 isFirstCycle = false
             } else {
                 withAnimation(MotionTokens.blinkEyelidFadeOut) {
@@ -253,8 +222,8 @@ struct BlinkChoreographyView: View {
             // t = 0.65s: audio-visual phase lock
             try? await Task.sleep(nanoseconds: 90_000_000)
             guard !Task.isCancelled else { return }
-            if playsAudio && !forPreview && sound != .none {
-                SoundEngine.shared.play(sound, volume: soundVolume, isWellnessCue: true, syncDelay: 0.0)
+            if config.playsAudio && !config.forPreview && config.sound != .none {
+                SoundEngine.shared.play(config.sound, volume: config.soundVolume, isWellnessCue: true, syncDelay: 0.0)
             }
 
             // t = 0.675s: first blink open
@@ -303,12 +272,12 @@ struct BlinkChoreographyView: View {
             try? await Task.sleep(nanoseconds: 950_000_000)
             guard !Task.isCancelled else { return }
 
-            if !forPreview && (managesAutoDismissExternally || isHovered) {
+            if WellnessOrbEntranceHelper.shouldRestAfterHold(config: config, isHovered: isHovered) {
                 isResting = true
                 return
             }
 
-            if forPreview {
+            if config.forPreview {
                 // Smooth turnaround without collapsing the capsule to an empty dark frame.
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 guard !Task.isCancelled else { return }
@@ -325,20 +294,20 @@ struct BlinkChoreographyView: View {
 
             onFinished?()
             return
-        } while forPreview && effectivePlaying && !Task.isCancelled
+        } while config.forPreview && effectivePlaying && !Task.isCancelled
     }
 
     private func triggerExit() {
-        guard !isExiting else { return }
-        isExiting = true
-        sequenceTask?.cancel()
-        sequenceTask = nil
-        Task { @MainActor in
-            await performExit()
-            if !forPreview {
-                onFinished?()
+        WellnessChoreographyExitCoordinator.triggerExit(
+            isExiting: $isExiting,
+            sequenceTask: $sequenceTask,
+            performExit: { await performExit() },
+            onComplete: {
+                if !config.forPreview {
+                    onFinished?()
+                }
             }
-        }
+        )
     }
 
     private func performExit() async {

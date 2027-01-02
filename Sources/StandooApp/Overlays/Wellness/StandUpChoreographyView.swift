@@ -8,20 +8,10 @@ import SwiftUI
 /// - Optional interactive glass orb check-off (`checkmark`) with crystalline chime
 /// - Harmonic Fmaj9 audio resonance phase-locked at `t = 0.80s`.
 struct StandUpChoreographyView: View {
-    var forPreview: Bool = false
-    var isPlaying: Bool = true
-    var pauseAnimations: Bool = false
-    var scale: CGFloat = 1.0
+    var config: WellnessChoreographyConfiguration = WellnessChoreographyConfiguration(sound: .softChime)
     var message: String?
     var ergonomicCue: String?
     var showsCheckOff: Bool = false
-    var isHoveringExternal: Bool = false
-    var sound: SoundChoice = .softChime
-    var playsAudio: Bool = true
-    var soundVolume: Double = 0.65
-    var interactiveBoundsID: String?
-    var managesAutoDismissExternally: Bool = false
-    var exitRequested: Bool = false
     var onCheckOff: (() -> Void)?
     var onFinished: (() -> Void)?
 
@@ -45,23 +35,22 @@ struct StandUpChoreographyView: View {
     private let cadencePhases = ["Inhale", "Stand", "Stretch"]
 
     private var effectivePlaying: Bool {
-        forPreview ? (isPlaying && previewActive) : true
+        config.effectivePlaying(previewActive: previewActive)
     }
 
     private var effectiveReduceMotion: Bool {
-        forPreview
-            ? motionPolicy.shouldReduceMotion(pauseAnimations: false)
-            : motionPolicy.shouldReduceMotion(pauseAnimations: pauseAnimations)
+        config.effectiveReduceMotion(motionPolicy: motionPolicy)
     }
 
     private var isHovered: Bool {
-        isHoveringExternal || isHoveringLocal
+        config.isHovered(local: isHoveringLocal)
     }
 
     var body: some View {
         let baseSize: CGFloat = 136
+        let accessibilityValue = ergonomicCue ?? message ?? "Stand tall and stretch."
 
-        VStack(spacing: 18 * scale) {
+        VStack(spacing: 18 * config.scale) {
             GlassOrbView(
                 size: CGSize(width: baseSize, height: baseSize),
                 cornerRadius: baseSize * 0.5,
@@ -76,9 +65,13 @@ struct StandUpChoreographyView: View {
                 bottomGlowColor: DesignTokens.overlayMint,
                 showAmbientLight: showOrb,
                 rippleTrigger: rippleTrigger,
-                onTap: showsCheckOff ? handleCheckOff : (forPreview ? nil : { triggerExit() }),
-                accessibilityLabel: "Stand up reminder. \(ergonomicCue ?? message ?? "Stand tall and stretch.")",
-                accessibilityHint: showsCheckOff ? "Activate to mark stand-up reminder as completed." : nil
+                onTap: showsCheckOff ? handleCheckOff : (config.forPreview ? nil : { triggerExit() }),
+                accessibilityLabel: "Stand up reminder",
+                accessibilityValue: accessibilityValue,
+                accessibilityHint: showsCheckOff
+                    ? "Activate to mark stand-up reminder as completed."
+                    : "Activate to dismiss reminder.",
+                isAccessibilityHidden: config.forPreview
             ) {
                 ZStack {
                     // Subtle sunrise horizon fill backed by WCAG AA dark scrim
@@ -154,19 +147,19 @@ struct StandUpChoreographyView: View {
                 y: 12
             )
             .frame(width: baseSize, height: baseSize)
-            .scaleEffect(scale)
-            .reportWellnessInteractiveBounds(id: interactiveBoundsID)
+            .scaleEffect(config.scale)
+            .reportWellnessInteractiveBounds(id: config.interactiveBoundsID)
             .onHover { hovering in
                 isHoveringLocal = hovering
             }
             .wellnessHoverRestExit(
                 isHovered: isHovered,
-                canExitOnHoverEnd: !forPreview && !showsCheckOff && !managesAutoDismissExternally,
+                canExitOnHoverEnd: !config.forPreview && !showsCheckOff && !config.managesAutoDismissExternally,
                 isResting: $isResting,
                 onExit: triggerExit
             )
 
-            if !forPreview {
+            if !config.forPreview {
                 let displayText = ergonomicCue ?? message
                 if let displayText, !displayText.isEmpty {
                     WellnessOrbCaptionChip(
@@ -183,18 +176,11 @@ struct StandUpChoreographyView: View {
                 }
             }
         }
-        .padding(forPreview ? 8 : 60 * scale)
+        .padding(config.forPreview ? 8 : 60 * config.scale)
         .wellnessChoreographyLifecycle(
             config: WellnessChoreographyLifecycleConfig(
-                forPreview: forPreview,
-                isPlaying: isPlaying,
-                pauseAnimations: pauseAnimations,
-                sound: sound,
-                playsAudio: playsAudio,
-                soundVolume: soundVolume,
-                managesAutoDismissExternally: managesAutoDismissExternally,
-                reduceMotionFallbackSeconds: showsCheckOff ? nil : 3.0,
-                exitRequested: exitRequested
+                choreography: config,
+                reduceMotionFallbackSeconds: showsCheckOff ? nil : 3.0
             ),
             sequenceTask: $sequenceTask,
             onReset: {
@@ -225,10 +211,10 @@ struct StandUpChoreographyView: View {
         withAnimation(effectiveReduceMotion ? .easeOut(duration: 0.2) : MotionTokens.customTicked) {
             wasCheckedOff = true
         }
-        if playsAudio {
-            SoundEngine.shared.playCue(.reminderTicked, volume: soundVolume, respectsSyncDelay: false)
+        if config.playsAudio {
+            SoundEngine.shared.playCue(.reminderTicked, volume: config.soundVolume, respectsSyncDelay: false)
         }
-        if !forPreview {
+        if !config.forPreview {
             AccessibilityAnnouncer.shared.announce(
                 WellnessAnnouncementFormatter.standUpCheckedOffAnnouncement(),
                 priority: .high
@@ -260,27 +246,19 @@ struct StandUpChoreographyView: View {
             cadenceIndex = 0
             isResting = false
 
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            guard !Task.isCancelled else { return }
-
-            // t = 0.01s: orb enters
-            withAnimation(MotionTokens.blinkPostureCapsuleEnter) {
-                showOrb = true
-            }
-
-            // t = 0.214s: chromatic dispersion ripple
-            try? await Task.sleep(nanoseconds: UInt64(MotionTokens.t75Response05 * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            rippleTrigger &+= 1
-
-            // t = 0.35s: figure & horizon appear ("Inhale")
-            try? await Task.sleep(nanoseconds: UInt64(max(0.0, 0.35 - MotionTokens.t75Response05) * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            withAnimation(MotionTokens.blinkPostureInnerOvershoot) {
-                showInner = true
-                horizonProgress = 0.35
-                figureLift = 0.3
-            }
+            let entered = await WellnessOrbEntranceHelper.performEntrance(
+                initialSettleNanoseconds: 100_000_000,
+                capsuleDelayNanoseconds: 0,
+                rippleDelaySeconds: MotionTokens.t75Response05,
+                showOuter: { showOrb = true },
+                onRipple: { rippleTrigger &+= 1 },
+                showInner: {
+                    showInner = true
+                    horizonProgress = 0.35
+                    figureLift = 0.3
+                }
+            )
+            guard entered else { return }
 
             // t = 0.80s: rising warm horizon lift ("Stand") + harmonic audio resonance
             try? await Task.sleep(nanoseconds: 450_000_000)
@@ -290,8 +268,8 @@ struct StandUpChoreographyView: View {
                 figureLift = 0.85
                 cadenceIndex = 1
             }
-            if playsAudio && !forPreview && sound != .none {
-                SoundEngine.shared.play(sound, volume: soundVolume, isWellnessCue: true, syncDelay: 0.0)
+            if config.playsAudio && !config.forPreview && config.sound != .none {
+                SoundEngine.shared.play(config.sound, volume: config.soundVolume, isWellnessCue: true, syncDelay: 0.0)
             }
 
             // t = 1.60s: full zenith arc ("Stretch")
@@ -307,7 +285,11 @@ struct StandUpChoreographyView: View {
             try? await Task.sleep(nanoseconds: 1_350_000_000)
             guard !Task.isCancelled else { return }
 
-            if !forPreview && (managesAutoDismissExternally || isHovered || showsCheckOff) {
+            if WellnessOrbEntranceHelper.shouldRestAfterHold(
+                config: config,
+                isHovered: isHovered,
+                holdsForCheckOff: showsCheckOff
+            ) {
                 isResting = true
                 return
             }
@@ -315,26 +297,26 @@ struct StandUpChoreographyView: View {
             await performExit()
             guard !Task.isCancelled else { return }
 
-            if !forPreview {
+            if !config.forPreview {
                 onFinished?()
                 return
             }
 
             try? await Task.sleep(nanoseconds: 1_100_000_000)
-        } while forPreview && effectivePlaying && !Task.isCancelled
+        } while config.forPreview && effectivePlaying && !Task.isCancelled
     }
 
     private func triggerExit() {
-        guard !isExiting else { return }
-        isExiting = true
-        sequenceTask?.cancel()
-        sequenceTask = nil
-        Task { @MainActor in
-            await performExit()
-            if !forPreview {
-                onFinished?()
+        WellnessChoreographyExitCoordinator.triggerExit(
+            isExiting: $isExiting,
+            sequenceTask: $sequenceTask,
+            performExit: { await performExit() },
+            onComplete: {
+                if !config.forPreview {
+                    onFinished?()
+                }
             }
-        }
+        )
     }
 
     private func performExit() async {

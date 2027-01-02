@@ -65,17 +65,22 @@ public enum WellnessDismissalAction: Equatable, Sendable {
     case acknowledgeCheckOffOnce
 }
 
-/// Pure state machine governing a live wellness overlay entry's hover-pause, auto-dismiss,
-/// manual dismissal, docking, and single-fire check-off transitions.
+/// Pure state machine governing a live wellness overlay entry's hover-pause, keyboard-focus pause,
+/// auto-dismiss, manual dismissal, docking, and single-fire check-off transitions.
 public struct WellnessEntryLifecycleState: Equatable, Sendable {
     public let staysUntilCheckedOff: Bool
     public let shouldAutoDismiss: Bool
     public private(set) var remainingAutoDismissSeconds: TimeInterval
     public private(set) var isHovered: Bool = false
+    public private(set) var isKeyboardFocused: Bool = false
     public private(set) var isDocked: Bool = false
     public private(set) var isExiting: Bool = false
     public private(set) var hasAcknowledgedCheckOff: Bool = false
     public private(set) var autoDismissExpiredWhileHovered: Bool = false
+
+    public var isInteractionPaused: Bool {
+        isHovered || isKeyboardFocused
+    }
 
     public init(
         staysUntilCheckedOff: Bool,
@@ -95,10 +100,36 @@ public struct WellnessEntryLifecycleState: Equatable, Sendable {
         elapsedSinceSchedule: TimeInterval = 0
     ) -> WellnessDismissalAction {
         guard isHovered != hovering else { return .none }
+        let wasPaused = isInteractionPaused
         isHovered = hovering
-        guard !isExiting else { return .none }
+        return handleInteractionPauseTransition(
+            wasPaused: wasPaused,
+            elapsedSinceSchedule: elapsedSinceSchedule
+        )
+    }
 
-        if hovering {
+    public mutating func handleKeyboardFocusChanged(
+        _ focused: Bool,
+        elapsedSinceSchedule: TimeInterval = 0
+    ) -> WellnessDismissalAction {
+        guard isKeyboardFocused != focused else { return .none }
+        let wasPaused = isInteractionPaused
+        isKeyboardFocused = focused
+        return handleInteractionPauseTransition(
+            wasPaused: wasPaused,
+            elapsedSinceSchedule: elapsedSinceSchedule
+        )
+    }
+
+    private mutating func handleInteractionPauseTransition(
+        wasPaused: Bool,
+        elapsedSinceSchedule: TimeInterval
+    ) -> WellnessDismissalAction {
+        guard !isExiting else { return .none }
+        let isPausedNow = isInteractionPaused
+        guard wasPaused != isPausedNow else { return .none }
+
+        if isPausedNow {
             if shouldAutoDismiss {
                 remainingAutoDismissSeconds = max(0, remainingAutoDismissSeconds - max(0, elapsedSinceSchedule))
                 return .pauseTimer
@@ -106,7 +137,7 @@ public struct WellnessEntryLifecycleState: Equatable, Sendable {
             return .none
         }
 
-        // Hover ended
+        // Both pointer hover and keyboard focus have ended.
         if autoDismissExpiredWhileHovered {
             autoDismissExpiredWhileHovered = false
             isExiting = true
@@ -127,7 +158,7 @@ public struct WellnessEntryLifecycleState: Equatable, Sendable {
             return .none
         }
         remainingAutoDismissSeconds = 0
-        if isHovered {
+        if isInteractionPaused {
             autoDismissExpiredWhileHovered = true
             return .none
         }
@@ -148,6 +179,17 @@ public struct WellnessEntryLifecycleState: Equatable, Sendable {
         isExiting = true
         autoDismissExpiredWhileHovered = false
         return .acknowledgeCheckOffOnce
+    }
+}
+
+/// Pure policy ensuring at most one chime sound plays per combined wellness reminder batch.
+public enum WellnessAudioBatchPolicy {
+    public static func selectAudioSourceID(
+        for reminders: [DueWellnessReminder],
+        playsAudio: Bool
+    ) -> String? {
+        guard playsAudio else { return nil }
+        return reminders.first(where: { $0.sound != .none })?.sourceId
     }
 }
 

@@ -207,4 +207,80 @@ final class WellnessAndURLCommandTests: XCTestCase {
             XCTAssertEqual(decoded, expected)
         }
     }
+
+    func testBreakSchedulerAwayRecoveryAndSleepWakeWellnessPlans() {
+        var settings = AppSettings.default
+        settings.officeHours.isEnabled = false
+        settings.naturalBreakIdleThresholdSeconds = 120
+        settings.idlePauseThresholdSeconds = 60
+        settings.wellness.blink.isEnabled = true
+        settings.wellness.blink.intervalMinutes = 4
+        settings.wellness.posture.isEnabled = false
+        settings.wellness.standUp.isEnabled = false
+        settings.wellness.preBreakAvoidanceSeconds = 8
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // 1. 5-minute idle gap with overdue Blink -> .showNow emits once and resets elapsed.
+        let shortEngine = BreakSchedulerEngine(settings: settings, now: start)
+        _ = shortEngine.tick(now: start.addingTimeInterval(30), snapshot: ActivitySnapshot())
+        _ = shortEngine.tick(now: start.addingTimeInterval(90), snapshot: ActivitySnapshot(idleSeconds: 60))
+        let shortReturnEffects = shortEngine.tick(now: start.addingTimeInterval(390), snapshot: ActivitySnapshot(idleSeconds: 0))
+        let shortShown = shortReturnEffects.compactMap { effect -> [DueWellnessReminder]? in
+            if case .showWellnessReminders(let list) = effect { return list }
+            return nil
+        }.flatMap { $0 }
+        XCTAssertEqual(shortShown.map(\.kind), [.blink])
+        XCTAssertEqual(
+            shortEngine.wellnessEngine.remainingSeconds(for: WellnessReminderEngine.blinkSourceID, intervalMinutes: 4),
+            240
+        )
+
+        // 2. 20-minute idle gap -> .nextTurn resets elapsed without immediate display.
+        let mediumEngine = BreakSchedulerEngine(settings: settings, now: start)
+        _ = mediumEngine.tick(now: start.addingTimeInterval(30), snapshot: ActivitySnapshot())
+        _ = mediumEngine.tick(now: start.addingTimeInterval(90), snapshot: ActivitySnapshot(idleSeconds: 60))
+        let mediumReturnEffects = mediumEngine.tick(now: start.addingTimeInterval(1_290), snapshot: ActivitySnapshot(idleSeconds: 0))
+        let mediumShown = mediumReturnEffects.filter {
+            if case .showWellnessReminders = $0 { return true }
+            return false
+        }
+        XCTAssertTrue(mediumShown.isEmpty)
+        XCTAssertEqual(
+            mediumEngine.wellnessEngine.remainingSeconds(for: WellnessReminderEngine.blinkSourceID, intervalMinutes: 4),
+            240
+        )
+
+        // 3. Sleep-gap wake (idleStartDate == nil) >= 1h resets stale wellness timers.
+        let sleepEngine = BreakSchedulerEngine(settings: settings, now: start)
+        _ = sleepEngine.tick(now: start.addingTimeInterval(60), snapshot: ActivitySnapshot())
+        XCTAssertEqual(
+            sleepEngine.wellnessEngine.remainingSeconds(for: WellnessReminderEngine.blinkSourceID, intervalMinutes: 4),
+            180
+        )
+        let sleepWakeEffects = sleepEngine.tick(now: start.addingTimeInterval(4_000), snapshot: ActivitySnapshot(idleSeconds: 0))
+        let sleepShown = sleepWakeEffects.filter {
+            if case .showWellnessReminders = $0 { return true }
+            return false
+        }
+        XCTAssertTrue(sleepShown.isEmpty)
+        XCTAssertEqual(
+            sleepEngine.wellnessEngine.remainingSeconds(for: WellnessReminderEngine.blinkSourceID, intervalMinutes: 4),
+            240
+        )
+
+        // 4. Smart Pause active on return suppresses .showNow overdue reminders.
+        let pausedEngine = BreakSchedulerEngine(settings: settings, now: start)
+        _ = pausedEngine.tick(now: start.addingTimeInterval(30), snapshot: ActivitySnapshot())
+        _ = pausedEngine.tick(now: start.addingTimeInterval(90), snapshot: ActivitySnapshot(idleSeconds: 60))
+        let pausedReturnEffects = pausedEngine.tick(
+            now: start.addingTimeInterval(390),
+            snapshot: ActivitySnapshot(idleSeconds: 0, isCameraActive: true)
+        )
+        let pausedShown = pausedReturnEffects.filter {
+            if case .showWellnessReminders = $0 { return true }
+            return false
+        }
+        XCTAssertTrue(pausedShown.isEmpty)
+    }
 }

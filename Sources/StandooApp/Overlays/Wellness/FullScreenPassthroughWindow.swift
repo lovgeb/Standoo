@@ -170,7 +170,7 @@ public final class PointerHitTestCoordinator {
         evaluateHitTest(force: true)
     }
 
-    public func detach() {
+    public func detach(clearRegions: Bool = true) {
         pendingEvaluationWorkItem?.cancel()
         pendingEvaluationWorkItem = nil
         stopMonitoring()
@@ -183,7 +183,9 @@ public final class PointerHitTestCoordinator {
             onHoverChanged?(sourceId, false)
         }
         hoveredSourceIDs.removeAll()
-        regions.removeAll()
+        if clearRegions {
+            regions.removeAll()
+        }
         window = nil
         onHoverChanged = nil
     }
@@ -215,8 +217,8 @@ public final class PointerHitTestCoordinator {
         evaluateHitTest(force: true)
     }
 
-    public func evaluateNow() {
-        evaluateHitTest(force: true)
+    public func evaluateNow(isKeyWindowOverride: Bool? = nil) {
+        evaluateHitTest(force: true, isKeyWindowOverride: isKeyWindowOverride)
     }
 
     private func startMonitoring() {
@@ -266,7 +268,7 @@ public final class PointerHitTestCoordinator {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
-    private func evaluateHitTest(force: Bool = false) {
+    private func evaluateHitTest(force: Bool = false, isKeyWindowOverride: Bool? = nil) {
         guard Self.currentLockOwner === self || Self.currentLockOwner == nil else { return }
         if Self.currentLockOwner == nil {
             Self.currentLockOwner = self
@@ -278,9 +280,10 @@ public final class PointerHitTestCoordinator {
             return
         }
         lastEvaluationTimestamp = ProcessInfo.processInfo.systemUptime
+        let isKeyWindow = isKeyWindowOverride ?? window.isKeyWindow
 
         guard !regions.isEmpty else {
-            if !window.isKeyWindow && !window.ignoresMouseEvents {
+            if !isKeyWindow && !window.ignoresMouseEvents {
                 window.ignoresMouseEvents = true
             }
             return
@@ -305,7 +308,7 @@ public final class PointerHitTestCoordinator {
             }
         }
 
-        let shouldCapture = !nowHovered.isEmpty || window.isKeyWindow
+        let shouldCapture = !nowHovered.isEmpty || isKeyWindow
         if window.ignoresMouseEvents == shouldCapture {
             window.ignoresMouseEvents = !shouldCapture
         }

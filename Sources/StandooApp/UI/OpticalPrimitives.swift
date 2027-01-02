@@ -345,7 +345,9 @@ struct GlassOrbView<Content: View>: View {
     var companionProgress: CGFloat = 0.0
     var onTap: (() -> Void)?
     var accessibilityLabelText: String?
+    var accessibilityValueText: String?
     var accessibilityHintText: String?
+    var isAccessibilityHidden: Bool = false
     @ViewBuilder var content: () -> Content
 
     @State private var isHovered: Bool = false
@@ -366,7 +368,9 @@ struct GlassOrbView<Content: View>: View {
         companionProgress: CGFloat = 0.0,
         onTap: (() -> Void)? = nil,
         accessibilityLabel: String? = nil,
+        accessibilityValue: String? = nil,
         accessibilityHint: String? = nil,
+        isAccessibilityHidden: Bool = false,
         @ViewBuilder content: @escaping () -> Content = { EmptyView() }
     ) {
         self.size = size
@@ -381,7 +385,9 @@ struct GlassOrbView<Content: View>: View {
         self.companionProgress = companionProgress
         self.onTap = onTap
         self.accessibilityLabelText = accessibilityLabel
+        self.accessibilityValueText = accessibilityValue
         self.accessibilityHintText = accessibilityHint
+        self.isAccessibilityHidden = isAccessibilityHidden
         self.content = content
     }
 
@@ -515,15 +521,18 @@ struct GlassOrbView<Content: View>: View {
             isHovered = hovering
         }
 
-        if isInteractive, let tapAction = onTap {
+        if let tapAction = onTap {
             Button(action: tapAction) {
                 orbVisual
             }
             .buttonStyle(AccessibleOverlayButtonStyle(shape: shape))
             .accessibilityLabel(accessibilityLabelText ?? "Reminder action")
+            .accessibilityValue(accessibilityValueText ?? "")
             .accessibilityHint(accessibilityHintText ?? "Activate to complete or toggle reminder.")
+            .accessibilityHidden(isAccessibilityHidden)
         } else {
             orbVisual
+                .accessibilityHidden(isAccessibilityHidden)
         }
     }
 
